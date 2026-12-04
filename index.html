@@ -14,8 +14,9 @@ header{border-bottom:1px solid #cbd6cc;padding-bottom:18px}.wordmark{font-size:1
 h1,h2,h3,p{margin:0}h1{font-size:clamp(2.35rem,6.6vw,5.25rem);line-height:1;letter-spacing:-.075em;max-width:650px}.hero p{margin-top:16px;color:#dcf4e3;max-width:53ch}
 .markets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
 .role-field{width:100%;padding:11px 12px;border:1px solid #b9c9bd;border-radius:8px;background:#fff;color:inherit}
-.market{background:#fcfdf9;padding:16px;text-align:left;border:1px solid #b9c9bd;border-radius:10px;color:#173b2f;cursor:pointer}
-.market[aria-pressed=true]{background:#e2efd9;border-color:#36805b;box-shadow:inset 0 0 0 1px #36805b}.market strong,.market span{display:block}.market span,.muted{color:#4b6759;font-size:.9rem}
+.market{background:#fcfdf9;padding:16px;text-align:left;border:1px solid #b9c9bd;border-radius:10px;color:#173b2f;text-decoration:none}
+.market[aria-current=page]{background:#e2efd9;border-color:#36805b;box-shadow:inset 0 0 0 1px #36805b}.market strong,.market span{display:block}.market span,.muted{color:#4b6759;font-size:.9rem}
+.recent{display:flex;align-items:center;gap:8px;font-size:.9rem;font-weight:400;margin:12px 0}
 button.primary,button.secondary,a.action{display:inline-block;cursor:pointer;border:1px solid #1f5a43;border-radius:7px;padding:8px 13px;font-weight:650;font-size:.9rem;text-decoration:none}
 .primary{background:#1b5b42;color:white}.secondary,a.action{background:#fff;color:#1b5b42}button:disabled{opacity:.6;cursor:default}
 .heading{margin-top:27px;border-bottom:1px solid #cad6cc;padding-bottom:10px}.heading h2{font-size:1.55rem;letter-spacing:-.04em}#status{margin-top:10px;min-height:1.5em}
@@ -31,20 +32,23 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 <body>
 <main>
 <header><div class="wordmark"><span></span>Data Role Desk</div><div class="account" id="account">Private pilot</div></header>
-<section class="hero"><h1>Find your next role.</h1><p>Enter a job title, choose a market, and search employer career boards across industries.</p></section>
+<section class="hero"><h1>Find your next role.</h1><p>Choose a country and search employer career boards by job title, city, or region.</p></section>
 <section aria-label="Job search">
+  <nav class="markets" aria-label="Country">
+    <a class="market" href="/germany" data-country="germany"><strong>Germany</strong><span>Berlin, Munich, and more</span></a>
+    <a class="market" href="/us" data-country="us"><strong>United States</strong><span>New York, California, and more</span></a>
+    <a class="market" href="/india" data-country="india"><strong>India</strong><span>Bengaluru, Mumbai, and more</span></a>
+  </nav>
   <form id="job-search">
   <label for="role">What role are you looking for?</label>
   <input class="role-field" id="role" name="role" placeholder="e.g. Product Manager, UX Designer, Registered Nurse" maxlength="100" required>
-  <div class="markets" aria-label="Markets">
-    <button type="button" class="market" data-market="germany" aria-pressed="true"><strong>Germany</strong><span>Local shortlist</span></button>
-    <button type="button" class="market" data-market="remote" aria-pressed="false"><strong>International remote</strong><span>Germany-eligible · last 48 hours</span></button>
-    <button type="button" class="market" data-market="bengaluru" aria-pressed="false"><strong>Bengaluru</strong><span>All work modes · last 48 hours</span></button>
-  </div>
+  <label for="location">City or region <span class="muted">(optional)</span></label>
+  <input class="role-field" id="location" name="location" maxlength="100" placeholder="Search country-wide">
+  <label class="recent"><input id="recent" type="checkbox"> Posted in the last 48 hours</label>
   <div class="controls"><button id="search" type="submit" class="primary">Search employer boards</button><button id="saved" type="button" class="secondary">My applications</button></div>
   </form>
   <div class="split heading"><h2 id="heading">Germany search</h2><span id="count" class="muted"></span></div>
-  <p id="status" role="status" class="muted">Enter a job title and choose a market.</p>
+  <p id="status" role="status" class="muted">Enter a job title to search the selected country.</p>
   <div id="results"></div>
 </section>
 <section class="billing">
@@ -57,7 +61,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 <dialog id="draft">
   <form id="draft-form">
     <h2>Prepare application documents</h2>
-    <p class="muted">Your résumé is sent to the configured Ollama service for this request. The app does not save it.</p>
+    <p class="muted">Your résumé is sent to the configured drafting provider for this request. This app does not save it.</p>
     <label for="profile">Résumé text</label><textarea id="profile" maxlength="12000" required></textarea>
     <label for="description">Job description</label><textarea id="description" maxlength="9000" required></textarea>
     <p id="draft-status" role="status"></p><pre id="documents" hidden></pre>
@@ -67,8 +71,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 </dialog>
 <script>
 const $ = id => document.getElementById(id);
-let market = "germany", active = false, drafting = false, jobs = [], showingSaved = false, searchedRole = "";
-const labels = {germany:"Germany", remote:"International remote", bengaluru:"Bengaluru"};
+const country = location.pathname.slice(1);
+let active = false, drafting = false, jobs = [], showingSaved = false, searchedRole = "", searchedLocation = "";
+const labels = {germany:"Germany", us:"United States", india:"India"};
+const examples = {germany:"e.g. Berlin or Bavaria", us:"e.g. Seattle or California", india:"e.g. Bengaluru or Karnataka"};
+const current = new URLSearchParams(location.search);
+$("role").value = current.get("role")?.slice(0,100) || "";
+$("location").value = current.get("location")?.slice(0,100) || "";
+$("location").placeholder = examples[country];
+$("recent").checked = current.get("recent") === "1";
 let applications = {};
 try { applications = JSON.parse(localStorage.getItem("desk-applications") || "{}"); } catch {}
 function node(tag, value = "", css = "") {
@@ -87,7 +98,7 @@ function button(name, handler) {
   const el = node("button", name, "secondary"); el.type = "button"; el.onclick = handler; return el;
 }
 function render() {
-  $("heading").textContent = showingSaved ? "Applications on this device" : searchedRole ? searchedRole + " · " + labels[market] : labels[market] + " search";
+  $("heading").textContent = showingSaved ? "Applications on this device" : [searchedRole || "Jobs", searchedLocation || labels[country]].join(" · ");
   $("saved").textContent = showingSaved ? "Back to results" : "My applications";
   const available = showingSaved ? Object.values(applications) : jobs;
   $("count").textContent = available.length ? available.length + " shown" : "";
@@ -98,7 +109,7 @@ function render() {
     const actions = node("div", "", "buttons");
     const link = node("a","View employer posting","action");
     link.href = job.url; link.target = "_blank"; link.rel = "noopener noreferrer"; actions.append(link);
-    if (!showingSaved && market !== "germany") {
+    if (!showingSaved && country !== "germany") {
       if (active && drafting) actions.append(button("Tailor documents", () => {
         $("description").value = job.description || ""; $("draft-status").textContent = ""; $("documents").hidden = true; $("draft").showModal();
       }));
@@ -116,23 +127,36 @@ function render() {
   }));
   if (showingSaved && !available.length) $("results").append(node("p","No submissions recorded on this device.","empty"));
 }
-document.querySelectorAll("[data-market]").forEach(b => b.onclick = () => {
-  market = b.dataset.market; showingSaved = false; jobs = []; searchedRole = "";
-  document.querySelectorAll("[data-market]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
-  $("status").textContent = "Ready to search " + labels[market] + "."; render();
-});
+function updateCountryLinks() {
+  const params = new URLSearchParams();
+  if ($("role").value.trim()) params.set("role", $("role").value.trim());
+  if ($("recent").checked) params.set("recent", "1");
+  document.querySelectorAll("[data-country]").forEach(link => {
+    if (link.dataset.country === country) link.setAttribute("aria-current","page");
+    link.href = "/" + link.dataset.country + (params.size ? "?" + params : "");
+  });
+}
+$("role").addEventListener("input", updateCountryLinks);
+$("recent").addEventListener("change", updateCountryLinks);
+updateCountryLinks();
 $("saved").onclick = () => { showingSaved = !showingSaved; $("status").textContent = ""; render(); };
 $("job-search").onsubmit = async ev => {
   ev.preventDefault();
   const role = $("role").value.trim();
   if (!role) { $("status").textContent = "Enter a job title to search."; $("role").focus(); return; }
-  const requested = market; showingSaved = false; jobs = []; searchedRole = role; render();
+  const city = $("location").value.trim();
+  showingSaved = false; jobs = []; searchedRole = role; searchedLocation = city; render();
+  const params = new URLSearchParams({role});
+  if (city) params.set("location",city);
+  if ($("recent").checked) params.set("recent","1");
+  history.replaceState(null,"","/" + country + "?" + params);
+  params.set("country",country);
   $("search").disabled = true; $("status").textContent = "Checking employer feeds…"; $("status").className = "muted";
   try {
-    const data = await api("/api/jobs?" + new URLSearchParams({market:requested,role}));
-    if (market !== requested || showingSaved || searchedRole !== role) return;
+    const data = await api("/api/jobs?" + params);
+    if (showingSaved || searchedRole !== role || searchedLocation !== city) return;
     jobs = data.jobs;
-    $("status").textContent = (jobs.length ? (data.preview && data.total > jobs.length ? "Pilot preview of " + data.total + " results." : "Check the employer’s eligibility requirements before applying.") : "No results from the available feeds.") + (data.failed ? " " + data.failed + " source(s) unavailable." : "");
+    $("status").textContent = (jobs.length ? (data.preview && data.total > jobs.length ? "Pilot preview of " + data.total + " results." : "Check the employer’s requirements before applying.") : "No matching jobs from the connected employer boards.") + (data.failed ? " " + data.failed + " source(s) unavailable." : "");
     render();
   } catch (e) { $("status").textContent = e.message; $("status").className = "error"; }
   finally { $("search").disabled = false; }
@@ -150,6 +174,7 @@ $("close").onclick = () => { $("profile").value = ""; $("draft").close(); };
 api("/api/account").then(account => {
   active = account.active; drafting = account.drafting;
   $("account").textContent = active ? "Monthly subscriber" : "Private pilot · Preview";
+  if (jobs.length) render();
   if (!account.billing) return;
   $("subscribe").textContent = active ? "Manage subscription" : "Open test checkout";
   $("subscribe").disabled = false; $("subscribe").onclick = async () => {
@@ -158,6 +183,8 @@ api("/api/account").then(account => {
     catch(e) { $("plan").textContent = e.message; $("subscribe").disabled = false; }
   };
 }).catch(e => { $("account").textContent = e.message; });
+render();
+if ($("role").value) $("job-search").requestSubmit();
 </script>
 </body>
 </html>
