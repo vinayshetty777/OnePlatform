@@ -84,18 +84,29 @@ function entryPage(next) {
     </div>`);
 }
 
-function registrationPage(next, message = "", displayName = "", country = "germany") {
+async function registrationToken(env,user) {
+  const row = await env.DB.prepare(`INSERT INTO registration_tokens (user_id, token, expires_at)
+    VALUES (?, ?, unixepoch() + 1800)
+    ON CONFLICT(user_id) DO UPDATE SET
+      token = CASE WHEN expires_at <= unixepoch() THEN excluded.token ELSE token END,
+      expires_at = CASE WHEN expires_at <= unixepoch() THEN excluded.expires_at ELSE expires_at END
+    RETURNING token`).bind(user.id,crypto.randomUUID()).first();
+  return row.token;
+}
+
+function registrationPage(next, token, message = "", displayName = "", country = "germany", status = 200) {
   const options = Object.entries(countryNames).map(([id,label]) =>
     `<option value="${id}"${country === id ? " selected" : ""}>${label}</option>`).join("");
   return welcome(`<h2>Create your account</h2><p class="detail">Choose your display name and the country you want to search first.</p>
     ${message ? '<p class="error" role="alert">'+escapeHtml(message)+'</p>' : ''}
     <form method="post" action="/register">
       <input type="hidden" name="next" value="${escapeHtml(next)}">
+      <input type="hidden" name="registration_token" value="${escapeHtml(token)}">
       <label for="display-name">Display name</label>
       <input id="display-name" name="display_name" value="${escapeHtml(displayName)}" autocomplete="nickname" minlength="2" maxlength="80" required>
       <label for="country">Preferred country</label><select id="country" name="country">${options}</select>
       <div class="actions"><button class="primary" type="submit">Create account</button></div>
-    </form>`, message ? 400 : 200);
+    </form>`,status);
 }
 
 async function requestJson(url, options = {}) {
@@ -680,23 +691,40 @@ export default {
       }
       if (req.method === "POST" && path === "/register") {
         if (!user.id) return json({error:"Sign in to create your account."},401);
-        if (req.headers.get("Origin") !== url.origin) return json({error:"Invalid request origin."},403);
         if (!req.headers.get("Content-Type")?.startsWith("application/x-www-form-urlencoded")) {
           return json({error:"Invalid registration form."},415);
         }
+        if (Number(req.headers.get("Content-Length") || 0) > 3000) return json({error:"Registration form is too long."},413);
         const input = await req.text();
         if (input.length > 3000) return json({error:"Registration form is too long."},413);
         const fields = new URLSearchParams(input);
         const name = (fields.get("display_name") || "").trim();
         const selected = fields.get("country");
         const after = safeSearchPath(fields.get("next"),url.origin);
+        const account = await profileFor(env,user);
+        if (account) return navigation(url,after || "/" + account.country,"",303);
+        const token = fields.get("registration_token") || "";
+        const valid = token.length === 36 && await env.DB.prepare(
+          "SELECT 1 FROM registration_tokens WHERE user_id = ? AND token = ? AND expires_at > unixepoch()"
+        ).bind(user.id,token).first();
+        if (!valid) {
+          return registrationPage(after,await registrationToken(env,user),
+            "The form session expired. Submit it again to finish creating your account.",name.slice(0,80),selected,403);
+        }
         if (name.length < 2 || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name) ||
             !Object.hasOwn(countryCodes,selected)) {
-          return registrationPage(after,"Enter a display name and choose a supported country.",name.slice(0,80),selected);
+          return registrationPage(after,token,"Enter a display name and choose a supported country.",name.slice(0,80),selected,400);
         }
-        await env.DB.prepare("INSERT INTO accounts (user_id, display_name, country) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING")
-          .bind(user.id,name,selected).run();
+        await env.DB.batch([
+          env.DB.prepare(`INSERT INTO accounts (user_id, display_name, country)
+            SELECT user_id, ?, ? FROM registration_tokens
+            WHERE user_id = ? AND token = ? AND expires_at > unixepoch()
+            ON CONFLICT(user_id) DO NOTHING`).bind(name,selected,user.id,token),
+          env.DB.prepare("DELETE FROM registration_tokens WHERE user_id = ? AND token = ?").bind(user.id,token),
+        ]);
         const saved = await profileFor(env,user);
+        if (!saved) return registrationPage(after,await registrationToken(env,user),
+          "The form session expired. Submit it again to finish creating your account.",name,selected,403);
         return navigation(url,after || "/" + saved.country,"",303);
       }
       const account = await profileFor(env,user);
@@ -707,7 +735,8 @@ export default {
         return account ? navigation(url,next || "/" + account.country) : navigation(url,"/register",next);
       }
       if (req.method === "GET" && path === "/register") {
-        return account ? navigation(url,next || "/" + account.country) : registrationPage(next);
+        return account ? navigation(url,next || "/" + account.country) :
+          registrationPage(next,await registrationToken(env,user));
       }
       if (req.method === "GET" && countryPage) {
         if (!account) return navigation(url,"/",path+url.search);
