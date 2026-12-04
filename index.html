@@ -114,9 +114,20 @@ function render() {
     const card = node("article", "", "job"), top = node("div", "", "job-top");
     top.append(node("h3", job.title), node("span", [job.source,job.match].filter(Boolean).join(" · "), "muted"));
     card.append(top, node("p",[job.company,job.location,job.posted && new Date(job.posted).toLocaleDateString()].filter(Boolean).join(" · "),"muted"));
+    if (job.salary || job.experience) card.append(node("p",[job.salary,job.experience].filter(Boolean).join(" · "),"muted"));
+    if (Array.isArray(job.skills) && job.skills.length) card.append(node("p",job.skills.slice(0,8).join(", "),"muted"));
     const actions = node("div", "", "buttons");
     const link = node("a","View employer posting","action");
     link.href = job.url; link.target = "_blank"; link.rel = "noopener noreferrer"; actions.append(link);
+    if (job.alternates?.length) {
+      const details = node("details"), links = node("div","","buttons");
+      details.append(node("summary", "Also listed on " + [...new Set(job.alternates.map(x => x.source))].join(", ")));
+      for (const item of job.alternates) {
+        const other = node("a",item.source,"action");
+        other.href = item.url; other.target = "_blank"; other.rel = "noopener noreferrer"; links.append(other);
+      }
+      details.append(links); card.append(details);
+    }
     if (!showingSaved && country !== "germany") {
       if (active && drafting) actions.append(button("Tailor documents", () => {
         $("description").value = job.description || ""; $("draft-status").textContent = ""; $("documents").hidden = true; $("draft").showModal();

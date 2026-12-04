@@ -8,6 +8,21 @@ Search returns all matches collected from the configured feeds, across title var
 
 The private pilot includes Arbeitnow's public Germany feed, with every result linking back to the source. Set `ARBEITNOW_ENABLED=0` for a commercial deployment unless commercial use has been arranged with Arbeitnow. For broader coverage, set the relevant country-specific Jooble secrets `JOOBLE_DE_KEY`, `JOOBLE_US_KEY`, and `JOOBLE_IN_KEY`. Jooble sends last-updated dates rather than publication timestamps, so those results are omitted when the verified 48-hour filter is enabled. Searches cover the connected sources and the pages those providers make available.
 
+## India sources
+
+The India search includes the public Greenhouse, Lever, Ashby, SmartRecruiters and Workday career feeds. Razorpay, CRED, Groww, Paytm Payments Services, Acceldata, Gushwork and Sprinto are among the configured employers.
+
+The following integrations use official provider APIs. Set the required values as hosted runtime secrets to enable each one independently.
+
+| Provider | Required settings |
+| --- | --- |
+| Adzuna India | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` |
+| JSearch via RapidAPI | `JSEARCH_API_KEY` |
+| Naukri via SearchApi | `SEARCHAPI_API_KEY` |
+| TheirStack | `THEIRSTACK_API_KEY` |
+
+India aggregators use up to three pages per search and report partial results when more pages are available. Review provider usage limits before connecting a metered key. Employer postings are preferred when a company, title and city match across feeds. Alternate source links are kept, along with available salary, experience and skills. NCS and direct site scrapers are outside the feed set.
+
 ## Billing and drafting
 
 Set `STRIPE_SECRET_KEY` to a Stripe test secret and `STRIPE_PRICE_ID` to an active monthly test price on the same Stripe account. Enable Stripe's customer portal in test mode to exercise subscription management. The pilot intentionally rejects live Stripe keys. A signed-in subscriber is matched to a server-side Stripe subscription by a hash of the Sites account ID. Stripe's search index can take time to reflect a new subscription and is unavailable for Stripe merchants in India. Checkout does not accept a price supplied by the browser.
