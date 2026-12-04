@@ -4,7 +4,12 @@ function titleWords(value) {
 
 function matchesTitle(title, words) {
   const available = new Set(titleWords(title));
-  return words.every(word => available.has(word));
+  const equivalents = {
+    engineer: ["engineers", "engineering"], engineering: ["engineer", "engineers"],
+    analyst: ["analysts", "analytics"], designer: ["designers", "design"],
+    developer: ["developers", "development"], senior: ["sr"], junior: ["jr"],
+  };
+  return words.every(word => available.has(word) || equivalents[word]?.some(alias => available.has(alias)));
 }
 const countryCodes = {germany: "DE", us: "US", india: "IN"};
 const countryLabels = {
@@ -42,6 +47,24 @@ async function requestJson(url, options = {}) {
   return res.json();
 }
 
+async function pagedJobs(fetchPage, pageSize) {
+  const listings = [];
+  for (let page = 0; page < 8; page++) {
+    let response;
+    try {
+      response = await fetchPage(page * pageSize);
+    } catch (error) {
+      if (!listings.length) throw error;
+      return {listings, partial:true};
+    }
+    listings.push(...response.items);
+    if (response.items.length < pageSize || (Number.isFinite(response.total) && listings.length >= response.total)) {
+      return {listings, partial:false};
+    }
+  }
+  return {listings, partial:true};
+}
+
 async function ashby(board) {
   const data = await requestJson(`https://api.ashbyhq.com/posting-api/job-board/${board}`);
   return data.jobs.filter(x => x.isListed !== false).map(x => ({
@@ -62,13 +85,16 @@ async function greenhouse(board) {
 
 async function smartrecruiters(board, role, country) {
   const base = `https://api.smartrecruiters.com/v1/companies/${board}/postings`;
-  const list = await requestJson(base + "?" + new URLSearchParams({q:role,limit:"100",country:countryCodes[country],destination:"PUBLIC"}));
-  return list.content.map(x => ({
+  const {listings, partial} = await pagedJobs(async offset => {
+    const data = await requestJson(base + "?" + new URLSearchParams({q:role,limit:"100",offset,country:countryCodes[country],destination:"PUBLIC"}));
+    return {items:data.content,total:data.totalFound};
+  },100);
+  return {partial, jobs:listings.map(x => ({
     title: x.name, company: x.company?.name || board, location: [x.location?.city, x.location?.region, x.location?.country].filter(Boolean).join(", "),
     places: [place("", x.location)],
     remote: x.location?.remote, posted: x.releasedDate, url: `https://jobs.smartrecruiters.com/${board}/${x.id}`,
     source: "SmartRecruiters", description: "",
-  }));
+  }))};
 }
 
 async function personio(board) {
@@ -85,21 +111,24 @@ async function personio(board) {
 
 async function workday(_board, role) {
   const origin = "https://nxp.myworkdayjobs.com";
-  const data = await requestJson(origin + "/wday/cxs/nxp/careers/jobs", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({appliedFacets:{}, limit: 20, offset: 0, searchText: role}),
-  });
-  return data.jobPostings.filter(x => x.externalPath.startsWith("/job/")).map(x => ({
+  const {listings, partial} = await pagedJobs(async offset => {
+    const page = await requestJson(origin + "/wday/cxs/nxp/careers/jobs", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({appliedFacets:{}, limit: 20, offset, searchText: role}),
+    });
+    return {items:page.jobPostings,total:page.total};
+  },20);
+  return {partial, jobs:listings.filter(x => x.externalPath.startsWith("/job/")).map(x => ({
     title: x.title, company: "NXP", location: x.locationsText, url: origin + "/careers" + x.externalPath,
     source: "Workday", description: "",
     posted: x.postedOn === "Posted Today" ? new Date(Date.now() - 26 * 3600000).toISOString() : undefined,
-  }));
+  }))};
 }
 
 const employerFeeds = {
   germany: [[greenhouse, "n26"], [greenhouse, "contentful"], [greenhouse, "hellofresh"], [personio, "areto"], [personio, "dataciders"], [smartrecruiters, "BoschGroup"], [workday]],
-  us: [[ashby, "ramp"], [ashby, "linear"], [ashby, "deel"], [ashby, "supabase"], [greenhouse, "cloudflare"], [greenhouse, "datadog"], [greenhouse, "canonical"], [smartrecruiters, "Visa"], [workday]],
-  india: [[ashby, "headout"], [ashby, "certifyos"], [ashby, "bureau"], [ashby, "tekion"], [ashby, "g2"], [ashby, "oneapp"], [smartrecruiters, "BoschGroup"], [smartrecruiters, "Visa"], [workday]],
+  us: [[ashby, "ramp"], [ashby, "linear"], [ashby, "deel"], [ashby, "supabase"], [ashby, "aarden"], [ashby, "binti"], [greenhouse, "itd"], [greenhouse, "cloudflare"], [greenhouse, "datadog"], [greenhouse, "canonical"], [smartrecruiters, "Visa"], [workday]],
+  india: [[ashby, "headout"], [ashby, "certifyos"], [ashby, "bureau"], [ashby, "tekion"], [ashby, "g2"], [ashby, "oneapp"], [greenhouse, "capco"], [greenhouse, "karya"], [greenhouse, "machinify-india"], [greenhouse, "konovo"], [smartrecruiters, "BoschGroup"], [smartrecruiters, "Visa"], [workday]],
 };
 
 function countryOf(value) {
@@ -122,6 +151,18 @@ function locationWords(value) {
   return titleWords(value).map(word => aliases[word] || word).join(" ").normalize("NFD").replace(/\p{M}/gu, "");
 }
 
+function correctedSearch(country, params) {
+  const location = (params.get("location") || "").trim();
+  if (!location || location.length > 100) return null;
+  const inferred = countryOf(place(location));
+  if (!inferred || inferred === country) return null;
+  const next = new URLSearchParams({location});
+  const role = (params.get("role") || "").trim();
+  if (role && role.length <= 100) next.set("role", role);
+  if (params.get("recent") === "1") next.set("recent", "1");
+  return "/" + inferred + "?" + next;
+}
+
 function matchedPlaces(job, country, location) {
   const query = locationWords(location);
   return (job.places?.length ? job.places : freeformPlaces(job.location)).filter(value => {
@@ -135,9 +176,12 @@ function matchedPlaces(job, country, location) {
 async function search(country, role, words, location, recent) {
   const outcomes = await Promise.allSettled(employerFeeds[country].map(([fetcher, board]) => fetcher(board, role, country)));
   const unique = new Map();
+  let partial = 0;
   for (const result of outcomes) {
     if (result.status !== "fulfilled") continue;
-    for (const job of result.value) {
+    const {jobs, partial: incomplete} = Array.isArray(result.value) ? {jobs:result.value} : result.value;
+    if (incomplete) partial++;
+    for (const job of jobs) {
       if (!matchesTitle(job.title, words) || (recent && !fresh(job.posted)) || !/^https:\/\//.test(job.url || "")) continue;
       const places = matchedPlaces(job, country, location);
       if (!places.length) continue;
@@ -146,7 +190,11 @@ async function search(country, role, words, location, recent) {
       unique.set(job.url, {...listing, location:locationLabel, description: job.description.slice(0, 8500)});
     }
   }
-  return {jobs: [...unique.values()].slice(0, 40), failed: outcomes.filter(x => x.status === "rejected").length};
+  const failed = outcomes.filter(x => x.status === "rejected").length;
+  const exact = job => titleWords(job.title).join(" ").includes(words.join(" "));
+  const order = job => Date.parse(job.posted) || 0;
+  const jobs = [...unique.values()].sort((a,b) => Number(exact(b))-Number(exact(a)) || order(b)-order(a));
+  return {jobs, failed, partial, checked: outcomes.length - failed};
 }
 
 const configured = env => Boolean(env.STRIPE_SECRET_KEY?.startsWith("sk_test_") && env.STRIPE_PRICE_ID);
@@ -259,6 +307,8 @@ export default {
     try {
       if (req.method === "GET" && path === "/") return Response.redirect(new URL("/germany" + url.search, url), 302);
       if (req.method === "GET" && Object.hasOwn(countryCodes, path.slice(1))) {
+        const corrected = correctedSearch(path.slice(1), url.searchParams);
+        if (corrected) return Response.redirect(new URL(corrected, url), 302);
         return new Response(PAGE, {headers: {
           ...headers, "Content-Type":"text/html; charset=utf-8",
           "Content-Security-Policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
@@ -277,9 +327,11 @@ export default {
         if (role.length > 100 || !words.length) return json({error:"Enter a job title of up to 100 characters."}, 400);
         const location = (url.searchParams.get("location") || "").trim();
         if (location.length > 100 || (location && !locationWords(location))) return json({error:"Enter a city or region of up to 100 characters."}, 400);
+        const corrected = correctedSearch(country, url.searchParams);
+        if (corrected) return json({redirect:corrected});
         const result = await search(country, role, words, location, url.searchParams.get("recent") === "1");
-        const active = Boolean(await subscription(env,user));
-        return json({...result, jobs: result.jobs.slice(0, active ? 40 : 5), total: result.jobs.length, preview: !active});
+        if (!result.checked) return json({error:"The employer boards did not respond. Try the search again shortly."}, 503);
+        return json({...result, total: result.jobs.length});
       }
       if (req.method === "POST") {
         if (req.headers.get("Origin") !== url.origin) return json({error:"Invalid request origin."}, 403);

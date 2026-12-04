@@ -53,7 +53,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 </section>
 <section class="billing">
   <h2>Monthly subscription</h2>
-  <p id="plan" class="muted">Browse a limited set of matches in the pilot. The monthly plan unlocks the full results and application drafting when hosted Ollama is connected.</p>
+  <p id="plan" class="muted">Search results are included. The monthly plan unlocks application drafting when a model provider is connected.</p>
   <button id="subscribe" class="primary" disabled>Checkout unavailable</button>
   <a id="signin" target="_top" href="/signin-with-chatgpt?returnTo=%2F" hidden>Sign in</a>
 </section>
@@ -87,6 +87,13 @@ function node(tag, value = "", css = "") {
 }
 async function api(url, data) {
   const res = await fetch(url, data === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+  if (res.redirected || [401,403].includes(res.status)) {
+    $("signin").hidden = false;
+    throw new Error("Open the site directly or sign in again to continue.");
+  }
+  if (!res.headers.get("Content-Type")?.includes("application/json")) {
+    throw new Error("The search service did not respond. Try again shortly.");
+  }
   const body = await res.json();
   if (!res.ok) {
     if (res.status === 401) $("signin").hidden = false;
@@ -101,7 +108,7 @@ function render() {
   $("heading").textContent = showingSaved ? "Applications on this device" : [searchedRole || "Jobs", searchedLocation || labels[country]].join(" · ");
   $("saved").textContent = showingSaved ? "Back to results" : "My applications";
   const available = showingSaved ? Object.values(applications) : jobs;
-  $("count").textContent = available.length ? available.length + " shown" : "";
+  $("count").textContent = available.length ? available.length + (showingSaved ? " recorded" : " matches") : "";
   $("results").replaceChildren(...available.map(job => {
     const card = node("article", "", "job"), top = node("div", "", "job-top");
     top.append(node("h3", job.title), node("span", job.source, "muted"));
@@ -155,8 +162,11 @@ $("job-search").onsubmit = async ev => {
   try {
     const data = await api("/api/jobs?" + params);
     if (showingSaved || searchedRole !== role || searchedLocation !== city) return;
+    if (data.redirect) { location.replace(data.redirect); return; }
     jobs = data.jobs;
-    $("status").textContent = (jobs.length ? (data.preview && data.total > jobs.length ? "Pilot preview of " + data.total + " results." : "Check the employer’s requirements before applying.") : "No matching jobs from the connected employer boards.") + (data.failed ? " " + data.failed + " source(s) unavailable." : "");
+    const summary = jobs.length ? "Showing matches from the connected employer boards." : "No matching jobs from the connected employer boards. Try a broader title or clear the city filter.";
+    const notes = [data.failed && `${data.failed} source(s) unavailable.`, data.partial && `${data.partial} source(s) returned partial results.`].filter(Boolean);
+    $("status").textContent = [summary,...notes].join(" ");
     render();
   } catch (e) { $("status").textContent = e.message; $("status").className = "error"; }
   finally { $("search").disabled = false; }
