@@ -1,6 +1,6 @@
 # Data Role Desk hosted pilot
 
-The private Sites pilot runs public employer searches separately from the local Python agent and its database. It searches configured employer feeds for Germany, cross-border remote and Bengaluru roles. It never uses the operator's LinkedIn session or résumé. Confirmed applications are recorded in the browser on the current device.
+The private Sites pilot runs public employer searches separately from the local Python agent and its database. Enter any job title and choose Germany, cross-border remote, or Bengaluru. Search coverage depends on the configured employer boards. The app never uses the operator's LinkedIn session or résumé. Confirmed applications are recorded in the browser on the current device.
 
 `node build.mjs` builds the Worker entry point. The hosted gateway supplies ChatGPT identity for protected routes.
 

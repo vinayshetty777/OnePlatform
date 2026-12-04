@@ -1,5 +1,11 @@
-const roles = /\b(data analyst|data engineer|product analyst|product data analyst|analytics engineer|bi analyst|business intelligence analyst|datenanalyst)\b/i;
-const senior = /\b(senior|staff|principal|lead|director|manager|head)\b/i;
+function titleWords(value) {
+  return String(value ?? "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+(?:[+#]+)?/gu) || [];
+}
+
+function matchesTitle(title, words) {
+  const available = new Set(titleWords(title));
+  return words.every(word => available.has(word));
+}
 const germany = /\b(germany|deutschland|berlin|munich|münchen|hamburg|frankfurt|cologne|köln|düsseldorf|nuremberg|nürnberg|stuttgart|karlsruhe|dresden|leipzig|bonn|DE)\b/i;
 const bengaluru = /\b(bengaluru|bangalore)\b/i;
 const ageLimit = 48 * 60 * 60 * 1000;
@@ -38,10 +44,10 @@ async function greenhouse(board) {
   }));
 }
 
-async function smartrecruiters(board) {
+async function smartrecruiters(board, role) {
   const base = `https://api.smartrecruiters.com/v1/companies/${board}/postings`;
-  const list = await requestJson(base + "?q=data&limit=100");
-  return list.content.filter(x => roles.test(x.name) && !senior.test(x.name)).map(x => ({
+  const list = await requestJson(base + "?q=" + encodeURIComponent(role) + "&limit=100");
+  return list.content.map(x => ({
     title: x.name, company: x.company?.name || board, location: [x.location?.city, x.location?.country].filter(Boolean).join(", "),
     remote: x.location?.remote, posted: x.releasedDate, url: `https://jobs.smartrecruiters.com/${board}/${x.id}`,
     source: "SmartRecruiters", description: "",
@@ -60,11 +66,11 @@ async function personio(board) {
   });
 }
 
-async function workday() {
+async function workday(_board, role) {
   const origin = "https://nxp.myworkdayjobs.com";
   const data = await requestJson(origin + "/wday/cxs/nxp/careers/jobs", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({appliedFacets:{}, limit: 20, offset: 0, searchText: "data"}),
+    body: JSON.stringify({appliedFacets:{}, limit: 20, offset: 0, searchText: role}),
   });
   return data.jobPostings.filter(x => x.externalPath.startsWith("/job/")).map(x => ({
     title: x.title, company: "NXP", location: x.locationsText, url: origin + "/careers" + x.externalPath,
@@ -88,14 +94,13 @@ function inMarket(job, market) {
     /^(?:(?:fully )?remote[\s,–-]*)?(?:eu|europe|emea|worldwide|anywhere|global)(?:[\s,()–-]*(?:remote|only|eu|europe|emea|worldwide|anywhere|global))*$/i.test(location.trim());
 }
 
-async function search(market) {
-  const outcomes = await Promise.allSettled(employerFeeds[market].map(([fetcher, board]) => fetcher(board)));
+async function search(market, role, words) {
+  const outcomes = await Promise.allSettled(employerFeeds[market].map(([fetcher, board]) => fetcher(board, role)));
   const unique = new Map();
   for (const result of outcomes) {
     if (result.status !== "fulfilled") continue;
     for (const job of result.value) {
-      if (!roles.test(job.title) || senior.test(job.title) || !inMarket(job, market) || !/^https:\/\//.test(job.url || "")) continue;
-      if (/\b(?:at least |minimum(?: of)? )?(?:[3-9]|\d{2,})\+? years? (?:of |of relevant |of professional )?experience\b/i.test(job.description)) continue;
+      if (!matchesTitle(job.title, words) || !inMarket(job, market) || !/^https:\/\//.test(job.url || "")) continue;
       if (market === "germany" && /\b(?:fluent|native|business-fluent) German\b|\bDeutsch(?:kenntnisse)?\s*(?:auf\s*)?(?:B2|C1|C2)\b/i.test(job.description)) continue;
       unique.set(job.url, {...job, description: job.description.slice(0, 8500)});
     }
@@ -205,7 +210,10 @@ export default {
       if (req.method === "GET" && path === "/api/jobs") {
         const market = url.searchParams.get("market");
         if (!Object.hasOwn(employerFeeds, market)) return json({error:"Unknown market."}, 400);
-        const result = await search(market);
+        const role = (url.searchParams.get("role") || "").trim();
+        const words = titleWords(role);
+        if (role.length > 100 || !words.length) return json({error:"Enter a job title of up to 100 characters."}, 400);
+        const result = await search(market, role, words);
         const active = Boolean(await subscription(env,user));
         return json({...result, jobs: result.jobs.slice(0, active ? 40 : 5), total: result.jobs.length, preview: !active});
       }

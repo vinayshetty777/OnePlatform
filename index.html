@@ -13,6 +13,7 @@ header{border-bottom:1px solid #cbd6cc;padding-bottom:18px}.wordmark{font-size:1
 .hero{background:#123c2f;color:#f8fff8;padding:clamp(23px,5vw,52px);margin:24px 0;border-radius:18px}
 h1,h2,h3,p{margin:0}h1{font-size:clamp(2.35rem,6.6vw,5.25rem);line-height:1;letter-spacing:-.075em;max-width:650px}.hero p{margin-top:16px;color:#dcf4e3;max-width:53ch}
 .markets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.role-field{width:100%;padding:11px 12px;border:1px solid #b9c9bd;border-radius:8px;background:#fff;color:inherit}
 .market{background:#fcfdf9;padding:16px;text-align:left;border:1px solid #b9c9bd;border-radius:10px;color:#173b2f;cursor:pointer}
 .market[aria-pressed=true]{background:#e2efd9;border-color:#36805b;box-shadow:inset 0 0 0 1px #36805b}.market strong,.market span{display:block}.market span,.muted{color:#4b6759;font-size:.9rem}
 button.primary,button.secondary,a.action{display:inline-block;cursor:pointer;border:1px solid #1f5a43;border-radius:7px;padding:8px 13px;font-weight:650;font-size:.9rem;text-decoration:none}
@@ -30,16 +31,20 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 <body>
 <main>
 <header><div class="wordmark"><span></span>Data Role Desk</div><div class="account" id="account">Private pilot</div></header>
-<section class="hero"><h1>Find your next data role.</h1><p>Search employer career boards, shortlist worthwhile openings, and keep track of the applications you send.</p></section>
+<section class="hero"><h1>Find your next role.</h1><p>Enter a job title, choose a market, and search employer career boards across industries.</p></section>
 <section aria-label="Job search">
+  <form id="job-search">
+  <label for="role">What role are you looking for?</label>
+  <input class="role-field" id="role" name="role" placeholder="e.g. Product Manager, UX Designer, Registered Nurse" maxlength="100" required>
   <div class="markets" aria-label="Markets">
-    <button class="market" data-market="germany" aria-pressed="true"><strong>Germany</strong><span>Local shortlist</span></button>
-    <button class="market" data-market="remote" aria-pressed="false"><strong>International remote</strong><span>Germany-eligible · last 48 hours</span></button>
-    <button class="market" data-market="bengaluru" aria-pressed="false"><strong>Bengaluru</strong><span>All work modes · last 48 hours</span></button>
+    <button type="button" class="market" data-market="germany" aria-pressed="true"><strong>Germany</strong><span>Local shortlist</span></button>
+    <button type="button" class="market" data-market="remote" aria-pressed="false"><strong>International remote</strong><span>Germany-eligible · last 48 hours</span></button>
+    <button type="button" class="market" data-market="bengaluru" aria-pressed="false"><strong>Bengaluru</strong><span>All work modes · last 48 hours</span></button>
   </div>
-  <div class="controls"><button id="search" class="primary">Search employer boards</button><button id="saved" class="secondary">My applications</button></div>
+  <div class="controls"><button id="search" type="submit" class="primary">Search employer boards</button><button id="saved" type="button" class="secondary">My applications</button></div>
+  </form>
   <div class="split heading"><h2 id="heading">Germany search</h2><span id="count" class="muted"></span></div>
-  <p id="status" role="status" class="muted">Choose a market and start a search.</p>
+  <p id="status" role="status" class="muted">Enter a job title and choose a market.</p>
   <div id="results"></div>
 </section>
 <section class="billing">
@@ -62,7 +67,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 </dialog>
 <script>
 const $ = id => document.getElementById(id);
-let market = "germany", active = false, drafting = false, jobs = [], showingSaved = false;
+let market = "germany", active = false, drafting = false, jobs = [], showingSaved = false, searchedRole = "";
 const labels = {germany:"Germany", remote:"International remote", bengaluru:"Bengaluru"};
 let applications = {};
 try { applications = JSON.parse(localStorage.getItem("desk-applications") || "{}"); } catch {}
@@ -82,7 +87,7 @@ function button(name, handler) {
   const el = node("button", name, "secondary"); el.type = "button"; el.onclick = handler; return el;
 }
 function render() {
-  $("heading").textContent = showingSaved ? "Applications on this device" : labels[market] + " search";
+  $("heading").textContent = showingSaved ? "Applications on this device" : searchedRole ? searchedRole + " · " + labels[market] : labels[market] + " search";
   $("saved").textContent = showingSaved ? "Back to results" : "My applications";
   const available = showingSaved ? Object.values(applications) : jobs;
   $("count").textContent = available.length ? available.length + " shown" : "";
@@ -112,17 +117,20 @@ function render() {
   if (showingSaved && !available.length) $("results").append(node("p","No submissions recorded on this device.","empty"));
 }
 document.querySelectorAll("[data-market]").forEach(b => b.onclick = () => {
-  market = b.dataset.market; showingSaved = false; jobs = [];
+  market = b.dataset.market; showingSaved = false; jobs = []; searchedRole = "";
   document.querySelectorAll("[data-market]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
   $("status").textContent = "Ready to search " + labels[market] + "."; render();
 });
 $("saved").onclick = () => { showingSaved = !showingSaved; $("status").textContent = ""; render(); };
-$("search").onclick = async () => {
-  const requested = market; showingSaved = false; jobs = []; render();
+$("job-search").onsubmit = async ev => {
+  ev.preventDefault();
+  const role = $("role").value.trim();
+  if (!role) { $("status").textContent = "Enter a job title to search."; $("role").focus(); return; }
+  const requested = market; showingSaved = false; jobs = []; searchedRole = role; render();
   $("search").disabled = true; $("status").textContent = "Checking employer feeds…"; $("status").className = "muted";
   try {
-    const data = await api("/api/jobs?market=" + requested);
-    if (market !== requested || showingSaved) return;
+    const data = await api("/api/jobs?" + new URLSearchParams({market:requested,role}));
+    if (market !== requested || showingSaved || searchedRole !== role) return;
     jobs = data.jobs;
     $("status").textContent = (jobs.length ? (data.preview && data.total > jobs.length ? "Pilot preview of " + data.total + " results." : "Check the employer’s eligibility requirements before applying.") : "No results from the available feeds.") + (data.failed ? " " + data.failed + " source(s) unavailable." : "");
     render();
