@@ -127,7 +127,7 @@ async function workday(_board, role) {
 
 const employerFeeds = {
   germany: [[greenhouse, "n26"], [greenhouse, "contentful"], [greenhouse, "hellofresh"], [personio, "areto"], [personio, "dataciders"], [smartrecruiters, "BoschGroup"], [workday]],
-  us: [[ashby, "ramp"], [ashby, "linear"], [ashby, "deel"], [ashby, "supabase"], [ashby, "aarden"], [ashby, "binti"], [greenhouse, "itd"], [greenhouse, "cloudflare"], [greenhouse, "datadog"], [greenhouse, "canonical"], [smartrecruiters, "Visa"], [workday]],
+  us: [[ashby, "ramp"], [ashby, "linear"], [ashby, "deel"], [ashby, "supabase"], [ashby, "aarden"], [ashby, "binti"], [ashby, "ornn"], [ashby, "rogo"], [ashby, "tennr"], [greenhouse, "itd"], [greenhouse, "cloudflare"], [greenhouse, "datadog"], [greenhouse, "canonical"], [greenhouse, "sigmacomputing"], [greenhouse, "khealthcareers"], [smartrecruiters, "Visa"], [workday]],
   india: [[ashby, "headout"], [ashby, "certifyos"], [ashby, "bureau"], [ashby, "tekion"], [ashby, "g2"], [ashby, "oneapp"], [greenhouse, "capco"], [greenhouse, "karya"], [greenhouse, "machinify-india"], [greenhouse, "konovo"], [smartrecruiters, "BoschGroup"], [smartrecruiters, "Visa"], [workday]],
 };
 
