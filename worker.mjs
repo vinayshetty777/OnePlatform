@@ -91,7 +91,7 @@ async function lever(board) {
       acceldata:"Acceldata",Sprinto:"Sprinto"})[board] || board,
     location:(x.categories?.allLocations?.length ? x.categories.allLocations : [x.categories?.location]).filter(Boolean).join("; "),
     description:text([x.descriptionPlain || x.description,x.additionalPlain,...(x.lists || []).map(y => y.content)].filter(Boolean).join(" ")),
-    posted:dateFromUnix(x.createdAt / 1000), remote:x.workplaceType === "remote",
+    posted:dateFromUnix(x.createdAt / 1000), arrangement:x.workplaceType, contract:x.categories?.commitment,
     url:x.hostedUrl || x.applyUrl, source:"Lever",
   }));
 }
@@ -101,7 +101,7 @@ async function ashby(board) {
   return data.jobs.filter(x => x.isListed !== false).map(x => ({
     title: x.title, company: board, location: [x.location, ...(x.secondaryLocations || []).map(y => y.location)].filter(Boolean).join("; "), posted: x.publishedAt,
     places: [place(x.location, x.address?.postalAddress), ...(x.secondaryLocations || []).map(y => place(y.location, y.address))],
-    remote: x.isRemote, url: x.applyUrl || x.jobUrl, source: "Ashby",
+    arrangement:x.workplaceType, contract:x.employmentType, url: x.applyUrl || x.jobUrl, source: "Ashby",
     description: text(x.descriptionPlain || x.descriptionHtml),
   }));
 }
@@ -123,7 +123,8 @@ async function smartrecruiters(board, role, country) {
   return {partial, jobs:listings.map(x => ({
     title: x.name, company: x.company?.name || board, location: [x.location?.city, x.location?.region, x.location?.country].filter(Boolean).join(", "),
     places: [place("", x.location)],
-    remote: x.location?.remote, posted: x.releasedDate, url: `https://jobs.smartrecruiters.com/${board}/${x.id}`,
+    arrangement:x.location?.type || x.locationType, remote:x.location?.remote, contract:x.typeOfEmployment?.label,
+    level:x.experienceLevel?.label, posted: x.releasedDate, url: `https://jobs.smartrecruiters.com/${board}/${x.id}`,
     source: "SmartRecruiters", description: "",
   }))};
 }
@@ -136,6 +137,7 @@ async function personio(board) {
   return Array.from(xml.matchAll(/<position>([\s\S]*?)<\/position>/g), m => {
     const field = name => text((m[1].match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`)) || [])[1]?.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
     return {title: field("name"), company: field("subcompany") || board, location: field("office"),
+      contract:field("schedule") || field("employmentType"), level:field("seniority"),
       url: `${origin}/job/${encodeURIComponent(field("id"))}`, source: "Personio", description: field("jobDescriptions")};
   });
 }
@@ -173,7 +175,7 @@ async function arbeitnow() {
       const data = await requestJson(next);
       jobs.push(...data.data.map(job => ({
         title:job.title, company:job.company_name, location:job.location, description:text(job.description),
-        remote:job.remote, url:job.url, posted:dateFromUnix(job.created_at), source:"Arbeitnow",
+        remote:job.remote, contract:job.job_types?.join(" "), url:job.url, posted:dateFromUnix(job.created_at), source:"Arbeitnow",
       })));
       const url = data.links?.next && new URL(data.links.next, base);
       if (url && (url.origin !== new URL(base).origin || url.pathname !== new URL(base).pathname)) {
@@ -208,7 +210,7 @@ async function jooble(env, country, role, location) {
   }, size, country === "india" ? 3 : 8);
   return {partial, jobs:listings.map(job => ({
     title:job.title, company:job.company, location:job.location, source:"Jooble", url:job.link,
-    description:text(job.snippet), boardMatch:true,
+    description:text(job.snippet), boardMatch:true, contract:job.type,
     places:freeformPlaces(job.location).map(entry => countryOf(entry) ? entry : {...entry,country:countryCodes[country]}),
   }))};
 }
@@ -233,7 +235,7 @@ async function adzuna(env, role, location, recent) {
     const area = (x.location?.area || []).slice(1);
     return {title:x.title,company:x.company?.display_name || "",location:x.location?.display_name,
       places:[place(area.join(", ") || x.location?.display_name,{city:area.at(-1),region:area.length > 1 ? area[0] : "",country:"IN"})],description:text(x.description),
-      posted:x.created,url:x.redirect_url,source:"Adzuna",boardMatch:true};
+      posted:x.created,url:x.redirect_url,source:"Adzuna",boardMatch:true,contract:x.contract_time || x.contract_type};
   })};
 }
 
@@ -251,7 +253,7 @@ async function jsearch(env, role, location, recent) {
     title:x.job_title,company:x.employer_name,location:x.job_location,
     places:[place(x.job_location,{city:x.job_city,region:x.job_state,country:x.job_country || "IN"})],
     description:text(x.job_description),posted:x.job_posted_at_datetime_utc,remote:x.job_is_remote,
-    url:x.job_apply_link || x.job_google_link,source:"JSearch",boardMatch:true,
+    url:x.job_apply_link || x.job_google_link,source:"JSearch",boardMatch:true,contract:x.job_employment_type,
   }))};
 }
 
@@ -270,7 +272,7 @@ async function naukri(env, role, location, recent) {
   return {partial,jobs:listings.map(x => ({
     title:x.title,company:x.company_name,location:x.location,places:indiaPlaces(x.location),
     description:text(x.description || x.snippet),posted:indiaPosted(x.date),
-    remote:x.is_remote,url:x.link || x.apply_link,source:"Naukri via SearchApi",boardMatch:true,
+    remote:x.is_remote,arrangement:x.is_hybrid ? "hybrid" : "",url:x.link || x.apply_link,source:"Naukri via SearchApi",boardMatch:true,
     salary:x.salary?.text,experience:x.experience?.text,skills:x.skills,
   }))};
 }
@@ -292,6 +294,7 @@ async function theirStack(env, role, location, recent) {
     places:x.locations?.length ? x.locations.map(y => place(y.display_name,{city:y.name,region:y.state || y.admin1_name,country:y.country_code})) :
       [place(x.long_location || x.location,{country:x.country_code || "IN"})],
     description:text(x.description),posted:indiaPosted(x.date_posted),remote:x.remote,
+    arrangement:x.hybrid ? "hybrid" : "",contract:x.employment_statuses?.join(" "),level:x.seniority,
     url:x.final_url || x.url || x.source_url,source:"TheirStack",boardMatch:true,salary:x.salary_string,
   }))};
 }
@@ -367,6 +370,35 @@ function overlapKeys(job, places) {
   });
 }
 
+function attributes(job, location) {
+  const normalize = value => String(value || "").replace(/([a-z])([A-Z])/g,"$1 $2")
+    .replace(/[_-]/g," ").toLowerCase();
+  const arrangement = normalize(job.arrangement);
+  const workplace = normalize(location);
+  const workMode = /\bhybrid\b/.test(arrangement) ? "Hybrid" :
+    /\bremote\b/.test(arrangement) ? "Remote" :
+    /\b(?:on site|onsite|in office)\b/.test(arrangement) ? "On-site" :
+    /\bhybrid\b/.test(workplace) ? "Hybrid" :
+    /\b(?:on site|onsite|in office)\b/.test(workplace) ? "On-site" :
+    job.remote === true || /\bremote\b/.test(workplace) ? "Remote" : "Unspecified";
+
+  const title = normalize(job.title);
+  const contract = normalize(job.contract) + " " + title;
+  const employmentType = /\b(?:intern|internship|praktikum|werkstudent\w*|apprentice\w*|trainee)\b/.test(contract) ? "Internship / apprenticeship" :
+    /\b(?:contract(?:or)?|freelance|fixed term|temporary|befristet)\b/.test(contract) ? "Contract / temporary" :
+    /\b(?:part\s*time|teilzeit)\b/.test(contract) ? "Part-time" :
+    /\b(?:full\s*time|vollzeit)\b/.test(contract) ? "Full-time" : "Unspecified";
+
+  const level = normalize(job.level);
+  const rank = level && !/^(?:not applicable|unspecified|unknown)$/.test(level) ? level : title;
+  const seniority = /\b(?:director|executive|head of|vp|vice president|chief|c level)\b/.test(rank) ? "Executive / director" :
+    /\b(?:senior|sr|lead|principal|staff|manager|mid senior level)\b/.test(rank) ? "Senior / lead" :
+    /\b(?:intern|internship|praktikum|werkstudent\w*|apprentice\w*|trainee|student)\b/.test(rank) ? "Intern / trainee" :
+    /\b(?:junior|jr|entry(?: level)?|graduate|associate)\b/.test(rank) ? "Entry / associate" :
+    /\b(?:mid level|mid career|mid|experienced)\b/.test(rank) ? "Mid-level" : "Unspecified";
+  return {workMode,employmentType,seniority};
+}
+
 async function search(country, role, words, location, recent, env) {
   const sources = employerFeeds[country].map(([fetcher, board]) => ({
     name:fetcher.name, fetch:() => fetcher(board,role,country),
@@ -394,6 +426,7 @@ async function search(country, role, words, location, recent, env) {
       const places = matchedPlaces(job, country, location);
       if (!places.length) continue;
       const locationLabel = places.map(p => p.name || [...new Set([p.city, p.region, p.country].filter(Boolean))].join(", ")).join("; ");
+      const facets = attributes(job,locationLabel);
       const signature = postingIdentity(job.url);
       if (unique.has(signature)) continue;
       const keys = country === "india" ? overlapKeys(job,places) : [];
@@ -403,11 +436,14 @@ async function search(country, role, words, location, recent, env) {
         for (const field of ["salary","experience","skills","posted"]) {
           if (!existing[field] && job[field]) existing[field] = job[field];
         }
+        for (const [field,value] of Object.entries(facets)) {
+          if (existing[field] === "Unspecified" && value !== "Unspecified") existing[field] = value;
+        }
         for (const key of keys) overlaps.set(key,existing);
         continue;
       }
-      const {places: _places, boardMatch: _boardMatch, ...listing} = job;
-      const entry = {...listing, location:locationLabel, description: job.description.slice(0, 8500), score,
+      const {places: _places, boardMatch: _boardMatch, arrangement: _arrangement, contract: _contract, level: _level, ...listing} = job;
+      const entry = {...listing, ...facets, location:locationLabel, description: job.description.slice(0, 8500), score,
         match:score === 1 ? "Related role" : "Title match",alternates:[]};
       unique.set(signature,entry);
       for (const key of keys) if (!overlaps.has(key)) overlaps.set(key,entry);

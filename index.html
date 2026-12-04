@@ -20,6 +20,12 @@ h1,h2,h3,p{margin:0}h1{font-size:clamp(2.35rem,6.6vw,5.25rem);line-height:1;lett
 button.primary,button.secondary,a.action{display:inline-block;cursor:pointer;border:1px solid #1f5a43;border-radius:7px;padding:8px 13px;font-weight:650;font-size:.9rem;text-decoration:none}
 .primary{background:#1b5b42;color:white}.secondary,a.action{background:#fff;color:#1b5b42}button:disabled{opacity:.6;cursor:default}
 .heading{margin-top:27px;border-bottom:1px solid #cad6cc;padding-bottom:10px}.heading h2{font-size:1.55rem;letter-spacing:-.04em}#status{margin-top:10px;min-height:1.5em}
+.filters{padding:14px 0;border-bottom:1px solid #cad6cc}.filter-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.filter-row label{font-size:.875rem;flex:1;min-width:122px;margin:0}
+.filter-row select{display:block;width:100%;margin-top:5px;padding:7px 25px 7px 8px;border:1px solid #b9c9bd;border-radius:6px;color:inherit;background:#fcfdf9;font:inherit}
+.filter-row select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#406156 50%),linear-gradient(135deg,#406156 50%,transparent 50%);background-position:calc(100% - 13px) 50%,calc(100% - 9px) 50%;background-size:4px 4px;background-repeat:no-repeat}
+.filter-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}.filter-foot label{font-size:.875rem;margin:0;font-weight:400}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.tag{border-radius:8px;background:#edf3eb;color:#345949;padding:2px 8px;font-size:.81rem}
 .job{background:#fff;border:1px solid #d3ddd4;border-radius:10px;margin-top:8px;padding:15px 17px}.job h3{font-size:1.05rem}.job p{margin-top:3px}.job .buttons{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.empty{padding:18px 0;color:#4b6759}.error{color:#923e1c}
 .billing{margin-top:30px;background:#e3eadc;border:1px solid #cbdbca;border-radius:12px;padding:17px}.billing h2{font-size:1.18rem}.billing p{margin:4px 0 10px}
 dialog{max-width:700px;width:95%;border-radius:13px;border:1px solid #adc5b4;padding:22px;color:#142923}dialog::backdrop{background:#0d2f2388}
@@ -50,6 +56,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
   <div class="split heading"><h2 id="heading">Germany search</h2><span id="count" class="muted"></span></div>
   <p id="status" role="status" class="muted">Enter a job title to search the selected country.</p>
   <p id="coverage" class="muted"></p>
+  <div id="filters" class="filters" role="group" aria-label="Filter job results" hidden>
+    <div class="filter-row">
+      <label>Work mode<select id="workMode"><option value="">All work modes</option></select></label>
+      <label>Employment type<select id="employmentType"><option value="">All employment types</option></select></label>
+      <label>Seniority<select id="seniority"><option value="">All levels</option></select></label>
+      <label>Company<select id="company"><option value="">All companies</option></select></label>
+      <label>Source<select id="source"><option value="">All sources</option></select></label>
+      <label>Sort by<select id="sort"><option value="relevance">Relevance</option><option value="newest">Newest first</option></select></label>
+    </div>
+    <div class="filter-foot"><label><input id="related" type="checkbox" checked> Include related roles</label><button id="clear-filters" type="button" class="secondary">Clear filters</button></div>
+  </div>
   <div id="results"></div>
 </section>
 <section class="billing">
@@ -105,15 +122,50 @@ async function api(url, data) {
 function button(name, handler) {
   const el = node("button", name, "secondary"); el.type = "button"; el.onclick = handler; return el;
 }
+const facets = {workMode:"All work modes",employmentType:"All employment types",seniority:"All levels",company:"All companies",source:"All sources"};
+function sourcesOf(job) { return [job.source,...(job.alternates || []).map(x => x.source)].filter(Boolean); }
+function facetValues(job, key) {
+  if (key === "source") return sourcesOf(job);
+  return [job[key] || "Unspecified"];
+}
+function setFilterChoices() {
+  for (const [key,label] of Object.entries(facets)) {
+    const control = $(key);
+    const selected = control.value;
+    const values = [...new Set(jobs.flatMap(job => facetValues(job,key)))].sort((a,b) => a.localeCompare(b));
+    control.replaceChildren(new Option(label,""), ...values.map(value => new Option(value,value)));
+    if (values.includes(selected)) control.value = selected;
+  }
+}
+function filteredJobs() {
+  const results = jobs.filter(job =>
+    ($("related").checked || job.match !== "Related role") &&
+    Object.keys(facets).every(key => !$(key).value || facetValues(job,key).includes($(key).value)));
+  if ($("sort").value === "newest") results.sort((a,b) => (Date.parse(b.posted)||0) - (Date.parse(a.posted)||0));
+  return results;
+}
+function clearFilters() {
+  for (const key of Object.keys(facets)) $(key).value = "";
+  $("related").checked = true;
+  $("sort").value = "relevance";
+}
 function render() {
   $("heading").textContent = showingSaved ? "Applications on this device" : [searchedRole || "Jobs", searchedLocation || labels[country]].join(" · ");
   $("saved").textContent = showingSaved ? "Back to results" : "My applications";
-  const available = showingSaved ? Object.values(applications) : jobs;
-  $("count").textContent = available.length ? available.length + (showingSaved ? " recorded" : " matches") : "";
+  $("filters").hidden = showingSaved || !jobs.length;
+  const available = showingSaved ? Object.values(applications) : filteredJobs();
+  $("count").textContent = showingSaved ? (available.length ? available.length+" recorded" : "") :
+    jobs.length ? (available.length === jobs.length ? jobs.length+" matches" : available.length+" of "+jobs.length+" matches") : "";
   $("results").replaceChildren(...available.map(job => {
     const card = node("article", "", "job"), top = node("div", "", "job-top");
     top.append(node("h3", job.title), node("span", [job.source,job.match].filter(Boolean).join(" · "), "muted"));
     card.append(top, node("p",[job.company,job.location,job.posted && new Date(job.posted).toLocaleDateString()].filter(Boolean).join(" · "),"muted"));
+    const tags = [job.workMode,job.employmentType,job.seniority].filter(value => value && value !== "Unspecified");
+    if (tags.length) {
+      const row = node("div","","tags");
+      row.append(...tags.map(tag => node("span",tag,"tag")));
+      card.append(row);
+    }
     if (job.salary || job.experience) card.append(node("p",[job.salary,job.experience].filter(Boolean).join(" · "),"muted"));
     if (Array.isArray(job.skills) && job.skills.length) card.append(node("p",job.skills.slice(0,8).join(", "),"muted"));
     const actions = node("div", "", "buttons");
@@ -145,7 +197,10 @@ function render() {
     card.append(actions); return card;
   }));
   if (showingSaved && !available.length) $("results").append(node("p","No submissions recorded on this device.","empty"));
+  if (!showingSaved && jobs.length && !available.length) $("results").append(node("p","No jobs match these filters. Clear a filter to see more results.","empty"));
 }
+for (const id of [...Object.keys(facets),"sort","related"]) $(id).addEventListener("change",render);
+$("clear-filters").onclick = () => { clearFilters(); render(); };
 function updateCountryLinks() {
   const params = new URLSearchParams();
   if ($("role").value.trim()) params.set("role", $("role").value.trim());
@@ -164,7 +219,7 @@ $("job-search").onsubmit = async ev => {
   const role = $("role").value.trim();
   if (!role) { $("status").textContent = "Enter a job title to search."; $("role").focus(); return; }
   const city = $("location").value.trim();
-  showingSaved = false; jobs = []; searchedRole = role; searchedLocation = city; render();
+  showingSaved = false; jobs = []; searchedRole = role; searchedLocation = city; clearFilters(); render();
   const params = new URLSearchParams({role});
   if (city) params.set("location",city);
   if ($("recent").checked) params.set("recent","1");
@@ -177,6 +232,7 @@ $("job-search").onsubmit = async ev => {
     if (showingSaved || searchedRole !== role || searchedLocation !== city) return;
     if (data.redirect) { location.replace(data.redirect); return; }
     jobs = data.jobs;
+    setFilterChoices();
     const summary = jobs.length ? "Showing title matches and related roles." : "No matching jobs from the connected sources. Try a broader title or clear the city filter.";
     const notes = [data.failed && `${data.failed} source(s) unavailable.`, data.partial && `${data.partial} source(s) returned partial results.`].filter(Boolean);
     $("status").textContent = [summary,...notes].join(" ");
