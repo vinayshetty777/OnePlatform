@@ -21,7 +21,7 @@ The following integrations use official provider APIs. Set the required values a
 | Naukri via SearchApi | `SEARCHAPI_API_KEY` |
 | TheirStack | `THEIRSTACK_API_KEY` |
 
-India aggregators use up to three pages per search and report partial results when more pages are available. Review provider usage limits before connecting a metered key. Employer postings are preferred when a company, title and city match across feeds. Alternate source links are kept, along with available salary, experience and skills. NCS and direct site scrapers are outside the feed set.
+India aggregators use up to three pages per search, except JSearch, which defaults to five. Set `JSEARCH_MAX_PAGES` to an integer from 1 to 8. JSearch counts each fetched page against the provider account. Identical recent queries can reuse the edge cache for up to five minutes where supported. The interface reports partial results when more pages are available. Employer postings are preferred when a company, title and city match across feeds. Alternate source links are kept, along with available salary, experience and skills. NCS and direct site scrapers are outside the feed set.
 
 ## Billing and drafting
 

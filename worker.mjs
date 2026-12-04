@@ -20,10 +20,11 @@ const countryLabels = {
 const locations = {
   germany: /\b(?:berlin|munich|münchen|hamburg|frankfurt|cologne|köln|düsseldorf|dusseldorf|nuremberg|nürnberg|stuttgart|karlsruhe|dresden|leipzig|bonn|dortmund|hanover|hannover|baden-württemberg|bavaria|bayern|saxony|sachsen)\b/i,
   us: /\b(?:new york|san francisco|seattle|chicago|los angeles|austin|boston|atlanta|denver|houston|miami|san jose|san diego|washington dc|portland|california|texas|colorado|florida|massachusetts|new jersey|illinois|virginia|pennsylvania)\b/i,
-  india: /\b(?:bengaluru|bangalore|mumbai|bombay|delhi|gurgaon|gurugram|noida|hyderabad|chennai|madras|pune|kolkata|calcutta|ahmedabad|kochi|cochin|jaipur|chandigarh|indore|coimbatore|karnataka|maharashtra|tamil nadu|telangana|kerala|uttar pradesh|west bengal)\b/i,
+  india: /\b(?:bengaluru|bangalore|mumbai|bombay|thane|delhi|ncr|gurgaon|gurugram|noida|ghaziabad|faridabad|hyderabad|secunderabad|chennai|madras|pune|pimpri|kolkata|calcutta|ahmedabad|gandhinagar|vadodara|baroda|surat|kochi|cochin|thiruvananthapuram|trivandrum|jaipur|chandigarh|mohali|indore|bhopal|coimbatore|mysuru|mysore|nagpur|lucknow|kanpur|patna|bhubaneswar|visakhapatnam|vizag|vijayawada|raipur|ranchi|guwahati|karnataka|maharashtra|tamil nadu|telangana|kerala|uttar pradesh|west bengal|gujarat|rajasthan|punjab|haryana|odisha|andhra pradesh|madhya pradesh)\b/i,
 };
 const usState = /,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY)(?:\s*\d{5})?(?:$|\s*\()/;
 const aliases = {bangalore:"bengaluru", bombay:"mumbai", gurgaon:"gurugram", calcutta:"kolkata", madras:"chennai", cochin:"kochi",
+  mysore:"mysuru", baroda:"vadodara", trivandrum:"thiruvananthapuram", vizag:"visakhapatnam",
   münchen:"munich", munchen:"munich", köln:"cologne", koln:"cologne", nürnberg:"nuremberg", nurnberg:"nuremberg", dusseldorf:"düsseldorf"};
 const ageLimit = 48 * 60 * 60 * 1000;
 const headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"};
@@ -241,6 +242,7 @@ async function adzuna(env, role, location, recent) {
 
 async function jsearch(env, role, location, recent) {
   const size = 10;
+  const maxPages = Math.min(8, Math.max(1, Number.parseInt(env.JSEARCH_MAX_PAGES,10) || 5));
   const {listings, partial} = await pagedJobs(async offset => {
     const params = new URLSearchParams({query:`${role} in ${location ? location+", " : ""}India`,
       country:"in",page:String(offset/size+1),num_pages:"1",date_posted:recent ? "week" : "all"});
@@ -248,7 +250,7 @@ async function jsearch(env, role, location, recent) {
       redirect:"error",headers:{"X-RapidAPI-Key":env.JSEARCH_API_KEY,"X-RapidAPI-Host":"jsearch.p.rapidapi.com"},
     });
     return {items:data.data};
-  },size,3);
+  },size,maxPages);
   return {partial,jobs:listings.map(x => ({
     title:x.job_title,company:x.employer_name,location:x.job_location,
     places:[place(x.job_location,{city:x.job_city,region:x.job_state,country:x.job_country || "IN"})],
@@ -302,7 +304,15 @@ async function theirStack(env, role, location, recent) {
 const employerFeeds = {
   germany: [[greenhouse, "n26"], [greenhouse, "contentful"], [greenhouse, "hellofresh"], [personio, "areto"], [personio, "dataciders"], [smartrecruiters, "BoschGroup"], [workday]],
   us: [[ashby, "ramp"], [ashby, "linear"], [ashby, "deel"], [ashby, "supabase"], [ashby, "aarden"], [ashby, "binti"], [ashby, "ornn"], [ashby, "rogo"], [ashby, "tennr"], [greenhouse, "itd"], [greenhouse, "cloudflare"], [greenhouse, "datadog"], [greenhouse, "canonical"], [greenhouse, "sigmacomputing"], [greenhouse, "khealthcareers"], [smartrecruiters, "Visa"], [workday]],
-  india: [[ashby, "headout"], [ashby, "certifyos"], [ashby, "bureau"], [ashby, "tekion"], [ashby, "g2"], [ashby, "oneapp"], [greenhouse, "capco"], [greenhouse, "karya"], [greenhouse, "machinify-india"], [greenhouse, "konovo"], [greenhouse, "razorpaysoftwareprivatelimited"], [greenhouse,"groww"], [lever,"cred"], [lever,"paytmpayments"], [lever,"gushwork"], [lever,"acceldata"], [lever,"Sprinto"], [smartrecruiters, "BoschGroup"], [smartrecruiters, "Visa"], [workday]],
+  india: [
+    [ashby,"headout"], [ashby,"certifyos"], [ashby,"bureau"], [ashby,"tekion"], [ashby,"g2"], [ashby,"oneapp"],
+    [greenhouse,"capco"], [greenhouse,"karya"], [greenhouse,"machinify-india"], [greenhouse,"konovo"],
+    [greenhouse,"razorpaysoftwareprivatelimited"], [greenhouse,"groww"], [greenhouse,"wpp"],
+    [greenhouse,"worldquant"], [greenhouse,"imc"], [greenhouse,"alphasenseindia"],
+    [lever,"cred"], [lever,"paytmpayments"], [lever,"gushwork"], [lever,"acceldata"], [lever,"Sprinto"],
+    [lever,"dnb"], [lever,"aleph"], [lever,"ion"],
+    [smartrecruiters,"BoschGroup"], [smartrecruiters,"Visa"], [smartrecruiters,"nielseniq"], [smartrecruiters,"TheNielsenCompany"], [workday],
+  ],
 };
 
 function countryOf(value) {
@@ -325,6 +335,15 @@ function locationWords(value) {
   return titleWords(value).map(word => aliases[word] || word).join(" ").normalize("NFD").replace(/\p{M}/gu, "");
 }
 
+function indiaArea(query, searchable) {
+  const regions = [
+    [/^(?:new delhi|delhi ncr|ncr)$/, /(?:^| )(?:new delhi|delhi|ncr|noida|greater noida|gurugram|ghaziabad|faridabad)(?:$| )/],
+    [/^(?:mumbai metropolitan region|mumbai metro|greater mumbai)$/, /(?:^| )(?:mumbai|thane|kalyan|dombivli)(?:$| )/],
+    [/^(?:hyderabad metro|greater hyderabad)$/, /(?:^| )(?:hyderabad|secunderabad)(?:$| )/],
+  ];
+  return regions.some(([requested,location]) => requested.test(query) && location.test(searchable));
+}
+
 function correctedSearch(country, params) {
   const location = (params.get("location") || "").trim();
   if (!location || location.length > 100) return null;
@@ -343,7 +362,7 @@ function matchedPlaces(job, country, location) {
     if (countryOf(value) !== country) return false;
     if (!query) return true;
     const searchable = " " + locationWords([value.name, value.city, value.region].filter(Boolean).join(" ")) + " ";
-    return searchable.includes(" " + query + " ");
+    return searchable.includes(" " + query + " ") || (country === "india" && indiaArea(query,searchable));
   });
 }
 
@@ -457,7 +476,33 @@ async function search(country, role, words, location, recent, env) {
     workday:"Workday", arbeitnow:"Arbeitnow", jooble:"Jooble", lever:"Lever",
     adzuna:"Adzuna", jsearch:"JSearch", naukri:"Naukri via SearchApi", theirStack:"TheirStack",
   })[x.name]))];
-  return {jobs, failed, partial, checked:outcomes.length-failed, providers, broaderSearch:joobleOn};
+  return {jobs, failed, partial, checked:outcomes.length-failed, providers,
+    broaderSearch:joobleOn || (country === "india" && sources.some(x => ["adzuna","jsearch","naukri","theirStack"].includes(x.name)))};
+}
+
+async function cachedSearch(req, env, ctx, country, role, words, location, recent) {
+  const cache = globalThis.caches?.default;
+  if (!cache || !ctx?.waitUntil) return search(country,role,words,location,recent,env);
+  const flags = [env.ARBEITNOW_ENABLED !== "0", Boolean(env[joobleSources[country].secret]),
+    Boolean(env.ADZUNA_APP_ID && env.ADZUNA_APP_KEY), Boolean(env.JSEARCH_API_KEY), env.JSEARCH_MAX_PAGES || "",
+    Boolean(env.SEARCHAPI_API_KEY), Boolean(env.THEIRSTACK_API_KEY)];
+  const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([
+    "job-results-v2",country,role.toLowerCase(),location.toLowerCase(),recent,...flags,
+  ])));
+  const key = Array.from(new Uint8Array(digest),x => x.toString(16).padStart(2,"0")).join("");
+  const cacheRequest = new Request(new URL("/job-search-cache/"+key,req.url));
+  try {
+    const stored = await cache.match(cacheRequest);
+    if (stored) return await stored.json();
+  } catch {
+    // Cache availability does not control whether users can search.
+  }
+  const result = await search(country,role,words,location,recent,env);
+  if (result.checked && (!result.failed || result.jobs.length)) {
+    const lifetime = result.failed ? 60 : 300;
+    ctx.waitUntil(cache.put(cacheRequest,Response.json(result,{headers:{"Cache-Control":`public, max-age=${lifetime}`}})).catch(() => {}));
+  }
+  return result;
 }
 
 const configured = env => Boolean(env.STRIPE_SECRET_KEY?.startsWith("sk_test_") && env.STRIPE_PRICE_ID);
@@ -563,7 +608,7 @@ function draftingProvider(env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const path = url.pathname;
     const user = currentUser(req);
@@ -592,7 +637,7 @@ export default {
         if (location.length > 100 || (location && !locationWords(location))) return json({error:"Enter a city or region of up to 100 characters."}, 400);
         const corrected = correctedSearch(country, url.searchParams);
         if (corrected) return json({redirect:corrected});
-        const result = await search(country, role, words, location, url.searchParams.get("recent") === "1", env);
+        const result = await cachedSearch(req,env,ctx,country,role,words,location,url.searchParams.get("recent") === "1");
         if (!result.checked) return json({error:"The employer boards did not respond. Try the search again shortly."}, 503);
         return json({...result, total: result.jobs.length});
       }

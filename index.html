@@ -236,7 +236,8 @@ $("job-search").onsubmit = async ev => {
     const summary = jobs.length ? "Showing title matches and related roles." : "No matching jobs from the connected sources. Try a broader title or clear the city filter.";
     const notes = [data.failed && `${data.failed} source(s) unavailable.`, data.partial && `${data.partial} source(s) returned partial results.`].filter(Boolean);
     $("status").textContent = [summary,...notes].join(" ");
-    $("coverage").textContent = `${data.checked} sources checked: ${data.providers.join(", ")}.`;
+    $("coverage").textContent = `${data.checked} sources checked: ${data.providers.join(", ")}.` +
+      (country === "india" && !data.broaderSearch ? " India aggregator accounts are not connected to this pilot yet." : "");
     render();
   } catch (e) { $("status").textContent = e.message; $("status").className = "error"; }
   finally { $("search").disabled = false; }
