@@ -37,7 +37,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 </head>
 <body>
 <main>
-<header><div class="wordmark"><span></span>Data Role Desk</div><div class="account" id="account">Private pilot</div></header>
+<header><div class="wordmark"><span></span>Data Role Desk</div><div class="account"><span id="account"></span> <a href="/signout-with-chatgpt?returnTo=%2F" target="_top">Sign out</a></div></header>
 <section class="hero"><h1>Find your next role.</h1><p>Choose a country and search employer career boards by job title, city, or region.</p></section>
 <section aria-label="Job search">
   <nav class="markets" aria-label="Country">
@@ -73,7 +73,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
   <h2>Monthly subscription</h2>
   <p id="plan" class="muted">Search results are included. The monthly plan unlocks application drafting when a model provider is connected.</p>
   <button id="subscribe" class="primary" disabled>Checkout unavailable</button>
-  <a id="signin" target="_top" href="/signin-with-chatgpt?returnTo=%2F" hidden>Sign in</a>
+  <a id="signin" target="_top" href="/login" hidden>Sign in</a>
 </section>
 </main>
 <dialog id="draft">
@@ -99,7 +99,7 @@ $("location").value = current.get("location")?.slice(0,100) || "";
 $("location").placeholder = examples[country];
 $("recent").checked = current.get("recent") === "1";
 let applications = {};
-try { applications = JSON.parse(localStorage.getItem("desk-applications") || "{}"); } catch {}
+let accountStorageKey = "";
 function node(tag, value = "", css = "") {
   const el = document.createElement(tag); el.textContent = value; el.className = css; return el;
 }
@@ -184,11 +184,11 @@ function render() {
       if (active && drafting) actions.append(button("Tailor documents", () => {
         $("description").value = job.description || ""; $("draft-status").textContent = ""; $("documents").hidden = true; $("draft").showModal();
       }));
-      if (!applications[job.url]) actions.append(button("Record as submitted", () => {
+      if (accountStorageKey && !applications[job.url]) actions.append(button("Record as submitted", () => {
         if (!confirm("Record this as submitted? Use this after submitting on the employer’s site.")) return;
         const {description, ...record} = job;
         applications[job.url] = {...record, submitted: new Date().toISOString()};
-        try { localStorage.setItem("desk-applications", JSON.stringify(applications)); }
+        try { localStorage.setItem(accountStorageKey, JSON.stringify(applications)); }
         catch { $("status").textContent = "The browser could not save this record across sessions."; }
         render();
       }));
@@ -254,8 +254,10 @@ $("draft-form").onsubmit = async ev => {
 $("close").onclick = () => { $("profile").value = ""; $("draft").close(); };
 api("/api/account").then(account => {
   active = account.active; drafting = account.drafting;
-  $("account").textContent = active ? "Monthly subscriber" : "Private pilot · Preview";
-  if (jobs.length) render();
+  accountStorageKey = "desk-applications:" + account.storageKey;
+  try { applications = JSON.parse(localStorage.getItem(accountStorageKey) || "{}"); } catch {}
+  $("account").textContent = account.displayName + (active ? " · Monthly subscriber" : "");
+  render();
   if (!account.billing) return;
   $("subscribe").textContent = active ? "Manage subscription" : "Open test checkout";
   $("subscribe").disabled = false; $("subscribe").onclick = async () => {

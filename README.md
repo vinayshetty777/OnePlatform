@@ -2,6 +2,8 @@
 
 The private Sites pilot runs public employer searches separately from the local Python agent and its database. Enter any job title, choose Germany, the United States, or India, and optionally enter a city or region. Use the 48-hour checkbox when you only want postings with a verified recent timestamp. Search coverage depends on the configured employer boards. Confirmed applications are recorded in the browser on the current device.
 
+The welcome screen offers login and registration before job search. The platform authenticates users through ChatGPT. Registration saves the display name and preferred search country in D1 under the authenticated account ID. The app does not collect a password. Private Site access still determines who can reach the pilot.
+
 `node build.mjs` builds the Worker entry point. The hosted gateway supplies ChatGPT identity for protected routes.
 
 Search returns all matches collected from the configured feeds, across title variants and employer result pages. Filters for work mode, employment type, seniority, company and source operate on the fetched results, along with relevance and newest-first sorting. Missing posting attributes are available under Unspecified. For providers with paginated search, requests check up to eight pages per employer and identify partial results in the interface. Employer-feed failures are reported independently. Finding a city under a different supported country routes to that country's search while preserving the original title and location.

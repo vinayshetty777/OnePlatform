@@ -41,6 +41,62 @@ const currentUser = req => ({
   email: req.headers.get("oai-authenticated-user-email"),
 });
 const json = (body, status = 200) => Response.json(body, {status, headers});
+const countryNames = {germany:"Germany", us:"United States", india:"India"};
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g,c => ({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
+})[c]);
+
+function html(body, status = 200) {
+  return new Response(body,{status,headers:{
+    ...headers,"Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+  }});
+}
+
+function safeSearchPath(value, origin) {
+  if (!value || value.length > 420 || !value.startsWith("/") || value.startsWith("//")) return "";
+  const parsed = new URL(value,origin);
+  if (parsed.origin !== origin || !Object.hasOwn(countryCodes,parsed.pathname.slice(1))) return "";
+  return parsed.pathname + parsed.search;
+}
+
+function navigation(url, route, next = "", status = 302) {
+  const target = new URL(route,url);
+  if (next) target.searchParams.set("next",next);
+  return new Response(null,{status,headers:{...headers,Location:target.href}});
+}
+
+async function profileFor(env, user) {
+  if (!user.id) return null;
+  return env.DB.prepare("SELECT display_name, country FROM accounts WHERE user_id = ?").bind(user.id).first();
+}
+
+function welcome(content, status = 200) {
+  return html(WELCOME.replace("__ACCOUNT_CONTENT__",() => content),status);
+}
+
+function entryPage(next) {
+  const query = next ? "?" + new URLSearchParams({next}) : "";
+  return welcome(`<h2>Welcome to Data Role Desk</h2><p class="detail">Sign in to search jobs and manage your applications.</p>
+    <div class="actions">
+      <a class="primary" href="/login${escapeHtml(query)}" target="_top">Log in</a>
+      <a class="secondary" href="/register${escapeHtml(query)}" target="_top">Create account</a>
+    </div>`);
+}
+
+function registrationPage(next, message = "", displayName = "", country = "germany") {
+  const options = Object.entries(countryNames).map(([id,label]) =>
+    `<option value="${id}"${country === id ? " selected" : ""}>${label}</option>`).join("");
+  return welcome(`<h2>Create your account</h2><p class="detail">Choose your display name and the country you want to search first.</p>
+    ${message ? '<p class="error" role="alert">'+escapeHtml(message)+'</p>' : ''}
+    <form method="post" action="/register">
+      <input type="hidden" name="next" value="${escapeHtml(next)}">
+      <label for="display-name">Display name</label>
+      <input id="display-name" name="display_name" value="${escapeHtml(displayName)}" autocomplete="nickname" minlength="2" maxlength="80" required>
+      <label for="country">Preferred country</label><select id="country" name="country">${options}</select>
+      <div class="actions"><button class="primary" type="submit">Create account</button></div>
+    </form>`, message ? 400 : 200);
+}
 
 async function requestJson(url, options = {}) {
   const res = await fetch(url, { signal: AbortSignal.timeout(12000), ...options });
@@ -613,19 +669,58 @@ export default {
     const path = url.pathname;
     const user = currentUser(req);
     try {
-      if (req.method === "GET" && path === "/") return Response.redirect(new URL("/germany" + url.search, url), 302);
-      if (req.method === "GET" && Object.hasOwn(countryCodes, path.slice(1))) {
+      const country = path.slice(1);
+      const countryPage = Object.hasOwn(countryCodes,country);
+      const next = safeSearchPath(url.searchParams.get("next"),url.origin);
+      if (req.method === "GET" && ["/login","/register"].includes(path) && !user.id) {
+        const returnPath = path + (next ? "?" + new URLSearchParams({next}) : "");
+        const location = new URL("/signin-with-chatgpt",url);
+        location.searchParams.set("returnTo",returnPath);
+        return navigation(url,location.href);
+      }
+      if (req.method === "POST" && path === "/register") {
+        if (!user.id) return json({error:"Sign in to create your account."},401);
+        if (req.headers.get("Origin") !== url.origin) return json({error:"Invalid request origin."},403);
+        if (!req.headers.get("Content-Type")?.startsWith("application/x-www-form-urlencoded")) {
+          return json({error:"Invalid registration form."},415);
+        }
+        const input = await req.text();
+        if (input.length > 3000) return json({error:"Registration form is too long."},413);
+        const fields = new URLSearchParams(input);
+        const name = (fields.get("display_name") || "").trim();
+        const selected = fields.get("country");
+        const after = safeSearchPath(fields.get("next"),url.origin);
+        if (name.length < 2 || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name) ||
+            !Object.hasOwn(countryCodes,selected)) {
+          return registrationPage(after,"Enter a display name and choose a supported country.",name.slice(0,80),selected);
+        }
+        await env.DB.prepare("INSERT INTO accounts (user_id, display_name, country) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING")
+          .bind(user.id,name,selected).run();
+        const saved = await profileFor(env,user);
+        return navigation(url,after || "/" + saved.country,"",303);
+      }
+      const account = await profileFor(env,user);
+      if (req.method === "GET" && path === "/") {
+        return account ? navigation(url,next || "/" + account.country + url.search) : entryPage(next);
+      }
+      if (req.method === "GET" && path === "/login") {
+        return account ? navigation(url,next || "/" + account.country) : navigation(url,"/register",next);
+      }
+      if (req.method === "GET" && path === "/register") {
+        return account ? navigation(url,next || "/" + account.country) : registrationPage(next);
+      }
+      if (req.method === "GET" && countryPage) {
+        if (!account) return navigation(url,"/",path+url.search);
         const corrected = correctedSearch(path.slice(1), url.searchParams);
         if (corrected) return Response.redirect(new URL(corrected, url), 302);
-        return new Response(PAGE, {headers: {
-          ...headers, "Content-Type":"text/html; charset=utf-8",
-          "Content-Security-Policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
-        }});
+        return html(PAGE);
       }
       if (!user.id) return json({error:"Sign in to continue."}, 401);
+      if (!account) return json({error:"Create your account before continuing."}, 403);
       if (req.method === "GET" && path === "/api/account") {
         const active = Boolean(await subscription(env,user));
-        return json({active, billing:configured(env), drafting:Boolean(draftingProvider(env))});
+        return json({displayName:account.display_name,storageKey:await accountKey(user),active,
+          billing:configured(env),drafting:Boolean(draftingProvider(env))});
       }
       if (req.method === "GET" && path === "/api/jobs") {
         const country = url.searchParams.get("country");
