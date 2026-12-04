@@ -47,6 +47,23 @@ async function requestJson(url, options = {}) {
   return res.json();
 }
 
+function relevance(job, words) {
+  const phrase = words.join(" ");
+  const title = titleWords(job.title).join(" ");
+  if ((" " + title + " ").includes(" " + phrase + " ")) return 3;
+  if (matchesTitle(job.title, words)) return 2;
+  const families = {
+    data: /\b(?:analytics|business intelligence|machine learning|bi analyst|bi developer|ml engineer)\b/,
+    "data engineer": /\b(?:analytics engineer|etl developer|data architect|data platform engineer)\b/,
+    "software engineer": /\b(?:software developer|application developer|full stack developer)\b/,
+    "ux designer": /\b(?:user experience designer|interaction designer|ux ui designer|ui ux designer)\b/,
+    "product manager": /\b(?:product owner|product lead)\b/,
+  };
+  if (Object.hasOwn(families, phrase) && families[phrase].test(title)) return 1;
+  if (words.length >= 2 && job.boardMatch && (" " + titleWords(job.description).join(" ") + " ").includes(" " + phrase + " ")) return 1;
+  return 0;
+}
+
 async function pagedJobs(fetchPage, pageSize) {
   const listings = [];
   for (let page = 0; page < 8; page++) {
@@ -125,6 +142,63 @@ async function workday(_board, role) {
   }))};
 }
 
+function dateFromUnix(value) {
+  return Number.isFinite(value) && value > 0 && value <= 8640000000000
+    ? new Date(value * 1000).toISOString() : undefined;
+}
+
+async function arbeitnow() {
+  const base = "https://www.arbeitnow.com/api/job-board-api";
+  const jobs = [];
+  let next = base;
+  const visited = new Set();
+  for (let page = 0; next && page < 8; page++) {
+    if (visited.has(next)) return {jobs, partial:true};
+    visited.add(next);
+    try {
+      const data = await requestJson(next);
+      jobs.push(...data.data.map(job => ({
+        title:job.title, company:job.company_name, location:job.location, description:text(job.description),
+        remote:job.remote, url:job.url, posted:dateFromUnix(job.created_at), source:"Arbeitnow",
+      })));
+      const url = data.links?.next && new URL(data.links.next, base);
+      if (url && (url.origin !== new URL(base).origin || url.pathname !== new URL(base).pathname)) {
+        return {jobs, partial:true};
+      }
+      next = url?.href;
+    } catch (error) {
+      if (!jobs.length) throw error;
+      return {jobs, partial:true};
+    }
+  }
+  return {jobs, partial:Boolean(next)};
+}
+
+const joobleSources = {
+  germany: {host:"de.jooble.org", secret:"JOOBLE_DE_KEY", location:"Deutschland"},
+  us: {host:"jooble.org", secret:"JOOBLE_US_KEY", location:"United States"},
+  india: {host:"in.jooble.org", secret:"JOOBLE_IN_KEY", location:"India"},
+};
+
+async function jooble(env, country, role, location) {
+  const config = joobleSources[country];
+  const endpoint = "https://" + config.host + "/api/" + encodeURIComponent(env[config.secret]);
+  const size = 50;
+  const {listings, partial} = await pagedJobs(async offset => {
+    const data = await requestJson(endpoint, {
+      method:"POST", redirect:"error", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({keywords:role,location:location ? location + ", " + config.location : config.location,
+        page:offset / size + 1,ResultOnPage:size}),
+    });
+    return {items:data.jobs, total:data.totalCount};
+  }, size);
+  return {partial, jobs:listings.map(job => ({
+    title:job.title, company:job.company, location:job.location, source:"Jooble", url:job.link,
+    description:text(job.snippet), boardMatch:true,
+    places:freeformPlaces(job.location).map(entry => countryOf(entry) ? entry : {...entry,country:countryCodes[country]}),
+  }))};
+}
+
 const employerFeeds = {
   germany: [[greenhouse, "n26"], [greenhouse, "contentful"], [greenhouse, "hellofresh"], [personio, "areto"], [personio, "dataciders"], [smartrecruiters, "BoschGroup"], [workday]],
   us: [[ashby, "ramp"], [ashby, "linear"], [ashby, "deel"], [ashby, "supabase"], [ashby, "aarden"], [ashby, "binti"], [ashby, "ornn"], [ashby, "rogo"], [ashby, "tennr"], [greenhouse, "itd"], [greenhouse, "cloudflare"], [greenhouse, "datadog"], [greenhouse, "canonical"], [greenhouse, "sigmacomputing"], [greenhouse, "khealthcareers"], [smartrecruiters, "Visa"], [workday]],
@@ -173,8 +247,27 @@ function matchedPlaces(job, country, location) {
   });
 }
 
-async function search(country, role, words, location, recent) {
-  const outcomes = await Promise.allSettled(employerFeeds[country].map(([fetcher, board]) => fetcher(board, role, country)));
+function postingIdentity(url) {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (/^(?:utm_|gh_src$|source$|trackingId$)/i.test(key)) parsed.searchParams.delete(key);
+    }
+    return parsed.href;
+  } catch {
+    return url;
+  }
+}
+
+async function search(country, role, words, location, recent, env) {
+  const sources = employerFeeds[country].map(([fetcher, board]) => ({
+    name:fetcher.name, fetch:() => fetcher(board,role,country),
+  }));
+  if (country === "germany" && env.ARBEITNOW_ENABLED !== "0") sources.push({name:"arbeitnow",fetch:arbeitnow});
+  const joobleOn = Boolean(env[joobleSources[country].secret]);
+  if (joobleOn) sources.push({name:"jooble",fetch:() => jooble(env,country,role,location)});
+  const outcomes = await Promise.allSettled(sources.map(source => source.fetch()));
   const unique = new Map();
   let partial = 0;
   for (const result of outcomes) {
@@ -182,19 +275,26 @@ async function search(country, role, words, location, recent) {
     const {jobs, partial: incomplete} = Array.isArray(result.value) ? {jobs:result.value} : result.value;
     if (incomplete) partial++;
     for (const job of jobs) {
-      if (!matchesTitle(job.title, words) || (recent && !fresh(job.posted)) || !/^https:\/\//.test(job.url || "")) continue;
+      const score = relevance(job, words);
+      if (!score || (recent && !fresh(job.posted)) || !/^https:\/\//.test(job.url || "")) continue;
       const places = matchedPlaces(job, country, location);
       if (!places.length) continue;
       const locationLabel = places.map(p => p.name || [...new Set([p.city, p.region, p.country].filter(Boolean))].join(", ")).join("; ");
-      const {places: _places, ...listing} = job;
-      unique.set(job.url, {...listing, location:locationLabel, description: job.description.slice(0, 8500)});
+      const signature = postingIdentity(job.url);
+      if (unique.has(signature)) continue;
+      const {places: _places, boardMatch: _boardMatch, ...listing} = job;
+      unique.set(signature, {...listing, location:locationLabel, description: job.description.slice(0, 8500), score,
+        match:score === 1 ? "Related role" : "Title match"});
     }
   }
   const failed = outcomes.filter(x => x.status === "rejected").length;
-  const exact = job => titleWords(job.title).join(" ").includes(words.join(" "));
   const order = job => Date.parse(job.posted) || 0;
-  const jobs = [...unique.values()].sort((a,b) => Number(exact(b))-Number(exact(a)) || order(b)-order(a));
-  return {jobs, failed, partial, checked: outcomes.length - failed};
+  const jobs = [...unique.values()].sort((a,b) => b.score-a.score || order(b)-order(a));
+  const providers = [...new Set(sources.filter((_,index) => outcomes[index].status === "fulfilled").map(x => ({
+    ashby:"Ashby", greenhouse:"Greenhouse", smartrecruiters:"SmartRecruiters", personio:"Personio",
+    workday:"Workday", arbeitnow:"Arbeitnow", jooble:"Jooble",
+  })[x.name]))];
+  return {jobs, failed, partial, checked:outcomes.length-failed, providers, broaderSearch:joobleOn};
 }
 
 const configured = env => Boolean(env.STRIPE_SECRET_KEY?.startsWith("sk_test_") && env.STRIPE_PRICE_ID);
@@ -329,7 +429,7 @@ export default {
         if (location.length > 100 || (location && !locationWords(location))) return json({error:"Enter a city or region of up to 100 characters."}, 400);
         const corrected = correctedSearch(country, url.searchParams);
         if (corrected) return json({redirect:corrected});
-        const result = await search(country, role, words, location, url.searchParams.get("recent") === "1");
+        const result = await search(country, role, words, location, url.searchParams.get("recent") === "1", env);
         if (!result.checked) return json({error:"The employer boards did not respond. Try the search again shortly."}, 503);
         return json({...result, total: result.jobs.length});
       }

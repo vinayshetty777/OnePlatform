@@ -49,6 +49,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
   </form>
   <div class="split heading"><h2 id="heading">Germany search</h2><span id="count" class="muted"></span></div>
   <p id="status" role="status" class="muted">Enter a job title to search the selected country.</p>
+  <p id="coverage" class="muted"></p>
   <div id="results"></div>
 </section>
 <section class="billing">
@@ -111,7 +112,7 @@ function render() {
   $("count").textContent = available.length ? available.length + (showingSaved ? " recorded" : " matches") : "";
   $("results").replaceChildren(...available.map(job => {
     const card = node("article", "", "job"), top = node("div", "", "job-top");
-    top.append(node("h3", job.title), node("span", job.source, "muted"));
+    top.append(node("h3", job.title), node("span", [job.source,job.match].filter(Boolean).join(" · "), "muted"));
     card.append(top, node("p",[job.company,job.location,job.posted && new Date(job.posted).toLocaleDateString()].filter(Boolean).join(" · "),"muted"));
     const actions = node("div", "", "buttons");
     const link = node("a","View employer posting","action");
@@ -146,7 +147,7 @@ function updateCountryLinks() {
 $("role").addEventListener("input", updateCountryLinks);
 $("recent").addEventListener("change", updateCountryLinks);
 updateCountryLinks();
-$("saved").onclick = () => { showingSaved = !showingSaved; $("status").textContent = ""; render(); };
+$("saved").onclick = () => { showingSaved = !showingSaved; $("status").textContent = ""; $("coverage").textContent = ""; render(); };
 $("job-search").onsubmit = async ev => {
   ev.preventDefault();
   const role = $("role").value.trim();
@@ -158,15 +159,17 @@ $("job-search").onsubmit = async ev => {
   if ($("recent").checked) params.set("recent","1");
   history.replaceState(null,"","/" + country + "?" + params);
   params.set("country",country);
-  $("search").disabled = true; $("status").textContent = "Checking employer feeds…"; $("status").className = "muted";
+  $("search").disabled = true; $("status").textContent = "Checking job sources…"; $("status").className = "muted";
+  $("coverage").textContent = "";
   try {
     const data = await api("/api/jobs?" + params);
     if (showingSaved || searchedRole !== role || searchedLocation !== city) return;
     if (data.redirect) { location.replace(data.redirect); return; }
     jobs = data.jobs;
-    const summary = jobs.length ? "Showing matches from the connected employer boards." : "No matching jobs from the connected employer boards. Try a broader title or clear the city filter.";
+    const summary = jobs.length ? "Showing title matches and related roles." : "No matching jobs from the connected sources. Try a broader title or clear the city filter.";
     const notes = [data.failed && `${data.failed} source(s) unavailable.`, data.partial && `${data.partial} source(s) returned partial results.`].filter(Boolean);
     $("status").textContent = [summary,...notes].join(" ");
+    $("coverage").textContent = `${data.checked} sources checked: ${data.providers.join(", ")}.`;
     render();
   } catch (e) { $("status").textContent = e.message; $("status").className = "error"; }
   finally { $("search").disabled = false; }
