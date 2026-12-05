@@ -87,11 +87,22 @@ function checkEmailPage(next) {
 }
 
 async function emailAuthRequest(provider, path, body) {
-  const response = await fetch(provider.origin + "/auth/v1/" + path,{
-    method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),
-    headers:{apikey:provider.key,"Content-Type":"application/json"},body:JSON.stringify(body),
-  });
-  return {ok:response.ok,status:response.status,data:await response.json()};
+  try {
+    const response = await fetch(provider.origin + "/auth/v1/" + path,{
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(12000),
+      headers:{apikey:provider.key,"Content-Type":"application/json",Accept:"application/json"},
+      body:JSON.stringify(body),
+    });
+    if (!response.headers.get("Content-Type")?.includes("application/json") ||
+        (response.status >= 300 && response.status < 400)) {
+      console.error("Email provider returned an unexpected response",response.status);
+      return {ok:false,status:503};
+    }
+    return {ok:response.ok,status:response.status,data:await response.json()};
+  } catch (error) {
+    console.error("Email provider request failed",error.name);
+    return {ok:false,status:503};
+  }
 }
 
 async function startEmailSession(env,providerUser,current) {
