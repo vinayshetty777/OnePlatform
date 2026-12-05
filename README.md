@@ -1,10 +1,14 @@
 # Data Role Desk hosted pilot
 
-The private Sites pilot runs public employer searches separately from the local Python agent and its database. Enter any job title, choose Germany, the United States, or India, and optionally enter a city or region. Use the 48-hour checkbox when you only want postings with a verified recent timestamp. Search coverage depends on the configured employer boards. Confirmed applications are recorded in the browser on the current device.
+The private Sites pilot runs public employer searches separately from the local Python agent and its database. Enter any job title, choose Germany, the United States, or India, and optionally enter a city or region. Use the 48-hour checkbox when you only want postings with a verified recent timestamp. Search coverage depends on the configured employer boards. Confirmed applications are recorded in the browser used with the signed-in account.
 
-The welcome screen offers login and registration before job search. The platform authenticates users through ChatGPT. Registration saves the display name and preferred search country in D1 under the authenticated account ID. The app does not collect a password. Private Site access still determines who can reach the pilot.
+The email login and registration flow uses Supabase Auth. The Worker sends credentials to that provider and does not store passwords. Verified provider accounts get a D1 profile and an eight-hour browser session. Existing ChatGPT-based accounts are separate and are not linked by email.
 
-`node build.mjs` builds the Worker entry point. The hosted gateway supplies ChatGPT identity for protected routes.
+To enable email authentication, configure a Supabase project with email signups and email confirmation enabled. Set the project Site URL to the hosted app, allow the app's `/login` redirect, and configure email delivery for the intended audience. Add the project URL as `SUPABASE_URL` and its publishable key as `SUPABASE_PUBLISHABLE_KEY` in Sites runtime settings. The normal login page requires a public Site entry point while job search, billing, and account data stay protected by the app session. Test signup, confirmation, login, and logout before switching the Site audience.
+
+`node build.mjs` builds the Worker entry point.
+
+Run `node build.mjs` and then `node preview.mjs` from this folder to preview the welcome, login, and registration pages on `http://127.0.0.1:8766/`. This preview disables submissions and needs no credentials.
 
 Search returns all matches collected from the configured feeds, across title variants and employer result pages. Filters for work mode, employment type, seniority, company and source operate on the fetched results, along with relevance and newest-first sorting. Missing posting attributes are available under Unspecified. For providers with paginated search, requests check up to eight pages per employer and identify partial results in the interface. Employer-feed failures are reported independently. Finding a city under a different supported country routes to that country's search while preserving the original title and location.
 

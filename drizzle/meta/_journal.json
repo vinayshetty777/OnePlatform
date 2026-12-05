@@ -2,7 +2,26 @@
   "version": "7",
   "dialect": "sqlite",
   "entries": [
-    { "idx": 0, "version": "6", "when": 1796410800000, "tag": "0000_accounts", "breakpoints": true },
-    { "idx": 1, "version": "6", "when": 1796429700000, "tag": "0001_registration_tokens", "breakpoints": true }
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796410800000,
+      "tag": "0000_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796429700000,
+      "tag": "0001_registration_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796432400000,
+      "tag": "0002_email_sessions",
+      "breakpoints": true
+    }
   ]
 }

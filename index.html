@@ -37,7 +37,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 </head>
 <body>
 <main>
-<header><div class="wordmark"><span></span>Data Role Desk</div><div class="account"><span id="account"></span> <a href="/signout-with-chatgpt?returnTo=%2F" target="_top">Sign out</a></div></header>
+<header><div class="wordmark"><span></span>Data Role Desk</div><div class="account"><span id="account"></span> <button id="signout" type="button" class="secondary">Sign out</button></div></header>
 <section class="hero"><h1>Find your next role.</h1><p>Choose a country and search employer career boards by job title, city, or region.</p></section>
 <section aria-label="Job search">
   <nav class="markets" aria-label="Country">
@@ -104,7 +104,7 @@ function node(tag, value = "", css = "") {
   const el = document.createElement(tag); el.textContent = value; el.className = css; return el;
 }
 async function api(url, data) {
-  const res = await fetch(url, data === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+  const res = await fetch(url, data === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json","X-Data-Role-Desk":"session"}, body:JSON.stringify(data)});
   if (res.redirected || [401,403].includes(res.status)) {
     $("signin").hidden = false;
     throw new Error("Open the site directly or sign in again to continue.");
@@ -252,6 +252,11 @@ $("draft-form").onsubmit = async ev => {
   finally { $("generate").disabled = false; }
 };
 $("close").onclick = () => { $("profile").value = ""; $("draft").close(); };
+$("signout").onclick = async () => {
+  $("signout").disabled = true;
+  try { await api("/api/logout",{}); location.replace("/"); }
+  catch(error) { $("account").textContent = error.message; $("signout").disabled = false; }
+};
 api("/api/account").then(account => {
   active = account.active; drafting = account.drafting;
   accountStorageKey = "desk-applications:" + account.storageKey;
