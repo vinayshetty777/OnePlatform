@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enhance CV | Data Role Desk</title>
+<link rel="stylesheet" href="/cv-assets/cv.css">
+<script type="module" src="/cv-assets/cv.js"></script>
+</head>
+<body>
+<main>
+<header class="topbar"><a class="brand" href="/">Data Role Desk</a><a href="/">Job search</a></header>
+<h1>Enhance CV</h1>
+<p class="intro">Tailor your résumé to a job description, then review and export it in one of ten layouts.</p>
+<div class="workspace">
+<section class="editor" aria-label="Résumé editor">
+<form id="tailor-form">
+<label for="resume">Original résumé</label>
+<input type="file" id="upload" accept=".pdf,.docx,.txt">
+<p class="hint">Upload a PDF with selectable text, DOCX, or TXT file up to 5 MB. You can also paste your résumé.</p>
+<textarea id="resume" rows="8" maxlength="12000" required></textarea>
+<label for="jd">Job description</label>
+<textarea id="jd" rows="6" maxlength="9000" required placeholder="Paste the requirements and responsibilities"></textarea>
+<label for="method">Tailoring method</label>
+<select id="method">
+<option value="relevance">Prioritize matching bullets</option>
+<option value="ai">Rewrite with AI</option>
+</select>
+<p id="method-note" class="hint">Move relevant bullets up within each group while keeping your wording.</p>
+<label id="consent-label" hidden><input id="consent" type="checkbox"> Send my résumé text and job description to the configured model for this request.</label>
+<button id="tailor">Tailor résumé</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<label for="result">Editable résumé</label>
+<p class="hint">Review every edit. Put your name on the first line and use standalone headings such as Experience, Education, and Skills.</p>
+<textarea id="result" rows="9" maxlength="18000" placeholder="Your draft will appear here"></textarea>
+</section>
+<section class="preview-panel" aria-label="Résumé preview">
+<div class="preview-controls">
+<div><label for="template">Template</label><select id="template">
+<option value="classic">Classic</option><option value="modern">Modern</option>
+<option value="executive">Executive</option><option value="minimal">Minimal</option>
+<option value="editorial">Editorial</option><option value="technical">Technical</option>
+<option value="accent">Accent</option><option value="compact">Compact</option>
+<option value="sidebar">Sidebar</option><option value="portfolio">Portfolio</option>
+</select></div>
+<button id="print" type="button" disabled>Print / Save PDF</button>
+</div>
+<p class="hint">Use your browser’s print dialog to save a PDF.</p>
+<div class="preview-scroll"><article id="paper" class="paper classic" aria-label="Formatted résumé"></article></div>
+</section>
+</div>
+</main>
+</body>
+</html>

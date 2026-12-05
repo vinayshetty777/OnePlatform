@@ -38,3 +38,8 @@ For local development use the Python agent and local Ollama. The hosted Worker c
 For commercialization, set `DRAFT_PROVIDER=api` along with `MODEL_API_BASE_URL` (including its API prefix, such as `/v1`), `MODEL_API_KEY`, and `MODEL_API_MODEL`. Select a proprietary model that supports the Chat Completions interface with strict JSON schema output. The Worker sends only the application text that a subscriber submits and does not persist it. The provider and model can be changed through server configuration without changing the app.
 
 To sell the product, the private pilot needs a public customer access decision, live billing and entitlement lifecycle verification, rate and usage limits for hosted inference, and durable account-owned application records. Application submission remains on the employer site.
+# Enhance CV
+
+The hosted job-search header links to **Enhance CV**. The browser extracts text from PDF, DOCX, and TXT uploads. Users can paste or edit the extracted text, prioritize matching bullets locally, or use the configured drafting provider with an active subscription. The preview supports ten templates and browser printing to PDF.
+
+For local development, install the locked dependencies with `npm ci`, run `node build.mjs`, then run `node preview.mjs --cv`. Open the URL printed by the server. AI rewriting connects to Ollama at `127.0.0.1:11434` and uses `qwen3:1.7b` unless `OLLAMA_MODEL` is set.
