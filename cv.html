@@ -12,6 +12,11 @@
 <header class="topbar"><a class="brand" href="/">Data Role Desk</a><a href="/">Job search</a></header>
 <h1>Enhance CV</h1>
 <p class="intro">Tailor your résumé to a job description, then review and export it in one of ten layouts.</p>
+<fieldset class="templates" id="templates">
+<legend>Choose a résumé template</legend>
+<div id="template-gallery" class="template-gallery"></div>
+<p id="template-focus" class="hint" aria-live="polite"></p>
+</fieldset>
 <div class="workspace">
 <section class="editor" aria-label="Résumé editor">
 <form id="tailor-form">
@@ -37,13 +42,7 @@
 </section>
 <section class="preview-panel" aria-label="Résumé preview">
 <div class="preview-controls">
-<div><label for="template">Template</label><select id="template">
-<option value="classic">Classic</option><option value="modern">Modern</option>
-<option value="executive">Executive</option><option value="minimal">Minimal</option>
-<option value="editorial">Editorial</option><option value="technical">Technical</option>
-<option value="accent">Accent</option><option value="compact">Compact</option>
-<option value="sidebar">Sidebar</option><option value="portfolio">Portfolio</option>
-</select></div>
+<h2 id="preview-label">Résumé preview</h2>
 <button id="print" type="button" disabled>Print / Save PDF</button>
 </div>
 <p class="hint">Use your browser’s print dialog to save a PDF.</p>

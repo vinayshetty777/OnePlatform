@@ -1,0 +1,12 @@
+{
+  "modern": ["Data Analyst", "SQL, dashboards, reporting, and decisions supported by analysis."],
+  "technical": ["Data Engineer", "Data pipelines, modeling, orchestration, reliability, and scale."],
+  "editorial": ["Product Analyst", "Experiments, funnel analysis, product metrics, and decisions."],
+  "sidebar": ["AI Engineer", "Model development, evaluation, deployment, and monitoring."],
+  "executive": ["Senior Engineer", "Technical leadership, architecture, mentoring, and delivery."],
+  "classic": ["Business & Finance", "Finance, consulting, operations, strategy, and measurable outcomes."],
+  "compact": ["Healthcare & Science", "Clinical or research experience, licenses, and certifications."],
+  "accent": ["Education & Public Service", "Teaching, programs, public service, and community outcomes."],
+  "portfolio": ["Creative, Marketing & Sales", "Campaigns, portfolios, clients, and commercial results."],
+  "minimal": ["General & Skilled Trades", "Trade qualifications, safety, service, and transferable skills."]
+}

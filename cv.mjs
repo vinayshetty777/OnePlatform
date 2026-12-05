@@ -1,6 +1,7 @@
 const get = id => document.getElementById(id);
 const resume = get("resume"), job = get("jd"), result = get("result");
-const template = get("template"), paper = get("paper"), status = get("status");
+const paper = get("paper"), status = get("status");
+let selectedTemplate = Object.keys(CV_PRESETS)[0];
 const method = get("method");
 const headingPattern = /^(summary|professional summary|profile|objective|experience|professional experience|work experience|employment(?: history)?|education|(?:technical |core )?skills|core competencies|projects|certifications|credentials|languages|publications|awards|volunteering|interests)\s*:?$/i;
 const bulletPattern = /^\s*[-•●▪*–]\s+/;
@@ -24,7 +25,7 @@ function appendText(parent, tag, value) {
 
 function render() {
   const value = result.value.trim();
-  paper.className = "paper " + template.value;
+  paper.className = "paper " + selectedTemplate;
   paper.replaceChildren();
   get("print").disabled = !value;
   if (!value) {
@@ -47,7 +48,7 @@ function render() {
     const line = raw.trim();
     const clean = line.replace(/^#+\s*/, "").replace(/^\*\*(.*?)\*\*$/, "$1");
     if (headingPattern.test(clean)) {
-      const narrow = template.value === "sidebar" && /skills|competencies|certifications|credentials|languages/i.test(clean);
+      const narrow = selectedTemplate === "sidebar" && /skills|competencies|certifications|credentials|languages/i.test(clean);
       const parent = narrow ? sidebar : content;
       section = document.createElement("section");
       parent.append(section);
@@ -68,6 +69,35 @@ function render() {
   }
   if (sidebar.childElementCount) columns.append(sidebar);
   else columns.classList.remove("columns");
+}
+
+function showTemplate() {
+  const [name, focus] = CV_PRESETS[selectedTemplate];
+  get("template-focus").textContent = "Emphasize where relevant: " + focus;
+  get("preview-label").textContent = name + " preview";
+  render();
+}
+
+for (const [layout, [name]] of Object.entries(CV_PRESETS)) {
+  const card = document.createElement("label");
+  card.className = "template-card";
+  const radio = document.createElement("input");
+  radio.type = "radio";
+  radio.name = "cv-template";
+  radio.value = layout;
+  radio.checked = layout === selectedTemplate;
+  radio.onchange = () => {
+    selectedTemplate = radio.value;
+    showTemplate();
+  };
+  card.append(radio);
+  const thumbnail = document.createElement("span");
+  thumbnail.className = "thumbnail " + layout;
+  thumbnail.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 4; i++) thumbnail.append(document.createElement("span"));
+  card.append(thumbnail);
+  appendText(card, "span", name).className = "template-name";
+  get("template-gallery").append(card);
 }
 
 async function extract(file) {
@@ -141,7 +171,7 @@ get("tailor-form").onsubmit = async event => {
       status.textContent = "Tailoring your résumé…";
       const response = await fetch("/api/draft",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({profile,job:description,kind:"resume"}),
+        body:JSON.stringify({profile,job:description,kind:"resume",template:selectedTemplate}),
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error || "Could not generate the draft.");
@@ -154,6 +184,6 @@ get("tailor-form").onsubmit = async event => {
   } catch(error) { status.textContent = error.message; }
   finally { get("tailor").disabled = false; }
 };
-result.oninput = template.onchange = render;
+result.oninput = render;
 get("print").onclick = () => window.print();
-render();
+showTemplate();
