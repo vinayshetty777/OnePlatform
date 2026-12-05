@@ -26,6 +26,11 @@
 <textarea id="resume" rows="8" maxlength="24000" required></textarea>
 <label for="jd">Job description</label>
 <textarea id="jd" rows="6" maxlength="9000" required placeholder="Paste the requirements and responsibilities"></textarea>
+<label for="page-target">Résumé length</label>
+<select id="page-target">
+<option value="1">1 page</option>
+<option value="2">2 pages maximum</option>
+</select>
 <label for="method">Tailoring method</label>
 <select id="method">
 <option value="relevance">Prioritize matching bullets</option>
@@ -47,6 +52,16 @@
 <label for="result">Editable résumé</label>
 <p class="hint">Review every edit. Put your name on the first line and use standalone headings such as Experience, Education, and Skills.</p>
 <textarea id="result" rows="9" maxlength="18000" placeholder="Your draft will appear here"></textarea>
+<section class="keyword-review" aria-labelledby="keyword-heading">
+<h2 id="keyword-heading">Job keyword match</h2>
+<p id="keyword-score"></p>
+<p class="hint">This measures keyword coverage for this posting. Add missing terms only when they reflect your experience.</p>
+<details id="keyword-details" hidden>
+<summary>Review matched and missing terms</summary>
+<p id="keyword-matched"></p>
+<p id="keyword-missing"></p>
+</details>
+</section>
 </section>
 <section class="preview-panel" aria-label="Résumé preview">
 <div class="preview-controls">
@@ -54,6 +69,7 @@
 <button id="print" type="button" disabled>Print / Save PDF</button>
 </div>
 <p class="hint">Use your browser’s print dialog to save a PDF.</p>
+<p id="page-status" class="hint" role="status"></p>
 <div class="preview-scroll"><article id="paper" class="paper classic" aria-label="Formatted résumé"></article></div>
 </section>
 </div>

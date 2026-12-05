@@ -1,15 +1,60 @@
 const get = id => document.getElementById(id);
 const resume = get("resume"), job = get("jd"), result = get("result");
 const paper = get("paper"), status = get("status");
+const pageTarget = get("page-target");
 let selectedTemplate = Object.keys(CV_PRESETS)[0];
 const method = get("method");
 const headingPattern = /^(summary|professional summary|profile|objective|experience|professional experience|work experience|employment(?: history)?|education|(?:technical |core )?skills|core competencies|projects|certifications|credentials|languages|publications|awards|volunteering|interests|kurzprofil|profil|zusammenfassung|berufserfahrung|beruflicher werdegang|ausbildung|studium|(?:technische )?kenntnisse|fähigkeiten|kompetenzen|projekte|zertifikate|zertifizierungen|sprachen|sprachkenntnisse|veröffentlichungen|auszeichnungen|ehrenamt|interessen)\s*:?$/i;
 const bulletPattern = /^\s*[-•●▪*–]\s+/;
-const keywords = text => text.toLowerCase().match(/[\p{L}\p{N}]+(?:[+#]+)?/gu) || [];
+const keywords = text => text.normalize("NFKC").toLowerCase().match(/\.?[\p{L}][\p{L}\p{N}]*(?:[./-][\p{L}\p{N}]+)*(?:[+#]+)?/gu) || [];
+const commonWords = new Set(("about after also among and are based been being can career company day days description drive each employer " +
+  "employment ensure experience for from full have help hiring including job join looking make more must new offer opportunities " +
+  "our preferred qualifications required requirements responsibilities role skills strong support team than that the them their " +
+  "these they this through time using use will with work working year years you your und oder der die das den dem des ein eine " +
+  "einen einer eines auch auf aus bei bis für hat im in ist mit nach nicht oder sind sie sich sowie über um von vor wir werden " +
+  "wird zum zur unser unsere ihnen deine dein suchen erfahrung kenntnisse anforderungen aufgaben mitbringen bieten innerhalb").split(" "));
+const skillPhrases = ["ab testing","A/B testing","Power BI","machine learning","deep learning","data analysis","data modeling",
+  "data pipelines","data engineering","data visualization","data quality","project management","product analytics","product strategy",
+  "stakeholder management","customer service","large language models","financial reporting","quality assurance","Google Analytics",
+  "künstliche Intelligenz","maschinelles Lernen","Datenanalyse","Datenmodellierung","Business Intelligence","REST API","CI/CD"];
+
+function postingTerms(description) {
+  const words = keywords(description);
+  const text = " " + words.join(" ") + " ";
+  const phrases = skillPhrases.map(label => ({label,key:keywords(label).join(" ")}))
+    .filter(({key}) => text.includes(" " + key + " "));
+  const covered = new Set(phrases.flatMap(({key}) => key.split(" ")));
+  const counts = new Map();
+  for (const word of words) {
+    if (!commonWords.has(word) && !covered.has(word) && (word.length >= 3 || /^(r|go|bi|c\+\+|c#|ai|ml|ux|ui)$/.test(word))) {
+      counts.set(word,(counts.get(word) ?? 0) + 1);
+    }
+  }
+  const ranked = [...counts].sort((a,b) => b[1] - a[1]);
+  return [...phrases,...ranked.map(([key]) => ({label:key,key}))].slice(0,20);
+}
+
+function matchedTerms(text, terms) {
+  const candidate = " " + keywords(text).join(" ") + " ";
+  return terms.filter(({key}) => candidate.includes(" " + key + " "));
+}
+
+function showKeywordMatch() {
+  const terms = postingTerms(job.value);
+  const matched = matchedTerms(result.value.trim() || resume.value,terms);
+  const keys = new Set(matched.map(term => term.key));
+  const missing = terms.filter(term => !keys.has(term.key));
+  get("keyword-score").textContent = terms.length
+    ? Math.round(matched.length / terms.length * 100) + "% · " + matched.length + " of " + terms.length + " tracked terms"
+    : "Paste a job description to check keyword coverage.";
+  get("keyword-details").hidden = !terms.length;
+  get("keyword-matched").textContent = "Matched: " + (matched.map(term => term.label).join(", ") || "None yet");
+  get("keyword-missing").textContent = "Missing: " + (missing.map(term => term.label).join(", ") || "None");
+}
 
 export function prioritize(text, description) {
-  const relevant = new Set(keywords(description).filter(word => word.length > 3));
-  const score = line => new Set(keywords(line).filter(word => relevant.has(word))).size;
+  const terms = postingTerms(description);
+  const score = line => matchedTerms(line,terms).length;
   return text.replace(/(?:^[ \t]*[-•●▪*–][ \t]+[^\r\n]+(?:\r?\n|$))+/gm, group => {
     const trailing = group.endsWith("\n") ? "\n" : "";
     return group.trimEnd().split(/\r?\n/).sort((a,b) => score(b) - score(a)).join("\n") + trailing;
@@ -25,9 +70,11 @@ function appendText(parent, tag, value) {
 
 function render() {
   const value = result.value.trim();
-  paper.className = "paper " + selectedTemplate;
+  paper.className = "paper " + selectedTemplate + " target-" + pageTarget.value;
   paper.replaceChildren();
   get("print").disabled = !value;
+  showKeywordMatch();
+  get("page-status").textContent = "";
   if (!value) {
     appendText(paper, "p", "Your résumé preview will appear here.").className = "empty";
     return;
@@ -37,21 +84,15 @@ function render() {
   identity.className = "identity";
   appendText(identity,"h2",lines.shift().replace(/^#+\s*/, "").trim());
   paper.append(identity);
-  const columns = document.createElement("div");
   const content = document.createElement("div");
-  const sidebar = document.createElement("aside");
-  columns.className = "columns";
-  columns.append(content);
-  paper.append(columns);
+  paper.append(content);
   let section = identity, list = null;
   for (const raw of lines) {
     const line = raw.trim();
     const clean = line.replace(/^#+\s*/, "").replace(/^\*\*(.*?)\*\*$/, "$1");
     if (headingPattern.test(clean)) {
-      const narrow = selectedTemplate === "sidebar" && /skills|competencies|certifications|credentials|languages|kenntnisse|fähigkeiten|kompetenzen|zertifikate|zertifizierungen|sprachen/i.test(clean);
-      const parent = narrow ? sidebar : content;
       section = document.createElement("section");
-      parent.append(section);
+      content.append(section);
       appendText(section,"h3",clean.replace(/:$/, ""));
       list = null;
     } else if (bulletPattern.test(line)) {
@@ -67,8 +108,21 @@ function render() {
       else if (section === identity) section = content;
     }
   }
-  if (sidebar.childElementCount) columns.append(sidebar);
-  else columns.classList.remove("columns");
+  showPageEstimate();
+}
+
+function showPageEstimate() {
+  const measure = paper.cloneNode(true);
+  measure.removeAttribute("id");
+  measure.classList.add("print-measure");
+  measure.setAttribute("aria-hidden","true");
+  document.body.append(measure);
+  const pages = Math.ceil(measure.getBoundingClientRect().height / (267 * 96 / 25.4));
+  measure.remove();
+  const target = Number(pageTarget.value);
+  get("page-status").textContent = pages > target
+    ? "Estimated " + pages + " pages. Shorten the draft to meet your " + target + "-page target."
+    : "Estimated " + pages + " " + (pages === 1 ? "page" : "pages") + " on A4. Check the print preview before saving.";
 }
 
 function showTemplate() {
@@ -144,6 +198,7 @@ get("upload").onchange = async event => {
     const text = (await extract(file)).trim();
     if (!text) throw Error("No selectable text found. Paste the résumé or upload a text-based file.");
     resume.value = text.slice(0,resume.maxLength);
+    showKeywordMatch();
     status.textContent = text.length > resume.maxLength
       ? "Imported the first 24,000 characters. Review the text and include the sections you want to tailor."
       : "Résumé imported. Review the extracted text before tailoring.";
@@ -174,7 +229,7 @@ get("tailor-form").onsubmit = async event => {
       const response = await fetch("/api/draft",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({profile,job:description,kind:"resume",template:selectedTemplate,
-          language:get("output-language").value}),
+          language:get("output-language").value,pages:Number(pageTarget.value),keywords:postingTerms(description).map(term => term.label)}),
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error || "Could not generate the draft.");
@@ -188,5 +243,7 @@ get("tailor-form").onsubmit = async event => {
   finally { get("tailor").disabled = false; }
 };
 result.oninput = render;
+pageTarget.onchange = render;
+job.oninput = resume.oninput = showKeywordMatch;
 get("print").onclick = () => window.print();
 showTemplate();
