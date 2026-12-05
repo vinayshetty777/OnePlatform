@@ -52,6 +52,16 @@
 <label for="result">Editable résumé</label>
 <p class="hint">Review every edit. Put your name on the first line and use standalone headings such as Experience, Education, and Skills.</p>
 <textarea id="result" rows="9" maxlength="18000" placeholder="Your draft will appear here"></textarea>
+<details class="keyword-review" id="section-editor">
+<summary>Edit résumé sections</summary>
+<div id="section-fields"></div>
+<label for="new-section">Section to add</label>
+<div class="section-actions"><select id="new-section">
+<option>Summary</option><option>Skills</option><option>Experience</option><option>Education</option><option>Projects</option><option>Certifications</option><option>Languages</option>
+<option>Kurzprofil</option><option>Kenntnisse</option><option>Berufserfahrung</option><option>Ausbildung</option><option>Projekte</option><option>Zertifikate</option><option>Sprachkenntnisse</option>
+</select><button id="add-section" type="button">Add section</button></div>
+<p id="section-status" class="hint" role="status"></p>
+</details>
 <section class="keyword-review" aria-labelledby="keyword-heading">
 <h2 id="keyword-heading">Job keyword match</h2>
 <p id="keyword-score"></p>
@@ -62,15 +72,27 @@
 <p id="keyword-missing"></p>
 </details>
 </section>
+<section class="keyword-review" aria-labelledby="checks-heading">
+<h2 id="checks-heading">Résumé checks</h2>
+<ul id="cv-checks" class="hint"></ul>
+</section>
 </section>
 <section class="preview-panel" aria-label="Résumé preview">
 <div class="preview-controls">
 <h2 id="preview-label">Résumé preview</h2>
+<div class="section-actions">
+<button id="download-txt" type="button" class="secondary-cv" disabled>Download TXT</button>
 <button id="print" type="button" disabled>Print / Save PDF</button>
+</div>
 </div>
 <p class="hint">Use your browser’s print dialog to save a PDF.</p>
 <p id="page-status" class="hint" role="status"></p>
 <div class="preview-scroll"><article id="paper" class="paper classic" aria-label="Formatted résumé"></article></div>
+<details class="keyword-review" id="plain-review">
+<summary>Preview plain text</summary>
+<p class="hint">Review the reading order of the draft’s name, contact details, and sections.</p>
+<pre id="plain-cv"></pre>
+</details>
 </section>
 </div>
 </main>

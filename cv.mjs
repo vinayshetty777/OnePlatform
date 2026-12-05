@@ -6,6 +6,7 @@ let selectedTemplate = Object.keys(CV_PRESETS)[0];
 const method = get("method");
 const headingPattern = /^(summary|professional summary|profile|objective|experience|professional experience|work experience|employment(?: history)?|education|(?:technical |core )?skills|core competencies|projects|certifications|credentials|languages|publications|awards|volunteering|interests|kurzprofil|profil|zusammenfassung|berufserfahrung|beruflicher werdegang|ausbildung|studium|(?:technische )?kenntnisse|fähigkeiten|kompetenzen|projekte|zertifikate|zertifizierungen|sprachen|sprachkenntnisse|veröffentlichungen|auszeichnungen|ehrenamt|interessen)\s*:?$/i;
 const bulletPattern = /^\s*[-•●▪*–]\s+/;
+const cleanHeading = text => text.trim().replace(/^#+\s*/, "").replace(/^\*\*(.*?)\*\*$/, "$1");
 const keywords = text => text.normalize("NFKC").toLowerCase().match(/\.?[\p{L}][\p{L}\p{N}]*(?:[./-][\p{L}\p{N}]+)*(?:[+#]+)?/gu) || [];
 const commonWords = new Set(("about after also among and are based been being can career company day days description drive each employer " +
   "employment ensure experience for from full have help hiring including job join looking make more must new offer opportunities " +
@@ -73,6 +74,9 @@ function render() {
   paper.className = "paper " + selectedTemplate + " target-" + pageTarget.value;
   paper.replaceChildren();
   get("print").disabled = !value;
+  get("download-txt").disabled = !value;
+  get("plain-cv").textContent = plainText(value);
+  showChecks(value);
   showKeywordMatch();
   get("page-status").textContent = "";
   if (!value) {
@@ -89,7 +93,7 @@ function render() {
   let section = identity, list = null;
   for (const raw of lines) {
     const line = raw.trim();
-    const clean = line.replace(/^#+\s*/, "").replace(/^\*\*(.*?)\*\*$/, "$1");
+    const clean = cleanHeading(line);
     if (headingPattern.test(clean)) {
       section = document.createElement("section");
       content.append(section);
@@ -109,6 +113,95 @@ function render() {
     }
   }
   showPageEstimate();
+}
+
+function plainText(value) {
+  return value.split(/\r?\n/).map(line => {
+    const clean = cleanHeading(line);
+    if (headingPattern.test(clean)) return clean;
+    return line.trim().replace(bulletPattern,"- ");
+  }).join("\n");
+}
+
+function showChecks(value) {
+  const checks = get("cv-checks");
+  checks.replaceChildren();
+  if (!value) {
+    appendText(checks,"li","Add a draft to check contact details, section headings, and bullet length.");
+    return;
+  }
+  const lines = value.split(/\r?\n/);
+  const headings = lines.map(cleanHeading).filter(line => headingPattern.test(line));
+  const longBullets = lines.filter(line => bulletPattern.test(line) && line.length > 200).length;
+  const firstHeading = lines.findIndex((line,index) => index > 0 && headingPattern.test(cleanHeading(line)));
+  const contact = lines.slice(0,firstHeading < 0 ? 8 : Math.min(firstHeading,8));
+  const hasEmail = contact.some(line => /[^\s@]+@[^\s@]+\.[^\s@]+/.test(line));
+  appendText(checks,"li",hasEmail ? "Email address found near the top." : "Check that your email address appears near the top.");
+  appendText(checks,"li",headings.length ? headings.length + " standard section headings found." : "Add standard section headings such as Experience and Skills.");
+  appendText(checks,"li",longBullets ? longBullets + " bullets exceed 200 characters. Review them for readability." : "No bullets exceed 200 characters.");
+}
+
+function sectionBlocks(value) {
+  const blocks = [{heading:"",lines:[]}];
+  for (const [index,line] of value.split(/\r?\n/).entries()) {
+    if (index && headingPattern.test(cleanHeading(line))) blocks.push({heading:cleanHeading(line),lines:[]});
+    else blocks.at(-1).lines.push(line);
+  }
+  return blocks.map(block => ({heading:block.heading,body:block.lines.join("\n").trim()}));
+}
+
+function saveBlocks(blocks) {
+  const draft = blocks.map(({heading,body}) => [heading,body].filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
+  if (draft.length > result.maxLength) {
+    get("section-status").textContent = "The draft is over the editing limit. Shorten this section before leaving the editor.";
+    return false;
+  }
+  result.value = draft;
+  get("section-status").textContent = "";
+  render();
+  return true;
+}
+
+function showSections(focusIndex) {
+  const fields = get("section-fields");
+  const blocks = sectionBlocks(result.value);
+  fields.replaceChildren();
+  blocks.forEach((block,index) => {
+    const row = document.createElement("div");
+    row.className = "section-fields-row";
+    const name = block.heading.replace(/:$/, "") || "Name and contact details";
+    const label = appendText(row,"label",name);
+    const field = document.createElement("textarea");
+    field.id = "cv-section-" + index;
+    label.htmlFor = field.id;
+    field.rows = 3;
+    field.value = block.body;
+    field.oninput = () => {
+      block.body = field.value;
+      saveBlocks(blocks);
+    };
+    row.append(field);
+    if (index) {
+      const actions = document.createElement("div");
+      actions.className = "section-actions";
+      for (const [offset,title] of [[-1,"Move up"],[1,"Move down"]]) {
+        const button = appendText(actions,"button",title);
+        button.type = "button";
+        button.className = "secondary-cv";
+        button.setAttribute("aria-label",title + " " + name);
+        const target = index + offset;
+        button.disabled = target < 1 || target >= blocks.length;
+        button.onclick = () => {
+          [blocks[index],blocks[target]] = [blocks[target],blocks[index]];
+          if (saveBlocks(blocks)) showSections(target);
+          else [blocks[index],blocks[target]] = [blocks[target],blocks[index]];
+        };
+      }
+      row.append(actions);
+    }
+    fields.append(row);
+  });
+  if (focusIndex !== undefined) get("cv-section-" + focusIndex)?.focus();
 }
 
 function showPageEstimate() {
@@ -239,11 +332,43 @@ get("tailor-form").onsubmit = async event => {
     }
     status.textContent = "Draft ready. Review it before exporting.";
     render();
+    if (get("section-editor").open) showSections();
   } catch(error) { status.textContent = error.message; }
   finally { get("tailor").disabled = false; }
 };
-result.oninput = render;
+result.oninput = () => {
+  render();
+  if (get("section-editor").open) showSections();
+};
+get("section-editor").ontoggle = event => {
+  if (event.target.open) showSections();
+};
+get("add-section").onclick = () => {
+  const blocks = sectionBlocks(result.value);
+  if (!blocks[0].body) {
+    get("section-status").textContent = "Add your name and contact details first.";
+    get("cv-section-0").focus();
+    return;
+  }
+  const heading = get("new-section").value;
+  const existing = blocks.findIndex(block => block.heading.replace(/:$/, "").toLowerCase() === heading.toLowerCase());
+  if (existing >= 0) {
+    get("section-status").textContent = heading + " is already in your draft.";
+    get("cv-section-" + existing).focus();
+    return;
+  }
+  blocks.push({heading,body:""});
+  if (saveBlocks(blocks)) showSections(blocks.length - 1);
+};
 pageTarget.onchange = render;
 job.oninput = resume.oninput = showKeywordMatch;
 get("print").onclick = () => window.print();
+get("download-txt").onclick = () => {
+  const url = URL.createObjectURL(new Blob([plainText(result.value.trim()) + "\n"],{type:"text/plain;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "resume.txt";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+};
 showTemplate();
