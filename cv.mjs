@@ -3,7 +3,7 @@ const resume = get("resume"), job = get("jd"), result = get("result");
 const paper = get("paper"), status = get("status");
 let selectedTemplate = Object.keys(CV_PRESETS)[0];
 const method = get("method");
-const headingPattern = /^(summary|professional summary|profile|objective|experience|professional experience|work experience|employment(?: history)?|education|(?:technical |core )?skills|core competencies|projects|certifications|credentials|languages|publications|awards|volunteering|interests)\s*:?$/i;
+const headingPattern = /^(summary|professional summary|profile|objective|experience|professional experience|work experience|employment(?: history)?|education|(?:technical |core )?skills|core competencies|projects|certifications|credentials|languages|publications|awards|volunteering|interests|kurzprofil|profil|zusammenfassung|berufserfahrung|beruflicher werdegang|ausbildung|studium|(?:technische )?kenntnisse|fähigkeiten|kompetenzen|projekte|zertifikate|zertifizierungen|sprachen|sprachkenntnisse|veröffentlichungen|auszeichnungen|ehrenamt|interessen)\s*:?$/i;
 const bulletPattern = /^\s*[-•●▪*–]\s+/;
 const keywords = text => text.toLowerCase().match(/[\p{L}\p{N}]+(?:[+#]+)?/gu) || [];
 
@@ -48,7 +48,7 @@ function render() {
     const line = raw.trim();
     const clean = line.replace(/^#+\s*/, "").replace(/^\*\*(.*?)\*\*$/, "$1");
     if (headingPattern.test(clean)) {
-      const narrow = selectedTemplate === "sidebar" && /skills|competencies|certifications|credentials|languages/i.test(clean);
+      const narrow = selectedTemplate === "sidebar" && /skills|competencies|certifications|credentials|languages|kenntnisse|fähigkeiten|kompetenzen|zertifikate|zertifizierungen|sprachen/i.test(clean);
       const parent = narrow ? sidebar : content;
       section = document.createElement("section");
       parent.append(section);
@@ -119,17 +119,18 @@ async function extract(file) {
   if (/\.pdf$/i.test(file.name)) {
     const pdfjs = await import("/cv-assets/pdf.js");
     pdfjs.GlobalWorkerOptions.workerSrc = "/cv-assets/pdf-worker.js";
-    const document = await pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,useWasm:false}).promise;
+    const loadingTask = pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,useWasm:false});
     try {
-      if (document.numPages > 30) throw Error("Choose a PDF with 30 pages or fewer.");
+      const document = await loadingTask.promise;
+      if (document.numPages > 3) throw Error("Choose a PDF with up to 3 pages.");
       const pages = [];
       for (let i = 1; i <= document.numPages; i++) {
         const page = await document.getPage(i);
         const {items} = await page.getTextContent();
-        pages.push(items.map(item => (item.str || "") + (item.hasEOL ? "\n" : " ")).join(""));
+        pages.push(items.map(item => (item.str || "") + (item.hasEOL ? "\n" : " ")).join("").trim());
       }
       return pages.join("\n");
-    } finally { await document.destroy(); }
+    } finally { await loadingTask.destroy(); }
   }
   throw Error("Choose a PDF, DOCX, or TXT file.");
 }
@@ -144,7 +145,7 @@ get("upload").onchange = async event => {
     if (!text) throw Error("No selectable text found. Paste the résumé or upload a text-based file.");
     resume.value = text.slice(0,resume.maxLength);
     status.textContent = text.length > resume.maxLength
-      ? "Imported the first 12,000 characters. Review the text and include the sections you want to tailor."
+      ? "Imported the first 24,000 characters. Review the text and include the sections you want to tailor."
       : "Résumé imported. Review the extracted text before tailoring.";
   } catch(error) {
     status.textContent = error.message || "Could not read the file. Try pasting the résumé.";
@@ -153,6 +154,7 @@ get("upload").onchange = async event => {
 method.onchange = () => {
   const ai = method.value === "ai";
   get("consent-label").hidden = !ai;
+  get("output-language-field").hidden = !ai;
   get("consent").required = ai;
   get("method-note").textContent = ai
     ? "Uses the configured model to rewrite your résumé. Hosted AI uses your drafting subscription."
@@ -171,7 +173,8 @@ get("tailor-form").onsubmit = async event => {
       status.textContent = "Tailoring your résumé…";
       const response = await fetch("/api/draft",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({profile,job:description,kind:"resume",template:selectedTemplate}),
+        body:JSON.stringify({profile,job:description,kind:"resume",template:selectedTemplate,
+          language:get("output-language").value}),
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error || "Could not generate the draft.");

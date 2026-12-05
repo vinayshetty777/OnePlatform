@@ -22,7 +22,7 @@ createServer(async (req, res) => {
     let size = 0;
     if (write) for await (const chunk of req) {
       size += chunk.length;
-      if (size > 35000) {
+      if (size > 70000) {
         res.writeHead(413, {"Content-Type":"application/json"}).end(JSON.stringify({error:"Application input is too long."}));
         return;
       }
