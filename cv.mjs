@@ -3,8 +3,9 @@ const resume = get("resume"), job = get("jd"), result = get("result");
 const paper = get("paper"), status = get("status");
 const pageTarget = get("page-target");
 let selectedTemplate = Object.keys(CV_PRESETS)[0];
+let removedSection;
 const method = get("method");
-const headingPattern = /^(summary|professional summary|profile|objective|experience|professional experience|work experience|employment(?: history)?|education|(?:technical |core )?skills|core competencies|projects|certifications|credentials|languages|publications|awards|volunteering|interests|kurzprofil|profil|zusammenfassung|berufserfahrung|beruflicher werdegang|ausbildung|studium|(?:technische )?kenntnisse|fähigkeiten|kompetenzen|projekte|zertifikate|zertifizierungen|sprachen|sprachkenntnisse|veröffentlichungen|auszeichnungen|ehrenamt|interessen)\s*:?$/i;
+const headingPattern = /^(headline|summary|professional summary|profile|objective|experience|professional experience|work experience|employment(?: history)?|education|(?:technical |core )?skills|core competencies|projects|achievements|strengths|certifications|credentials|languages|publications|awards|volunteering|interests|day of my life|life philosophy|kurzprofil|profil|zusammenfassung|berufserfahrung|beruflicher werdegang|ausbildung|studium|(?:technische )?kenntnisse|fähigkeiten|kompetenzen|projekte|erfolge|stärken|zertifikate|zertifizierungen|sprachen|sprachkenntnisse|veröffentlichungen|auszeichnungen|ehrenamt|interessen)\s*:?$/i;
 const bulletPattern = /^\s*[-•●▪*–]\s+/;
 const cleanHeading = text => text.trim().replace(/^#+\s*/, "").replace(/^\*\*(.*?)\*\*$/, "$1");
 const keywords = text => text.normalize("NFKC").toLowerCase().match(/\.?[\p{L}][\p{L}\p{N}]*(?:[./-][\p{L}\p{N}]+)*(?:[+#]+)?/gu) || [];
@@ -72,14 +73,15 @@ function appendText(parent, tag, value) {
 function render() {
   const value = result.value.trim();
   paper.className = "paper " + selectedTemplate + " target-" + pageTarget.value;
+  const layout = applyPageSettings();
   paper.replaceChildren();
   get("print").disabled = !value;
   get("download-txt").disabled = !value;
   get("plain-cv").textContent = plainText(value);
-  showChecks(value);
   showKeywordMatch();
   get("page-status").textContent = "";
   if (!value) {
+    showChecks(value,0);
     appendText(paper, "p", "Your résumé preview will appear here.").className = "empty";
     return;
   }
@@ -89,6 +91,7 @@ function render() {
   appendText(identity,"h2",lines.shift().replace(/^#+\s*/, "").trim());
   paper.append(identity);
   const content = document.createElement("div");
+  content.className = "document-body " + get("paper-columns").value;
   paper.append(content);
   let section = identity, list = null;
   for (const raw of lines) {
@@ -112,7 +115,22 @@ function render() {
       else if (section === identity) section = content;
     }
   }
-  showPageEstimate();
+  showChecks(value,showPageEstimate(layout));
+}
+
+function applyPageSettings() {
+  const letter = get("paper-size").value === "letter";
+  const requestedMargin = Number(get("paper-margin").value);
+  const margin = [12.7,15,25.4].includes(requestedMargin) ? requestedMargin : 15;
+  const font = get("paper-font").value, spacing = get("paper-spacing").value;
+  paper.style.fontSize = font ? font + "pt" : "";
+  paper.style.lineHeight = get("paper-leading").value;
+  paper.style.setProperty("--heading-spacing",spacing ? spacing + "rem" : "");
+  const rule = get("print-size") || appendText(document.head,"style","");
+  rule.id = "print-size";
+  rule.textContent = "@page { size: " + (letter ? "letter" : "A4") + "; margin: " + margin + "mm; }";
+  get("column-hint").hidden = get("paper-columns").value !== "two";
+  return {name:letter ? "US Letter" : "A4",width:(letter ? 215.9 : 210) - margin*2,height:(letter ? 279.4 : 297) - margin*2};
 }
 
 function plainText(value) {
@@ -123,22 +141,59 @@ function plainText(value) {
   }).join("\n");
 }
 
-function showChecks(value) {
+function showChecks(value,pages) {
   const checks = get("cv-checks");
+  const summary = get("cv-check-summary");
   checks.replaceChildren();
   if (!value) {
-    appendText(checks,"li","Add a draft to check contact details, section headings, and bullet length.");
+    summary.textContent = "Add a draft to run layout and content checks.";
     return;
   }
   const lines = value.split(/\r?\n/);
   const headings = lines.map(cleanHeading).filter(line => headingPattern.test(line));
-  const longBullets = lines.filter(line => bulletPattern.test(line) && line.length > 200).length;
+  const hasSection = pattern => headings.some(heading => pattern.test(heading));
+  const bullets = lines.filter(line => bulletPattern.test(line));
+  const longBullets = bullets.filter(line => line.length > 200).length;
   const firstHeading = lines.findIndex((line,index) => index > 0 && headingPattern.test(cleanHeading(line)));
   const contact = lines.slice(0,firstHeading < 0 ? 8 : Math.min(firstHeading,8));
   const hasEmail = contact.some(line => /[^\s@]+@[^\s@]+\.[^\s@]+/.test(line));
-  appendText(checks,"li",hasEmail ? "Email address found near the top." : "Check that your email address appears near the top.");
-  appendText(checks,"li",headings.length ? headings.length + " standard section headings found." : "Add standard section headings such as Experience and Skills.");
-  appendText(checks,"li",longBullets ? longBullets + " bullets exceed 200 characters. Review them for readability." : "No bullets exceed 200 characters.");
+  const groups = [
+    ["Layout and structure", [
+      [get("paper-columns").value === "one","Single-column layout","Consider one column for simpler parser reading order."],
+      [pages <= Number(pageTarget.value),"Fits estimated page target","Review the draft length against your page target."],
+      [headings.length > 0,"Recognized section headings","Use standalone headings such as Experience or Berufserfahrung."],
+      [!value.includes("�"),"No replacement characters","Correct replacement characters left by the file import."],
+      [new Set(headings.map(heading => heading.toLowerCase().replace(/:$/, ""))).size === headings.length,"No repeated section headings","Review repeated section headings."],
+      [sectionBlocks(value).slice(1).every(block => block.body),"No empty sections","Fill or remove empty sections before exporting."],
+    ]],
+    ["Content and readability", [
+      [hasEmail,"Email found near the top","Check that your email address appears near the top."],
+      [hasSection(/experience|employment|berufserfahrung|werdegang/i),"Experience section found","Add an Experience section if it reflects your background."],
+      [hasSection(/skills|competenc|kenntnisse|fähigkeiten|kompetenzen/i),"Skills section found","Consider a Skills section with relevant abilities."],
+      [hasSection(/education|ausbildung|studium/i),"Education section found","Consider listing relevant education or training."],
+      [bullets.length > 0,"Bullets found","Use bullets to make responsibilities and achievements easier to scan."],
+      [!longBullets,"Bullets stay within 200 characters",longBullets + " bullets exceed 200 characters."],
+      [bullets.some(line => /\d\s*(?:%|€|\$|hours?|stunden|tage|days|weeks?|wochen|users?|nutzer)/i.test(line)),
+        "A quantified result was detected","Where you have evidence, consider quantifying an outcome."],
+      [!/(?:\[first last\]|\[company\]|\[your name\]|\[firmenname\]|\[name\]|lorem ipsum)/i.test(value),
+        "No common placeholder text detected","Replace common template placeholders with your own details."],
+    ]],
+  ];
+  summary.textContent = "Layout and content checks flag items to review before exporting.";
+  for (const [label,items] of groups) {
+    const group = document.createElement("details");
+    appendText(group,"summary",label + " · " + items.filter(([ok]) => ok).length + " of " + items.length);
+    const list = document.createElement("ul");
+    list.className = "check-list";
+    for (const [ok,pass,review] of items) {
+      const item = document.createElement("li");
+      appendText(item,"strong",ok ? "Pass " : "Review ");
+      item.append(document.createTextNode(ok ? pass : review));
+      list.append(item);
+    }
+    group.append(list);
+    checks.append(group);
+  }
 }
 
 function sectionBlocks(value) {
@@ -165,6 +220,7 @@ function saveBlocks(blocks) {
 function showSections(focusIndex) {
   const fields = get("section-fields");
   const blocks = sectionBlocks(result.value);
+  let draggedIndex;
   fields.replaceChildren();
   blocks.forEach((block,index) => {
     const row = document.createElement("div");
@@ -182,6 +238,23 @@ function showSections(focusIndex) {
     };
     row.append(field);
     if (index) {
+      label.draggable = true;
+      label.ondragstart = event => {
+        draggedIndex = index;
+        event.dataTransfer.setData("text/plain",name);
+        event.dataTransfer.effectAllowed = "move";
+      };
+      label.ondragend = () => { draggedIndex = undefined; };
+      row.ondragover = event => {
+        if (draggedIndex !== undefined && draggedIndex !== index) event.preventDefault();
+      };
+      row.ondrop = event => {
+        if (draggedIndex === undefined || draggedIndex === index) return;
+        event.preventDefault();
+        const reordered = blocks.slice();
+        reordered.splice(index,0,...reordered.splice(draggedIndex,1));
+        if (saveBlocks(reordered)) showSections(index);
+      };
       const actions = document.createElement("div");
       actions.className = "section-actions";
       for (const [offset,title] of [[-1,"Move up"],[1,"Move down"]]) {
@@ -197,6 +270,20 @@ function showSections(focusIndex) {
           else [blocks[index],blocks[target]] = [blocks[target],blocks[index]];
         };
       }
+      const remove = appendText(actions,"button","Remove");
+      remove.type = "button";
+      remove.className = "secondary-cv";
+      remove.setAttribute("aria-label","Remove " + name);
+      remove.onclick = () => {
+        const remaining = blocks.filter((_,position) => position !== index);
+        if (!saveBlocks(remaining)) return;
+        removedSection = {index,block};
+        const restore = get("restore-section");
+        restore.hidden = false;
+        showSections();
+        restore.focus();
+        get("section-status").textContent = name + " removed.";
+      };
       row.append(actions);
     }
     fields.append(row);
@@ -204,18 +291,20 @@ function showSections(focusIndex) {
   if (focusIndex !== undefined) get("cv-section-" + focusIndex)?.focus();
 }
 
-function showPageEstimate() {
+function showPageEstimate(layout) {
   const measure = paper.cloneNode(true);
   measure.removeAttribute("id");
   measure.classList.add("print-measure");
+  measure.style.width = layout.width + "mm";
   measure.setAttribute("aria-hidden","true");
   document.body.append(measure);
-  const pages = Math.ceil(measure.getBoundingClientRect().height / (267 * 96 / 25.4));
+  const pages = Math.ceil(measure.getBoundingClientRect().height / (layout.height * 96 / 25.4));
   measure.remove();
   const target = Number(pageTarget.value);
   get("page-status").textContent = pages > target
     ? "Estimated " + pages + " pages. Shorten the draft to meet your " + target + "-page target."
-    : "Estimated " + pages + " " + (pages === 1 ? "page" : "pages") + " on A4. Check the print preview before saving.";
+    : "Estimated " + pages + " " + (pages === 1 ? "page" : "pages") + " on " + layout.name + ". Check the print preview before saving.";
+  return pages;
 }
 
 function showTemplate() {
@@ -343,6 +432,16 @@ result.oninput = () => {
 get("section-editor").ontoggle = event => {
   if (event.target.open) showSections();
 };
+get("restore-section").onclick = () => {
+  if (!removedSection) return;
+  const blocks = sectionBlocks(result.value);
+  const position = Math.min(removedSection.index,blocks.length);
+  blocks.splice(position,0,removedSection.block);
+  if (!saveBlocks(blocks)) return;
+  removedSection = undefined;
+  get("restore-section").hidden = true;
+  showSections(position);
+};
 get("add-section").onclick = () => {
   const blocks = sectionBlocks(result.value);
   if (!blocks[0].body) {
@@ -361,6 +460,9 @@ get("add-section").onclick = () => {
   if (saveBlocks(blocks)) showSections(blocks.length - 1);
 };
 pageTarget.onchange = render;
+for (const id of ["paper-size","paper-columns","paper-margin","paper-font","paper-spacing","paper-leading"]) {
+  get(id).onchange = render;
+}
 job.oninput = resume.oninput = showKeywordMatch;
 get("print").onclick = () => window.print();
 get("download-txt").onclick = () => {

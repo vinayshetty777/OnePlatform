@@ -57,9 +57,10 @@
 <div id="section-fields"></div>
 <label for="new-section">Section to add</label>
 <div class="section-actions"><select id="new-section">
-<option>Summary</option><option>Skills</option><option>Experience</option><option>Education</option><option>Projects</option><option>Certifications</option><option>Languages</option>
-<option>Kurzprofil</option><option>Kenntnisse</option><option>Berufserfahrung</option><option>Ausbildung</option><option>Projekte</option><option>Zertifikate</option><option>Sprachkenntnisse</option>
+<option>Headline</option><option>Summary</option><option>Objective</option><option>Skills</option><option>Experience</option><option>Education</option><option>Projects</option><option>Achievements</option><option>Strengths</option><option>Certifications</option><option>Languages</option><option>Day of My Life</option><option>Life Philosophy</option>
+<option>Kurzprofil</option><option>Kenntnisse</option><option>Berufserfahrung</option><option>Ausbildung</option><option>Projekte</option><option>Erfolge</option><option>Stärken</option><option>Zertifikate</option><option>Sprachkenntnisse</option>
 </select><button id="add-section" type="button">Add section</button></div>
+<button id="restore-section" type="button" class="secondary-cv" hidden>Restore removed section</button>
 <p id="section-status" class="hint" role="status"></p>
 </details>
 <section class="keyword-review" aria-labelledby="keyword-heading">
@@ -74,7 +75,8 @@
 </section>
 <section class="keyword-review" aria-labelledby="checks-heading">
 <h2 id="checks-heading">Résumé checks</h2>
-<ul id="cv-checks" class="hint"></ul>
+<p id="cv-check-summary" class="hint"></p>
+<div id="cv-checks"></div>
 </section>
 </section>
 <section class="preview-panel" aria-label="Résumé preview">
@@ -86,6 +88,18 @@
 </div>
 </div>
 <p class="hint">Use your browser’s print dialog to save a PDF.</p>
+<details class="layout-options">
+<summary>Page and layout settings</summary>
+<div class="layout-grid">
+<label for="paper-size">Paper size<select id="paper-size"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>
+<label for="paper-columns">Columns<select id="paper-columns"><option value="one">One</option><option value="two">Two</option></select></label>
+<label for="paper-margin">Margins<select id="paper-margin"><option value="12.7">0.5 in</option><option value="15" selected>15 mm</option><option value="25.4">1 in</option></select></label>
+<label for="paper-font">Font size<select id="paper-font"><option value="">Template default</option><option value="10.5">10.5 pt</option><option value="11">11 pt</option><option value="12">12 pt</option></select></label>
+<label for="paper-spacing">Section spacing<select id="paper-spacing"><option value="">Template default</option><option value="0.55">Compact</option><option value="1.25">Roomy</option></select></label>
+<label for="paper-leading">Line height<select id="paper-leading"><option value="">Template default</option><option value="1.25">1.25</option><option value="1.4">1.4</option><option value="1.55">1.55</option></select></label>
+</div>
+<p class="hint" id="column-hint" hidden>One column gives résumé parsers a simpler reading order. Long sections can still span pages.</p>
+</details>
 <p id="page-status" class="hint" role="status"></p>
 <div class="preview-scroll"><article id="paper" class="paper classic" aria-label="Formatted résumé"></article></div>
 <details class="keyword-review" id="plain-review">
