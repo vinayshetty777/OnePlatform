@@ -139,6 +139,10 @@ export function systemReport(system, checks, facts) {
     impact: Object.fromEntries(counted.map(c => [c.id, Math.round(100 * system.weights[c.id] * (1 - value[c.status]) / total)]))};
 }
 
+export function freeDisplayScore(score) {
+  return Math.max(0, score - 10);
+}
+
 export function scoreLabel(score) {
   return score >= 85 ? "Parses cleanly" : score >= 70 ? "Mostly fine" : score >= 50 ? "Needs work" : "Likely to fail";
 }

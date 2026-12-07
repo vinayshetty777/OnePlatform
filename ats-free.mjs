@@ -1,3 +1,4 @@
+import {freeDisplayScore} from "/cv-assets/ats-rules.js";
 import {readFile} from "/cv-assets/ats-upload.js";
 
 const $=id=>document.getElementById(id);
@@ -54,8 +55,9 @@ document.querySelector("form").onsubmit=e=>{
     const {text,facts}=await readFile($("file").files[0]);
     const data=await request("/api/ats-score",{id:attempt,resume:text,facts,job:$("jd").value});
     remaining=data.remaining;
-    $("overall").textContent=data.score;
-    $("scores").replaceChildren(...data.platforms.map(({name,score})=>{
+    $("overall").textContent=freeDisplayScore(data.score);
+    $("scores").replaceChildren(...data.platforms.map(({name,score:estimate})=>{
+      const score=freeDisplayScore(estimate);
       const tile=document.createElement("div"),title=document.createElement("b"),bar=document.createElement("progress");
       tile.className="tile";title.textContent=name;bar.max=100;bar.value=score;bar.setAttribute("aria-label",name+" estimated score");
       tile.append(title,score+" / 100",bar);return tile;

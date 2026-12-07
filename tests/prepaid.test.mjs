@@ -1,3 +1,4 @@
+import {freeDisplayScore} from "../ats-rules.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
@@ -5,6 +6,10 @@ import {readFileSync} from "node:fs";
 import {createHash,createHmac,randomUUID} from "node:crypto";
 import worker from "../dist/server/index.js";
 import {offer,accessEnd} from "../prepaid.mjs";
+
+test("free display deducts ten points with a floor of zero",()=>{
+  assert.deepEqual([0,5,10,11,85,100].map(freeDisplayScore),[0,0,0,1,75,90]);
+});
 
 test("upfront catalog and calendar terms",()=>{
   assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[39900,139600,255200,358800]);
