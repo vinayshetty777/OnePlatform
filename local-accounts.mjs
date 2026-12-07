@@ -21,6 +21,8 @@ export function localAccounts() {
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS local_auth_attempts (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL)");
   db.exec("INSERT INTO account_contacts(user_id,email) SELECT a.user_id,c.email FROM accounts a JOIN local_credentials c ON a.user_id='email:'||c.id WHERE true ON CONFLICT(user_id) DO UPDATE SET email=excluded.email WHERE account_contacts.email<>excluded.email");
+  db.exec("CREATE TABLE IF NOT EXISTS local_pro_grant (slot INTEGER PRIMARY KEY CHECK(slot=1), user_id TEXT UNIQUE NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE)");
+  const granted = db.prepare("SELECT 1 FROM local_pro_grant WHERE user_id=?");
   const reserve = db.prepare(`INSERT INTO local_auth_attempts VALUES (?,1,unixepoch()+900)
     ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 WHERE attempts < ? RETURNING attempts`);
   return {
@@ -36,6 +38,7 @@ export function localAccounts() {
       },
     },
     localAuth:{
+      hasProAccess:userId=>Boolean(granted.get(userId)),
       async request(path,body) {
         const email = body.email.trim().toLowerCase();
         const signup = path.startsWith("signup?");

@@ -1661,7 +1661,11 @@ function freeAutoApplyLimit(env) {
   const value = Number(env.FREE_AUTO_APPLY_LIMIT);
   return Number.isInteger(value) && value > 0 ? value : 10;
 }
+function complimentaryLocalPro(req,env,user){
+  return isLocalCvPreview(req,env) && env.localAuth?.hasProAccess?.(user.id)===true;
+}
 async function planFor(req, env, user) {
+  if(complimentaryLocalPro(req,env,user))return {plan:"pro",complimentary:true};
   if (isLocalCvPreview(req, env) && env.PREVIEW_FREE_PLAN !== true) return {plan: "pro", local: true};
   if (await Prepaid.paidThrough(env.DB,await accountKey(user))>Date.now()) return {plan:"pro"};
   if (configured(env) && await subscription(env, user)) return {plan: "pro"};
@@ -2268,6 +2272,7 @@ export default {
         return json({offers,market:account.country==="germany"?"DE":"IN",active:(await planFor(req,env,user)).plan==="pro",until:await Prepaid.paidThrough(env.DB,key)});
       }
       if (req.method === "GET" && path === "/api/profile/billing") {
+        if(complimentaryLocalPro(req,env,user))return json({message:"Complimentary Pro access is active on this local account."});
         const until=await Prepaid.paidThrough(env.DB,await accountKey(user));
         if(until>Date.now())return json({message:"Pro paid upfront through "+new Date(until).toISOString().slice(0,10)+". No automatic renewal."});
         if (!configured(env)) return json({message:"Free plan. Choose a prepaid Pro term.",action:"checkout"});
