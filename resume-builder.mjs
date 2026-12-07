@@ -661,7 +661,7 @@ let numbersKey = "";
 // The active project before the last undoable change, so undo also returns auto-saving to that project.
 let atsBeforeProject = null;
 let atsTimer;
-const atsTarget = () => Math.min(100, Math.max(50, Number(resume.settings.atsTarget) || 80));
+const atsTarget = () => Math.min(100, Math.max(50, Number(resume.settings.atsTarget) || 85));
 const atsOptions = () => ({sourceCv: sourceCv(), allowHeadline: $("ats-headline").checked});
 
 // Measures a candidate document in the real layout, so a fix is kept only if the page target still holds.
