@@ -1,3 +1,4 @@
+import {rules as sectionRules,sectionBudget} from "/cv-assets/section-agent.js";
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
@@ -355,10 +356,67 @@ const personalFields = [
   ["phone", "Phone"], ["location", "Location"], ["links", "Links, for example LinkedIn or portfolio"],
 ];
 
+// Keep field locations in the editor. The model can only refer to a numbered line.
+function sectionEditor(type,section=null){
+  const panel=h("div",{class:"section-agent"});
+  const status=h("p",{class:"status",role:"status"}),review=h("div",{class:"section-proposals"});
+  function snapshot(){
+    const refs=[],units=[];
+    const fields=Object.keys(sectionRules[type]);
+    const items=type==="summary"?[resume]:type==="headline"?[resume.personal]:section.items || [section];
+    for(const item of items){
+      const context=[item.name,item.title,item.company,item.school,item.issuer].filter(Boolean).join(" · ").slice(0,300);
+      for(const field of fields){
+        const lines=String(item[field] || "").split(/\r?\n/);
+        lines.forEach((source,line)=>{
+          if(!source.trim())return;
+          units.push({id:refs.length,field,source,context});refs.push({item,field,line});
+        });
+      }
+    }
+    const layout=RESUME_TEMPLATES.find(t=>t.id===resume.template);
+    const placement=resume.template==="sidebar" && ["skills","languages"].includes(type)?"side column":"main column";
+    const payload={kind:"section",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
+      alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:jobText(),units};
+    return {refs,payload};
+  }
+  const generate=button("Enhance "+(type==="headline"?"headline":type==="summary"?"summary":"section"),async()=>{
+    const initial=snapshot(),doc=resume;
+    review.replaceChildren();
+    if(!initial.refs.length){status.textContent="Add your own content to this block first.";return;}
+    generate.disabled=true;status.textContent="Preparing section suggestions…";
+    const stillCurrent=()=>panel.isConnected && resume===doc && JSON.stringify(snapshot().payload)===JSON.stringify(initial.payload);
+    try{
+      const data=await askAi(initial.payload);
+      if(!stillCurrent()){status.textContent="The section or posting changed. Generate a fresh suggestion.";return;}
+      if(!data.edits.length){status.textContent="The agent kept your original wording.";return;}
+      for(const edit of data.edits){
+        const unit=initial.payload.units[edit.id];
+        review.append(h("div",{class:"card"},h("strong",{},[unit.context,unit.field].filter(Boolean).join(" · ")),
+          h("p",{},h("b",{},"Current "),unit.source),h("p",{},h("b",{},"Suggested "),edit.text)));
+      }
+      review.append(button("Apply suggestions",()=>{
+        if(!stillCurrent()){review.replaceChildren();status.textContent="Your inputs changed. Generate again.";return;}
+        const {refs}=snapshot();
+        for(const edit of data.edits){
+          const {item,field,line}=refs[edit.id],lines=item[field].split(/\r?\n/);
+          lines[line]=edit.text;item[field]=lines.join("\n");
+        }
+        markAgentTuned(resume,initial.payload.job);
+        rebuildAll();
+        $("notice").textContent=initial.payload.heading+" updated.";
+      },"solid"),button("Discard",()=>{review.replaceChildren();status.textContent="Original wording kept."; }));
+      status.textContent="Review the changes before applying them.";
+    }catch(error){status.textContent=error.message;}finally{generate.disabled=false;}
+  });
+  const limits=Object.entries(sectionRules[type]).map(([field,[n]])=>field+" up to "+n+" words").join(", ");
+  panel.append(generate,h("small",{class:"hint"}," "+limits+" per line · "+sectionBudget[type]+" words per suggestion set"),status,review);
+  return panel;
+}
 function renderPersonal() {
   $("personal").replaceChildren(...personalFields.map(([key, label]) => h("label", {},
     label, input(resume.personal[key], value => { resume.personal[key] = value; refresh(); },
-      {autocomplete: key === "email" ? "email" : "off"}))));
+      {autocomplete: key === "email" ? "email" : "off"}))),sectionEditor("headline"));
 }
 
 function renderSummary() {
@@ -370,6 +428,7 @@ function renderSummary() {
     renderSummary();
   };
   $("summary").replaceChildren(
+    sectionEditor("summary"),
     area(resume.summary, value => { resume.summary = value; refresh(); }, 4, {placeholder: "A two or three sentence summary of your strongest experience"}),
     h("div", {class: "toolbar"},
       button("Write from my resume", writeLocal, "ghost"),
@@ -476,7 +535,7 @@ function renderSectionCard(section, index, count) {
         refresh({structure: true});
       }, "danger"),
     ),
-    body,
+    body,sectionEditor(section.type,section),
   );
   makeReorderable(card, sectionHandle, () => ({group: "sections", index}),
     (from, to) => { moveInList(resume.sections, from, to); refresh({structure: true}); });

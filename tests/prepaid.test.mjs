@@ -110,3 +110,22 @@ test("OpenAI cover drafting checks quotes and separately reviews the candidate c
   assert.equal((await generate()).status,422);
   assert.equal(calls,2);
 });
+test("section request plans then writes a validated edit under the selected block rules",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const payload=JSON.parse(options.body),name=payload.response_format.json_schema.name;
+    calls.push(name);
+    const block=JSON.parse(payload.messages[1].content);
+    assert.equal(block.alignment,"Ledger · main column");
+    if(name==="section_edits")assert.match(payload.messages[0].content,/Maximum 26 words/);
+    const result=name==="section_plan"?{focus:"concision"}:{edits:[{id:0,text:"Built billing reports in SQL.",quote:"billing reports"}]};
+    return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
+  });
+  const result=await request("/api/draft",{kind:"section",type:"experience",heading:"Recent roles",alignment:"Ledger · main column",job:"SQL analyst",units:[{id:0,field:"bullets",source:"Built monthly billing reports in SQL.",context:"Finance analyst"}]});
+  assert.equal(result.status,200);assert.equal((await result.json()).edits[0].text,"Built billing reports in SQL.");
+  assert.deepEqual(calls,["section_plan","section_edits"]);
+});
