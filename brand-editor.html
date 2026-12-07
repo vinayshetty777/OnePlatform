@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One Platform · Brand editor</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#143c33;font:16px/1.5 system-ui}main{max-width:760px;margin:6vh auto;padding:24px}h1{font:42px Georgia,serif;margin:0}button,input,select{font:inherit;padding:8px;border:1px solid #aac0b6;border-radius:6px;background:white;color:inherit}button{cursor:pointer}#canvas{height:220px;position:relative;background:#103e34;border-radius:14px;margin:18px 0;overflow:hidden}.part{position:absolute;background:transparent;color:white;border:1px dashed transparent;padding:0;touch-action:none;white-space:nowrap;line-height:1.15}.part[aria-pressed=true]{border-color:#d4efa3}.icon{background:#dffcaa;color:#174e3c;border-radius:10px;font-family:Georgia;padding:5px 12px}.name{font-weight:750}.sub{color:#d7e9df}.row{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:15px 0}label{display:grid;font-size:14px;gap:4px}#save{background:#164f42;color:white}output{display:block;overflow-wrap:anywhere}</style>
+<main><h1>Arrange your wordmark</h1><p>Choose a starting layout. Drag each piece, or select it and use the arrow keys to move it.</p>
+<label>Starting layout<select id="preset"><option>Icon beside name</option><option>Icon above name</option><option>Subtitle beneath icon and name</option></select></label>
+<div id="canvas" aria-label="Brand preview"></div><div class="row"><label>Selected text<input id="words" maxlength="60"></label><label>Font size<input id="size" type="number" min="10" max="60"></label></div>
+<button id="save">Save my choice</button> <button id="copy">Copy layout</button><output id="message" aria-live="polite"></output></main>
+<script>
+const $=id=>document.getElementById(id), canvas=$("canvas"),key="one-platform-brand-choice";
+const presets=[[[18,68],[75,65],[76,110]],[[20,18],[20,81],[22,130]],[[20,65],[75,65],[20,125]]];
+const names=["1","One Platform","for job application"], sizes=[34,36,16];
+let parts,selected=1;
+function reset(i){parts=presets[i].map(([x,y],n)=>({x,y,text:names[n],size:sizes[n]}));}
+function position(el,i){const p=parts[i];p.x=Math.max(0,Math.min(p.x,canvas.clientWidth-el.offsetWidth));p.y=Math.max(0,Math.min(p.y,canvas.clientHeight-el.offsetHeight));el.style.left=p.x+"px";el.style.top=p.y+"px";}
+function select(i){selected=i;[...canvas.children].forEach((el,n)=>el.setAttribute("aria-pressed",n===i));$("words").value=parts[i].text;$("size").value=parts[i].size;}
+function draw(){canvas.replaceChildren();parts.forEach((p,i)=>{const el=document.createElement("button");el.className="part "+["icon","name","sub"][i];el.textContent=p.text;el.style.fontSize=p.size+"px";canvas.append(el);position(el,i);let drag;
+el.onfocus=()=>select(i);el.onpointerdown=e=>{select(i);drag=[e.clientX-p.x,e.clientY-p.y];el.setPointerCapture(e.pointerId);};el.onpointermove=e=>{if(!drag)return;p.x=e.clientX-drag[0];p.y=e.clientY-drag[1];position(el,i);};el.onlostpointercapture=()=>drag=null;
+el.onkeydown=e=>{const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(step){e.preventDefault();p.x+=step[0];p.y+=step[1];position(el,i);}};});select(selected);}
+reset(0);try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.parts?.length===3){parts=saved.parts;$("preset").selectedIndex=saved.preset;}}catch{}
+draw();$("preset").onchange=e=>{reset(e.target.selectedIndex);draw();};$("words").oninput=e=>{const el=canvas.children[selected];el.textContent=parts[selected].text=e.target.value;position(el,selected);};$("size").oninput=e=>{if(!e.target.value||!e.target.validity.valid)return;const el=canvas.children[selected];parts[selected].size=Number(e.target.value);el.style.fontSize=e.target.value+"px";position(el,selected);};
+const layout=()=>JSON.stringify({preset:$("preset").selectedIndex,parts});
+$("save").onclick=()=>{localStorage.setItem(key,layout());$("message").textContent="Choice saved on this browser.";};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(layout());$("message").textContent="Layout copied. Paste it in chat.";}catch{$("message").textContent=layout();}};
+</script></html>

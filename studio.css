@@ -1,0 +1,386 @@
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#1d2433;background:#eef1f5;line-height:1.5;--line:#d6dce5;--muted:#5b6678;--accent:#1f5f5b}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+a{color:var(--accent);font-weight:600}
+button,select,input,textarea{font:inherit}
+button{cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;padding:.4rem .8rem}
+button.ghost{background:#fff;color:var(--accent)}
+button.danger{background:#fff;color:#a12c2c;border-color:#d9a3a3}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid #2f6fd6;outline-offset:2px}
+input,select,textarea{width:100%;border:1px solid #b9c3d0;border-radius:6px;padding:.4rem .55rem;background:#fff;color:inherit}
+textarea{resize:vertical}
+label{display:block;font-size:.85rem;font-weight:600;margin:.55rem 0 .2rem}
+.hint{color:var(--muted);font-size:.85rem;margin:.25rem 0}
+
+/* ---------- Editor chrome ---------- */
+.studio-top{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.7rem 1.2rem;background:#101828;color:#fff;flex-wrap:wrap}
+.studio-top a{color:#cfe5e1;text-decoration:none}
+.studio-top .title{font-weight:700;font-size:1.05rem}
+.studio-top nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+.studio-top .tabs a[aria-current="page"]{color:#fff;border-bottom:2px solid #5fd0c0}
+
+.studio{display:grid;grid-template-columns:minmax(340px,430px) minmax(0,1fr);gap:0;min-height:calc(100vh - 56px)}
+.editor-pane{background:#fff;border-right:1px solid var(--line);overflow:auto;max-height:calc(100vh - 56px);position:sticky;top:0}
+.preview-pane{padding:1rem clamp(.75rem,2vw,2rem) 3rem;overflow:auto;max-height:calc(100vh - 56px);position:sticky;top:0}
+.pane-section{border-bottom:1px solid var(--line);padding:.8rem 1rem}
+details.pane-section summary{font-weight:700;cursor:pointer;font-size:.95rem}
+.card{border:1px solid var(--line);border-radius:8px;padding:.65rem .75rem;margin:.6rem 0;background:#fbfcfd}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:.4rem;flex-wrap:wrap}
+.card-head strong{font-size:.92rem}
+.row-actions{display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.5rem}
+.row-actions button{padding:.25rem .55rem;font-size:.82rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.toolbar{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;margin-bottom:.6rem}
+.toolbar select{width:auto}
+.ghost-label{display:inline-block;border:1px solid var(--accent);color:var(--accent);background:#fff;border-radius:6px;padding:.4rem .8rem;cursor:pointer;margin:0;font-weight:600}
+.ghost-label input{display:none}
+.status{font-size:.85rem;color:var(--muted);min-height:1.2rem;margin:.35rem 0}
+.check-group{margin:.4rem 0}
+.check-group summary{cursor:pointer;font-weight:650;font-size:.88rem}
+.check-list{list-style:none;padding:0;margin:.35rem 0;font-size:.85rem}
+.check-list li{margin:.25rem 0}
+.check-list .pass{color:#17663a;font-weight:700}
+.check-list .review{color:#9a5b00;font-weight:700}
+.score{font-size:1.4rem;font-weight:800;color:var(--accent)}
+.handle{cursor:grab;color:var(--muted);user-select:none;padding:0 .2rem;font-size:1rem;line-height:1}
+.handle:active{cursor:grabbing}
+.card.dragging{opacity:.45;outline:2px dashed var(--accent)}
+
+/* Template picker */
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.5rem;margin:.4rem 0 .8rem}
+.gallery label{margin:0;font-weight:600;font-size:.85rem;border:1px solid var(--line);border-radius:8px;padding:.45rem;background:#fff;cursor:pointer;display:block}
+.gallery label:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.gallery input{width:auto;margin-right:.35rem;accent-color:var(--accent)}
+.gallery label .hint{display:block;margin:.15rem 0 0;font-weight:400}
+.thumb{display:block;height:72px;border:1px solid #c9d1dc;border-radius:4px;background:#fff;margin:.35rem 0;position:relative;overflow:hidden}
+.thumb::before{content:"";position:absolute;left:10%;right:10%;top:12%;height:10%;background:#1f2937}
+.thumb::after{content:"";position:absolute;left:10%;right:10%;top:32%;bottom:10%;background:repeating-linear-gradient(#c9d0da 0 3px,transparent 3px 8px)}
+.thumb.modern::before{left:6%;right:auto;width:3px;top:12%;height:12%;background:var(--accent)}
+.thumb.modern::after{left:14%}
+.thumb.sidebar::before{left:10%;right:10%;height:8%;background:var(--accent)}
+.thumb.sidebar::after{left:10%;right:58%;top:26%}
+.thumb.minimal::before{height:6%;width:40%;left:10%}
+.thumb.executive::before{top:0;left:0;right:0;height:26%;background:var(--accent)}
+.thumb.executive::after{top:34%}
+.thumb.compact::after{background:repeating-linear-gradient(#c9d0da 0 2px,transparent 2px 5px)}
+
+/* Page preview */
+.page-meta{font-size:.85rem;color:var(--muted);margin:.2rem 0 .6rem}
+.sheet-wrap{overflow-x:auto}
+.sheet{background:#fff;color:#1f2937;width:210mm;margin:0 auto;min-height:297mm;padding:15mm;box-shadow:0 1px 3px rgba(16,24,40,.15),0 8px 24px rgba(16,24,40,.08);overflow-wrap:anywhere}
+.sheet.letter{width:8.5in;min-height:11in}
+
+/* ---------- Resume document system ----------
+   One header, one section-heading style, one entry layout. Templates only change type, rules and placement. */
+.doc{font-family:"Segoe UI",Arial,Helvetica,sans-serif;font-size:10pt;line-height:1.35;color:#1f2937}
+.doc h1{margin:0;font-size:22pt;line-height:1.1;font-weight:700;letter-spacing:-.01em;color:#111827}
+.doc .rh{margin-bottom:.2em}
+.doc .headline{margin:.3em 0 0;font-size:11pt;font-weight:600;color:var(--accent)}
+.doc .contact{margin:.45em 0 0;font-size:9pt;color:#4b5563}
+.doc h2{margin:1.1em 0 .5em;font-size:9pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);padding-bottom:.25em;border-bottom:1px solid #e5e7eb;break-after:avoid}
+.doc p{margin:.25em 0;white-space:pre-wrap}
+.doc ul{margin:.25em 0 .35em;padding-left:1.1em}
+.doc li{margin:.15em 0;break-inside:avoid}
+.doc .entry{margin:.65em 0;break-inside:avoid}
+.doc .entry:first-of-type{margin-top:.3em}
+.doc .row{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+.doc .row strong{font-weight:700;font-size:10.5pt;color:#111827}
+.doc .sub{color:#4b5563;font-size:9.5pt;margin-top:.1em}
+.doc .dates{color:#6b7280;font-size:9pt;white-space:nowrap;font-variant-numeric:tabular-nums}
+.doc .entry.line{margin:.25em 0}
+.doc .chips{list-style:none;display:flex;flex-wrap:wrap;gap:.35em .4em;margin:.35em 0 0;padding:0}
+.doc .chips li{margin:0;padding:.12em .55em;border:1px solid #d1d5db;border-radius:3px;font-size:9.5pt;color:#111827}
+.doc .cols{display:grid;grid-template-columns:34% 1fr;gap:6mm;align-items:stretch}
+
+/* Classic: serif, centred header, rule under the header, rules under headings */
+.tpl-classic{font-family:Georgia,"Times New Roman",serif}
+.tpl-classic .rh{text-align:center;padding-bottom:.6em;border-bottom:1px solid #111827}
+.tpl-classic h1{font-weight:400;font-size:24pt;letter-spacing:.005em}
+.tpl-classic .headline{font-style:italic;font-weight:400;color:#374151}
+.tpl-classic .contact{font-size:9.5pt}
+.tpl-classic h2{color:#111827;font-size:9pt;letter-spacing:.16em;border-bottom:1px solid #111827;padding-bottom:.2em}
+.tpl-classic .dates{font-style:italic}
+.tpl-classic .chips{display:block}
+.tpl-classic .chips li{display:inline;border:0;padding:0;font-size:10pt;color:#1f2937}
+.tpl-classic .chips li+li::before{content:"  ·  ";color:#6b7280}
+
+/* Modern: sans-serif, accent bar beside every heading, chips for skills */
+.tpl-modern h1{font-weight:800;color:#0f172a}
+.tpl-modern .rh{padding-left:0}
+.tpl-modern h2{border-bottom:none;padding:.05em 0 .05em .6em;border-left:3px solid var(--accent);line-height:1.25}
+
+/* Sidebar: two columns; the side panel carries skills, languages and certifications */
+.tpl-sidebar .rh{padding-bottom:.6em;margin-bottom:.4em;border-bottom:2px solid var(--accent)}
+.tpl-sidebar h1{font-size:21pt}
+.tpl-sidebar aside{background:#f1f5f4;padding:4mm;border-radius:2mm}
+.tpl-sidebar aside h2{margin-top:.2em;border-bottom:1px solid #c8d6d3}
+.tpl-sidebar main h2:first-child{margin-top:0}
+.tpl-sidebar .chips{display:block}
+.tpl-sidebar .chips li{display:block;border:0;padding:.15em 0;font-size:9.5pt;color:#1f2937}
+.tpl-sidebar .entry.line{font-size:9.5pt}
+
+/* Minimal: no colour, generous space, letter-spaced headings */
+.tpl-minimal{font-family:Arial,Helvetica,sans-serif;color:#111827}
+.tpl-minimal h1{font-size:20pt;font-weight:600}
+.tpl-minimal .headline{color:#374151;font-weight:400}
+.tpl-minimal h2{color:#111827;font-size:8.5pt;letter-spacing:.22em;border-bottom:none;margin-top:1.4em;padding-bottom:0}
+.tpl-minimal .dates{color:#6b7280}
+.tpl-minimal .chips{display:block}
+.tpl-minimal .chips li{display:inline;border:0;padding:0;font-size:10pt}
+.tpl-minimal .chips li+li::before{content:"  /  ";color:#9ca3af}
+
+/* Executive: full-width accent band for the name, bold headings with a heavy rule */
+.tpl-executive .rh{background:var(--accent);color:#fff;margin:-15mm -15mm .8em;padding:9mm 15mm 6mm}
+.tpl-executive h1{color:#fff;font-weight:700}
+.tpl-executive .headline{color:#e6f4f1}
+.tpl-executive .contact{color:#e6f4f1}
+.tpl-executive h2{color:var(--accent);font-size:9.5pt;border-bottom:2px solid var(--accent)}
+.tpl-executive .chips li{border-color:var(--accent);color:var(--accent)}
+
+/* Compact: smaller headings and tighter spacing for long careers */
+.tpl-compact h1{font-size:18pt}
+.tpl-compact h2{margin:.8em 0 .3em;padding-bottom:.15em}
+.tpl-compact .entry{margin:.35em 0}
+.tpl-compact .sub{font-size:9pt}
+.tpl-compact .chips{gap:.25em .3em}
+
+/* ---------- Cover letter ----------
+   Letters reuse the resume template header and type, so a resume and letter in the same template match. */
+.cover{line-height:1.5}
+.cover .rh{margin-bottom:1.6em}
+.cover .date{margin:0 0 1.2em;color:#4b5563}
+.cover .recipient{margin:0 0 1.2em;line-height:1.45}
+.cover .subject{margin:0 0 1em}
+.cover .greeting{margin:0 0 8pt}
+.cover p{white-space:pre-wrap;margin:0 0 .85em}
+.cover .closing{margin-top:1.5em}
+.tpl-modern.cover .rh,.tpl-minimal.cover .rh{padding-bottom:.6em;border-bottom:1px solid #e5e7eb}
+
+@media print{
+  body{background:#fff}
+  .studio-top,.editor-pane,.preview-controls,.no-print{display:none!important}
+  .studio{display:block;min-height:0}
+  .preview-pane{max-height:none;overflow:visible;padding:0;position:static}
+  .sheet{box-shadow:none;width:auto;min-height:0;padding:0}
+  .sheet.letter{min-height:0;width:auto}
+  .sheet .doc{break-inside:auto}
+  .sheet .tpl-executive .rh{margin:0 0 .6em;padding:4mm 4mm 3mm}
+  @page{size:A4;margin:15mm}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+@media(max-width:900px){
+  .studio{grid-template-columns:1fr}
+  .editor-pane,.preview-pane{position:static;max-height:none}
+  .editor-pane{border-right:0;border-bottom:1px solid var(--line)}
+}
+
+/* ---------- Print frame: margins inside the page, so the browser prints no date, title, URL or page number ---------- */
+.print-frame,.print-frame>thead,.print-frame>tbody,.print-frame>tfoot,.print-frame tr,.print-frame td{display:block;margin:0;padding:0;border:0}
+.print-frame .print-space{display:none}
+@media print{
+  @page{size:A4;margin:0}
+  .print-frame{display:table;width:100%;border-collapse:collapse}
+  .print-frame>thead{display:table-header-group}
+  .print-frame>tfoot{display:table-footer-group}
+  .print-frame>tbody{display:table-row-group}
+  .print-frame tr{display:table-row}
+  .print-frame td{display:table-cell}
+  .print-frame .print-space{display:table-cell;height:15mm}
+  .print-frame .print-body{padding:0 15mm}
+}
+
+/* ---------- Sample layouts A (Centred), B (Left-aligned) and C (Split header) ----------
+   Measured from the sample PDFs: body 9.6 pt on 12.4 pt lines, name 22 pt, headline 12.5 pt green, contacts 9.8 pt
+   with blue underlined links, headings 12.5 pt bold over a 0.7 pt grey rule, side margins 48.5 pt (17.1 mm).
+   Sizes are in em of the 9.6 pt base so page fitting can scale everything together. */
+.fmt{font-family:Caladea,Cambria,"Times New Roman",Georgia,serif;color:#1a1a1a;margin:-1.2mm 2.1mm 0}
+.fmt a{color:#1f4e79;font-weight:400;text-decoration:underline;text-decoration-thickness:.08em;text-underline-offset:.14em}
+.fmt h1{margin:0;font-size:2.2917em;font-weight:400;line-height:1.1;letter-spacing:0;text-transform:uppercase;color:#1a1a1a}
+.fmt .fhl{margin:.25em 0 0;font-size:1.3021em;line-height:1.15;color:#1f5c3a;white-space:normal}
+.fmt .fct{margin-top:.3em;font-size:1.0208em;line-height:1.2245}
+.fmt .fsep{color:#1a1a1a;padding:0 .15em}
+.fmt .frule{border-top:.7pt solid #999;margin-top:.6em}
+.fmt h2{margin:.75em 0 .25em;padding:0 0 .05em;font-size:1.3021em;font-weight:700;line-height:1.2;letter-spacing:0;text-transform:uppercase;color:#1a1a1a;border-bottom:.7pt solid #999}
+.fmt p{margin:0;white-space:normal}
+.fmt .fbul{list-style:none;margin:0;padding:0}
+.fmt .fbul li{position:relative;margin:0 0 .15em;padding-left:1.354em;break-inside:avoid}
+.fmt .fbul li::before{content:"\2022";position:absolute;left:.42em;font-family:Helvetica,Arial,sans-serif}
+.fmt .fbul.fhi li{padding-left:1.98em}
+.fmt .fbul.fhi li::before{left:1.04em}
+.fmt .ftitle{font-weight:700}
+.fmt .fmeta{font-style:italic}
+.fmt .fexp .fent+.fent{margin-top:.45em}
+.fmt .fexp .fmeta{margin-bottom:.15em}
+.fmt .fup{text-transform:uppercase}
+.fmt .fproj{margin-top:1.25em}
+.fmt .fpmeta{display:flex;flex-wrap:wrap;column-gap:1.3em;color:#1f4e79;font-weight:700;text-transform:uppercase;line-height:1.25}
+.fmt .fpmeta span{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.fmt .fptitle{color:#1f4e79;font-weight:700;text-transform:uppercase;line-height:1.25;text-decoration:underline;text-decoration-thickness:.1em;text-underline-offset:.15em;overflow-wrap:anywhere}
+.fmt .fkh{font-weight:700;margin-top:.2em}
+/* Layout A: centred header, contacts on two lines */
+.fmt-centred .fh{text-align:center}
+/* Layout B: left-aligned header, an icon beside each contact line; the header sits 6 pt wider than the body */
+.fmt-left .fh{margin:0 -2.1mm}
+.fmt-left .fct{margin-top:.45em}
+.fmt-left .fct div{display:flex;align-items:center;gap:.6em;line-height:1.36}
+.fmt-left .fct svg{width:1.15em;height:1.15em;flex:none}
+/* Layout C: name on the left, contacts stacked and right-aligned */
+.fmt-split .fh{display:flex;justify-content:space-between;align-items:flex-start;gap:1.5em;margin:0 -2.1mm}
+.fmt-split .fname{padding-top:.95em}
+.fmt-split .fct{margin-top:0;text-align:right}
+
+.thumb.centred::before{left:30%;right:30%;height:8%;top:10%}
+.thumb.left::before{left:10%;right:55%;height:8%;top:10%}
+.thumb.split::before{left:10%;right:55%;height:8%;top:12%}
+.thumb.split{background:linear-gradient(#c9d0da,#c9d0da) no-repeat 90% 10%/26% 3px,linear-gradient(#c9d0da,#c9d0da) no-repeat 90% 17%/26% 3px,#fff}
+
+/* ---------- Page breaks and the Sidebar template ----------
+   Long entries may split between bullets so a tall project never jumps to the next page and leaves a gap;
+   headings, titles and meta lines stay with the line after them, and single bullets are never split. */
+.doc .entry{break-inside:auto}
+.doc .entry>.row,.doc .entry>.sub{break-after:avoid}
+.doc .stack{font-size:.9em;letter-spacing:.02em}
+.fmt .fproj,.doc .project-entry{break-inside:auto}
+.fmt .fpmeta,.fmt .fptitle,.fmt .fkh,.fmt .ftitle,.fmt .fexp .fmeta{break-after:avoid}
+.doc .cols{align-items:start}
+.doc .cols>*{min-width:0}
+.tpl-sidebar aside{background:none;padding:0;border-radius:0}
+.tpl-sidebar aside h2{margin-top:1.1em}
+.tpl-sidebar main h2:first-child{margin-top:1.1em}
+.tpl-sidebar aside>.rsec:first-child h2,.tpl-sidebar main>.rsec:first-child h2{margin-top:0}
+.tpl-sidebar aside .chips{display:flex;flex-wrap:wrap;gap:.3em .35em}
+.tpl-sidebar aside .chips li{display:inline-block;padding:.08em .45em;border:1px solid #d1d5db;border-radius:3px;font-size:.92em;line-height:1.3}
+.tpl-sidebar aside .entry.line{margin:.3em 0;font-size:.95em}
+/* Sidebar: the side column floats left and the main content uses the full width once the side column ends,
+   so page 2 has no empty left strip. Each heading, entry, paragraph and list starts its own box (flow-root):
+   beside the side column it narrows, below it it spans the page. */
+.tpl-sidebar .cols{display:flow-root}
+.tpl-sidebar .cols>aside{float:left;width:34%;margin:0 6mm 2mm 0}
+.tpl-sidebar .cols>main{display:block}
+.tpl-sidebar .cols>main>.rsec>h2,.tpl-sidebar .cols>main>.rsec>p,.tpl-sidebar .cols>main>.rsec>ul,
+.tpl-sidebar .cols>main .entry,.tpl-sidebar .cols>main .chips{display:flow-root}
+.tpl-sidebar .cols>main .chips{display:flex}
+
+@media print{
+  .sheet-wrap{overflow:visible}
+}
+
+@media print{
+  .doc.resume li,.doc.fmt li{break-inside:auto;orphans:2;widows:2}
+}
+
+.source-match:not(:empty){display:block;border-inline-start:3px solid #65964c;background:#eef5e5;padding:12px;margin:12px 0;color:#254d39;font-size:.92rem}
+@media screen{.editor-pane .pane-section>summary{padding-block:5px}.editor-pane .pane-section[open]>summary{color:#174f3b}.preview-pane{background:linear-gradient(135deg,#e3ecdf,#f1f0e9)}}
+
+/* ---------- ATS check ---------- */
+.ats-controls{display:grid;gap:.4rem;margin:.6rem 0}
+.ats-target-row{display:flex;align-items:center;gap:.6rem;margin-top:.25rem}
+.ats-target-row input{flex:1;padding:0;accent-color:var(--accent)}
+.ats-target-row output{min-width:3.2em;font-weight:700;text-align:right}
+.ats-option{display:flex;align-items:center;gap:.4rem;font-weight:500;margin:0}
+.ats-option input{width:auto}
+.ats-score{margin:.7rem 0 .4rem}
+.ats-number{font-size:2.1rem;font-weight:800;line-height:1}
+.ats-number.ok{color:#17663a}
+.ats-number.short{color:#9a5b00}
+.ats-meter{position:relative;height:.6rem;margin:.5rem 0 .3rem;border-radius:99px;background:#e4e8ee}
+.ats-fill{position:absolute;inset:0 auto 0 0;border-radius:99px;background:#d39a2c}
+.ats-fill.ok{background:#2f8a57}
+.ats-mark{position:absolute;top:-.25rem;bottom:-.25rem;width:2px;margin-left:-1px;background:#101828}
+.ats-verdict{margin:.2rem 0;font-size:.88rem;color:var(--muted)}
+.ats-cats{list-style:none;margin:.5rem 0;padding:0;display:grid;gap:.45rem}
+.ats-cats li{display:grid;grid-template-columns:1fr auto;gap:.15rem .6rem;font-size:.85rem}
+.ats-cat-name{font-weight:650}
+.ats-cat-points{font-variant-numeric:tabular-nums;color:var(--muted)}
+.ats-cat-bar{grid-column:1/-1;height:.32rem;border-radius:99px;background:#e4e8ee;overflow:hidden}
+.ats-cat-bar span{display:block;height:100%;background:var(--accent)}
+.ats-cat-detail{grid-column:1/-1;color:var(--muted);font-size:.8rem}
+.ats-h{font-size:.85rem;margin:.8rem 0 .3rem}
+.ats-fix{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.45rem .55rem;margin:.3rem 0;border:1px solid var(--line);border-radius:8px;background:#fbfcfd;font-size:.84rem}
+.ats-fix button{flex:none;padding:.25rem .55rem;font-size:.82rem}
+.ats-fix.manual{background:#fffaf0;border-color:#efd9ad}
+.ats-points{flex:none;font-weight:700;color:#9a5b00}
+
+
+/* Detected job title shown under the job description, before building. */
+.detected-title{margin:.35rem 0 .2rem;padding:.45rem .6rem;border-left:3px solid var(--accent,#1f5f5b);background:#eef5f3;font-size:.86rem;line-height:1.4}
+.detected-title.missing{border-left-color:#b7791f;background:#fdf6e7}
+
+/* AI rewrite review: one card per suggested bullet, with before and after. */
+.ai-rewrite{margin-top:1rem;padding-top:.8rem;border-top:1px solid #e3e7e6}
+.ai-rewrite h3{font-size:.95rem;margin:0 0 .25rem}
+.ai-review{display:grid;gap:.6rem;margin-top:.5rem}
+.ai-change{border:1px solid #dfe5e3;border-radius:6px;padding:.55rem .65rem;background:#fff}
+.ai-change p{margin:.2rem 0;font-size:.86rem;line-height:1.4}
+.ai-where{font-weight:600;color:#3d4a47;font-size:.8rem!important}
+.ai-tag{display:inline-block;min-width:3.4rem;font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:#6b7774}
+.ai-before{color:#6b7774}
+.ai-change.pending .ai-before,.ai-change.accepted .ai-before{text-decoration:line-through;text-decoration-color:#b9c2bf}
+.ai-change.rejected .ai-after,.ai-change.stale .ai-after,.ai-change.too-long .ai-after{text-decoration:line-through;color:#8a9592}
+.ai-change.accepted{border-color:#9cc7bb;background:#f3faf7}
+.ai-note{font-size:.8rem!important;color:#3d4a47}
+.ai-note .link{background:none;border:0;padding:0 0 0 .4rem;color:var(--accent,#1f5f5b);text-decoration:underline;cursor:pointer;font:inherit}
+.numbers-question{display:block;font-size:.82rem;font-weight:500;color:#3d4a47;margin:.3rem 0}
+.numbers-question input{display:block;width:100%;margin-top:.25rem}
+.plan-line{margin:.5rem 0 0;padding:.45rem .6rem;background:#f4f1fb;border-left:3px solid #6b5bb5;font-size:.84rem;line-height:1.4}
+.plan-line .link{background:none;border:0;padding:0;color:#4b3c99;text-decoration:underline;cursor:pointer;font:inherit;font-weight:600}
+
+/* ---------- Small screens (screen only: a printed A4 page is also under 900px wide) ---------- */
+.mobile-jump{display:none}
+@media screen and (max-width:900px){
+  .mobile-jump{display:block;position:fixed;right:14px;bottom:14px;z-index:50;padding:.65rem 1rem;border-radius:999px;border:0;
+    background:#174f3b;color:#fff;font-weight:600;box-shadow:0 6px 18px rgba(16,24,40,.25)}
+  .editor-pane .toolbar{flex-wrap:wrap}
+  .editor-pane .two{grid-template-columns:1fr}
+  .preview-pane{padding:.75rem .5rem 4.5rem}
+  .preview-pane>.toolbar{flex-wrap:wrap;gap:.4rem}
+  .studio-top nav{gap:.6rem;font-size:.92rem}
+}
+@media print{.sheet{transform:none!important}.sheet-wrap{height:auto!important;overflow:visible!important}.mobile-jump{display:none!important}}
+
+/* Sample résumé shown while the user's résumé is empty. */
+.sheet.sample-sheet{position:relative}
+.sheet.sample-sheet::before{content:"Sample résumé · your details replace it";position:absolute;top:10px;right:10px;z-index:2;font:600 12px/1 "Segoe UI",sans-serif;
+  color:#174f3b;background:#e7f3dc;border:1px solid #b9d7a6;border-radius:999px;padding:6px 10px}
+@media print{.sheet.sample-sheet::before{display:none}}
+.cv-review{margin:.8rem 0;padding:.6rem .8rem;border:1px solid var(--line,#cdd6d0);border-radius:8px}.cv-review summary{cursor:pointer;font-weight:600}.cv-review details{margin:.45rem 0}.cv-review section+section{border-top:1px solid #dfe5df}.cv-review h4{margin:.8rem 0 .4rem}.cv-review input[type=checkbox]{width:auto}.cv-review button{margin:.35rem .35rem .35rem 0}.cv-review blockquote{margin:.3rem 0 .7rem;padding-left:.6rem;border-left:2px solid #aac3af;white-space:pre-wrap}#page-dialog{width:min(95vw,1000px);max-width:95vw;border:0;border-radius:12px;padding:12px}#page-dialog::backdrop{background:#17291ecc}#preview-frame{width:100%;height:75vh;border:0}#page-dialog .toolbar{margin-bottom:8px}
+
+.layout-mini{display:block;height:105px;overflow:hidden;background:white;border:1px solid #cad4d2;pointer-events:none;margin:.4rem 0}.layout-mini>.doc{width:660px;padding:20px;transform:scale(.22);transform-origin:top left}
+#layout-dialog{box-sizing:border-box;width:min(98vw,1550px);max-width:100vw;height:94dvh;max-height:100dvh;padding:0;border:0;border-radius:12px;background:#edf2ef;color:#18392e}
+#layout-dialog[open]{display:flex;flex-direction:column}#layout-dialog::backdrop{background:#152a24ad}
+.picker-head,.picker-tools{background:white;padding:12px 20px}.picker-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #c8d6ce}.picker-head h2,.picker-tools h3{margin:0}.picker-head button{width:auto}
+.picker-body{display:grid;grid-template-columns:clamp(235px,25vw,365px) minmax(0,1fr);flex:1;min-height:0}
+.picker-library,.picker-preview{overflow:auto;min-width:0}.picker-library{padding:14px;background:#f7f9f8}.picker-library #gallery{grid-template-columns:1fr;gap:12px}.picker-library .layout-mini{height:150px}.picker-library .layout-mini>.doc{width:205%;transform:scale(.48)}
+.picker-tools{position:sticky;top:0;z-index:1;border-bottom:1px solid #cfdbd4}.picker-tools p{margin:2px 0 6px}
+#layout-paper{box-sizing:border-box;width:min(100% - 32px,850px);min-height:68vh;margin:16px auto;padding:clamp(18px,4vw,58px);background:white;box-shadow:0 2px 12px #163c301c;overflow-wrap:anywhere}
+@media(max-width:720px){#layout-dialog{width:100vw;height:100dvh;border-radius:0}.picker-body{display:flex;flex-direction:column}.picker-head,.picker-tools,.picker-library{padding:8px 12px}.picker-library{flex:none}.picker-library #gallery{display:flex;overflow-x:auto;margin:4px 0}.picker-library #gallery button{flex:0 0 180px}.picker-library .layout-mini{height:58px}.picker-preview{flex:1;min-height:0}.picker-tools{position:static}#layout-paper{width:calc(100% - 12px);padding:16px;margin:6px auto}.picker-head h2{font-size:1.15rem}}
+
+.doc .portrait-header{display:flex;align-items:center;gap:4mm}.doc .portrait-header>div{flex:1;min-width:0}.doc .portrait-header[data-side=right]{flex-direction:row-reverse}.doc .resume-portrait{display:block;width:18mm;height:18mm;object-fit:cover;flex:none}
+.tpl-folio .rh{border-bottom:3px double var(--accent);padding-bottom:3mm}.tpl-folio h1,.tpl-folio h2{font-family:Georgia,serif}.tpl-ledger .entry{border-bottom:1px solid #cdd6d3;padding-bottom:1mm}.tpl-ledger h2{letter-spacing:.18em;border-bottom:2px solid var(--accent)}
+.tpl-studio .rh{padding:4mm;background:color-mix(in srgb,var(--accent) 10%,white);border-radius:3mm}.doc .resume-portrait[data-shape=round]{border-radius:50%}.doc .resume-portrait[data-shape=square]{border-radius:0}.tpl-axis .rh,.tpl-axis h2{border-left:3px solid var(--accent);padding-left:3mm}.tpl-axis h2{border-bottom:0}
+
+#photo-layouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.5rem 0}#photo-layouts .photo-layout{min-width:0;background:white;color:#174e3c;border:1px solid #aac0b6;font-size:.8rem;text-align:left;padding:.4rem}#photo-layouts .layout-mini{height:60px}
+
+#layout-measure{position:fixed;left:-200vw;top:0;visibility:hidden;pointer-events:none}#gallery button{min-width:0;background:white;color:#174e3c;border:1px solid #b9ccc1;padding:.45rem;text-align:left}#gallery button[aria-pressed=true]{outline:2px solid #246745}
+
+.doc.cover{display:flex;flex-direction:column;box-sizing:border-box}
+.cover .letter-blocks{display:flex;flex-direction:column;gap:8pt}
+.cover .letter-blocks>p{margin:0;break-inside:avoid}
+.cover .closing{margin:8pt 0 0;break-inside:avoid}
+@media screen{
+  [data-page-preview] .sheet-wrap .sheet{margin:0;position:relative;left:var(--sheet-offset,0)}
+  [data-page-preview] #preview-size{width:auto}
+}
+
+.doc.ref-letter{font-family:"Times New Roman",serif;color:#111}
+.doc.ref-letter h1{font:normal 22pt/24pt "Times New Roman",serif;letter-spacing:normal;color:inherit}
+.ref-role{font:bold 12.5pt/15.5pt "Times New Roman",serif;color:var(--accent);margin-bottom:3pt}
+.ref-contact{display:flex;align-items:baseline;gap:4pt;font-size:9.8pt;line-height:13.2pt}
+.ref-contact svg{width:11pt;height:11pt;flex:none;align-self:center}.ref-contact{gap:6.5pt}.ref-contact a{color:#164d80;font-weight:inherit}
+.ref-body{margin:5pt 0 0 14.5pt;border-top:.5pt solid #777;padding-top:5pt}
+.ref-letter .recipient,.ref-letter .date,.ref-letter .subject,.ref-letter .greeting{margin:0 0 8pt;color:inherit;line-height:inherit}
+.ref-letter .closing strong{display:block;margin-top:6pt}
+
+@media print{html:has([data-page-preview]){background:white}}

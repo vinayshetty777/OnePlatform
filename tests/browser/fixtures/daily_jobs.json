@@ -1,0 +1,14 @@
+[
+  {"title": "Data Engineer", "company": "Northwind", "location": "Austin, TX, United States", "posted": "2026-12-05T08:00:00Z", "url": "https://daily.example.com/1",
+   "source": "Greenhouse", "match": "Title match", "score": 2, "alternates": [], "workMode": "Hybrid", "employmentType": "Full-time", "seniority": "Mid-level",
+   "language": "English", "visa": "Unspecified", "salaryMin": 0, "salaryCurrency": "", "applyEmail": "jobs@northwind.example",
+   "description": "We build streaming pipelines with Python, SQL, Kafka, Spark and Delta Lake, model data in dbt, orchestrate with Airflow and ship with Docker. Send your CV to jobs@northwind.example."},
+  {"title": "Analytics Engineer", "company": "Contoso", "location": "Denver, CO, United States", "posted": "2026-12-05T08:00:00Z", "url": "https://daily.example.com/2",
+   "source": "Lever", "match": "Title match", "score": 2, "alternates": [], "workMode": "Remote", "employmentType": "Full-time", "seniority": "Mid-level",
+   "language": "English", "visa": "Unspecified", "salaryMin": 0, "salaryCurrency": "", "applyEmail": "",
+   "description": "Model data in dbt and SQL, build Python pipelines on Kafka and Delta Lake, and ship with Docker. Apply on our careers site."},
+  {"title": "Registered Nurse", "company": "City Hospital", "location": "Boston, MA, United States", "posted": "2026-12-05T08:00:00Z", "url": "https://daily.example.com/3",
+   "source": "Greenhouse", "match": "Related role", "score": 1, "alternates": [], "workMode": "On-site", "employmentType": "Full-time", "seniority": "Mid-level",
+   "language": "English", "visa": "Unspecified", "salaryMin": 0, "salaryCurrency": "", "applyEmail": "",
+   "description": "Patient care on the ward, medication rounds and night shifts. Nursing degree and state licence required. Apply online."}
+]

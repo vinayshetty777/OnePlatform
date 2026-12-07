@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cover letter | One Platform</title>
+<link rel="stylesheet" href="/cv-assets/studio.css">
+<script type="module" src="/cv-assets/cover-letter.js"></script>
+</head>
+<body>
+__PLATFORM_MENU__
+<main class="studio">
+  <aside class="editor-pane" aria-label="Cover letter editor">
+    <details class="pane-section">
+      <summary>Generate a cover letter</summary>
+      <label>Upload your résumé<input id="cv-file" type="file" accept=".pdf,.docx,.txt"></label>
+      <button id="use-saved" type="button" class="ghost">Use my saved résumé</button>
+      <label id="project-source" hidden>Use résumé and posting from a saved project<select id="letter-project"><option value="">Select a project</option></select></label>
+      <label>Résumé text<textarea id="cv-text" rows="4" placeholder="Upload a file or paste your résumé"></textarea></label>
+      <label for="job-url">Job posting link</label>
+      <div class="toolbar"><input id="job-url" type="url" placeholder="https://…" style="flex:1;min-width:0"><button id="fetch-job" type="button" class="ghost">Get description</button></div>
+      <p id="job-link-status" class="status" role="status"></p>
+      <label>Job description<textarea id="job" rows="5" maxlength="9000" placeholder="Paste the description here, or read it from a job link above"></textarea></label>
+      <button type="button" id="choose-letter">Compare letter templates</button><label>Letter length<select id="letter-length"><option value="full">100% · Full page</option><option value="three-quarter">75% · Three-quarter page</option><option value="half">50% · Half page</option></select></label>
+      <button id="generate" type="button">Generate letter</button>
+      <p id="draft-status" class="status" role="status"></p>
+    </details>
+    <details class="pane-section">
+      <summary>Template and style</summary>
+      <button type="button" id="style-picker">Compare letter templates</button><fieldset id="letter-photo" hidden><legend>Optional portrait</legend><label>Photo<input type="file" id="letter-image" accept="image/jpeg,image/png,image/webp"></label><label>Position<select id="photo-side"><option>left</option><option>right</option></select></label><label>Shape<select id="photo-shape"><option>round</option><option>square</option></select></label><button type="button" id="clear-image">Remove photo</button></fieldset>
+      <div class="two">
+        <label>Accent colour<input id="accent" type="color" value="#1f5f5b"></label>
+        <label>Paper<select id="paper"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>
+        <label>Font size<select id="size"><option value="10.4">10.4 pt · Reference</option><option value="10.5">10.5 pt</option><option value="11">11 pt</option><option value="12">12 pt</option></select></label>
+        <label>Line height<select id="leading"><option value="1.3654">Reference</option><option value="1.35">Standard</option><option value="1.45">Relaxed</option><option value="1.6">Airy</option></select></label>
+      </div>
+    </details>
+
+    <details class="pane-section">
+      <summary>Letter details</summary>
+      <div id="details"></div>
+    </details>
+
+    <details class="pane-section">
+      <summary>Letter body</summary>
+      <div id="body"></div>
+    </details>
+
+
+
+    <details class="pane-section">
+      <summary>Checks</summary>
+      <div id="checks"></div>
+    </details>
+
+    <details class="pane-section">
+      <summary>Save, import and export</summary>
+      <p class="hint">Saved in this browser for your account. Export a JSON copy to back it up.</p>
+      <div class="toolbar">
+        <button id="export-json" type="button" class="ghost">Export JSON</button>
+        <label class="ghost-label">Import JSON <input id="import-json" type="file" accept="application/json,.json"></label>
+        <button id="download-txt" type="button" class="ghost">Download TXT</button>
+        <button id="reset" type="button" class="danger">Start over</button>
+      </div>
+      <p id="io-status" class="status" role="status"></p>
+    </details>
+  </aside>
+
+  <section class="preview-pane" data-page-preview aria-label="Cover letter preview">
+    <details id="sample-panel" class="pane-section no-print">
+      <summary>Sample cover letter</summary>
+      <div class="sheet-wrap"><article id="sample-letter" class="sheet" aria-label="Example letter in your selected format"></article></div>
+    </details>
+    <div class="toolbar no-print">
+      <button id="print" type="button">Print or save as PDF</button>
+      <label>Preview size <select id="preview-size"><option value="actual">100% · Actual size</option><option value="page">Full page</option><option value="width">Fit width</option></select></label>
+      <span id="save-status" class="status" role="status"></span>
+    </div>
+    <p id="page-meta" class="page-meta no-print"></p>
+    <div class="sheet-wrap">
+      <table class="print-frame" role="presentation">
+        <thead><tr><td class="print-space"></td></tr></thead>
+        <tbody><tr><td class="print-body"><article id="sheet" class="sheet" aria-label="Formatted cover letter"></article></td></tr></tbody>
+        <tfoot><tr><td class="print-space"></td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+</main><dialog id="layout-dialog" aria-labelledby="picker-title"><header class="picker-head"><h2 id="picker-title">Compare cover letter templates</h2><button id="close-layout">Close</button></header><div class="picker-body"><div class="picker-library"><label>Show templates<select id="letter-filter"><option value="all">All templates</option><option value="photo">Supports photo</option></select></label><div id="gallery" class="gallery"></div></div><div class="picker-preview"><div class="picker-tools"><h3 id="layout-name"></h3><button id="use-layout">Use this template</button></div><div id="layout-paper"></div></div></div></dialog>
+</body>
+</html>

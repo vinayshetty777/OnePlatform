@@ -1,0 +1,18 @@
+<svg class="op-symbol" xmlns="http://www.w3.org/2000/svg" width="38" height="42" viewBox="0 0 38 42" fill="none" aria-hidden="true" focusable="false">
+  <style>
+    @media screen and (prefers-reduced-motion:no-preference) {
+      .op-symbol path { transition:transform 240ms cubic-bezier(.2,.8,.2,1), opacity 240ms ease; }
+      .op-symbol { --lift:0px; --slide:0px; --trail:0px; }
+      .op-symbol .numeral { transform:translateY(var(--lift)); }
+      .op-symbol .sheet-front { transform:translateX(var(--slide)); }
+      .op-symbol .sheet-back { transform:translateX(var(--trail)); }
+      a:focus-visible > .op-symbol, a:active > .op-symbol { --lift:-2px; --slide:2px; --trail:-3px; }
+      @media (hover:hover) {
+        a:hover > .op-symbol { --lift:-2px; --slide:2px; --trail:-3px; }
+      }
+    }
+  </style>
+  <path class="numeral" d="M8.5 16.3 20.7 7.7Q22 6.8 22 8.5V24.5" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="sheet-front" fill="currentColor" d="M7 30H31Q34 30 32 32.3L30.8 33.7Q29.7 35 27.8 35H4Q1 35 3 32.7L4.2 31.3Q5.3 30 7 30Z"/>
+  <path class="sheet-back" fill="currentColor" opacity=".65" d="M11 37H26.5Q29 37 27.4 38.9L26.6 39.9Q25.7 41 24 41H8Q5.5 41 7.1 39.1L7.9 38.1Q8.8 37 11 37Z"/>
+</svg>

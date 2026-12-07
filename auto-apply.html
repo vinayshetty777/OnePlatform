@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto-apply | One Platform</title>
+<link rel="stylesheet" href="/cv-assets/studio.css">
+<style>
+.aa{max-width:1320px;margin:0 auto;padding:1.2rem clamp(1rem,3vw,2rem) 4rem;display:grid;grid-template-columns:minmax(320px,402px) minmax(0,1fr);gap:1.6rem;align-items:start}
+
+
+.aa-form fieldset{border:0;padding:0;margin:0 0 1rem}.aa-form legend{font-weight:700;margin-bottom:.4rem}
+.aa-form label{display:block;font-size:.88rem;margin:.45rem 0 .15rem}.aa-form input[type=text],.aa-form input[type=number],.aa-form select{width:100%}
+.aa-form .two{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.mode{display:grid;gap:.5rem}.mode label{display:flex;gap:.55rem;align-items:flex-start;border:1px solid #d8e0da;border-radius:10px;padding:.6rem .7rem;margin:0;cursor:pointer}
+.mode label:has(input:checked){border-color:#174f3b;background:#f2f8f3}.mode small{display:block;color:#55675f}
+.consent{font-size:.84rem;background:#fff8e6;border:1px solid #efd9a2;border-radius:10px;padding:.6rem .7rem;margin-top:.5rem}
+.queue-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+.tabs-aa{display:flex;gap:.3rem;flex-wrap:wrap}.tabs-aa button{border:1px solid #d8e0da;background:#fff;border-radius:999px;padding:.35rem .8rem;font-weight:600}
+.tabs-aa button[aria-pressed=true]{background:#174f3b;color:#fff;border-color:#174f3b}
+.app{background:#fff;border:1px solid #d8e0da;border-radius:12px;padding:.85rem 1rem;margin:.6rem 0}
+.app-top{display:flex;justify-content:space-between;gap:.8rem;align-items:flex-start}.app h3{margin:0;font-size:1.05rem}.app .meta{color:#55675f;font-size:.88rem;margin:.15rem 0 .4rem}
+.badges{display:flex;gap:.35rem;flex-wrap:wrap}.badge{font-size:.75rem;font-weight:700;padding:.15rem .55rem;border-radius:999px;background:#eef2ee}
+.badge.fit-high{background:#d6fa94}.badge.fit-mid{background:#fdf0d5}.badge.email{background:#e3eefc}.badge.sent{background:#174f3b;color:#fff}
+.app textarea{width:100%;min-height:150px;margin-top:.4rem;font:inherit;font-size:.9rem}
+.app .toolbar{margin-top:.5rem}
+.progress-aa{height:6px;border-radius:999px;background:#e5ebe6;overflow:hidden;margin:.4rem 0}.progress-aa span{display:block;height:100%;width:0;background:#174f3b;transition:width .3s}
+.batch{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:#f4f7f4;border:1px solid #d8e0da;border-radius:12px;padding:.55rem .7rem;margin:.6rem 0}
+.batch label{display:flex;gap:.35rem;align-items:center;margin:0;font-size:.9rem}.batch button{padding:.35rem .8rem}.muted-aa{color:#55675f;font-size:.88rem}.sort-aa{margin-left:auto!important}
+.app-select{margin-right:.5rem;transform:scale(1.15)}.app.selected{border-color:#174f3b;box-shadow:0 0 0 1px #174f3b}
+.inline-check{display:flex!important;gap:.4rem;align-items:center;font-size:.86rem}
+.queue-tools{display:flex;gap:.5rem;margin:.4rem 0}.queue-tools input{flex:1;min-width:0}.badge.ats{background:#efe7fb}
+.aa-health{display:grid;gap:.25rem;background:#fff;border:1px solid #d8e0da;border-radius:12px;padding:.7rem .9rem;margin-bottom:.8rem;font-size:.88rem}
+.aa-health .ok{color:#1d6b3f}.aa-health .warn{color:#8a5a00}.answers summary{cursor:pointer;font-weight:600;margin:.4rem 0}
+.app pre{white-space:pre-wrap;background:#f6f8f6;border-radius:8px;padding:.5rem .7rem;font:inherit;font-size:.88rem;margin:.4rem 0}
+.letter-editor{margin-top:.5rem}.letter-editor textarea{width:100%;min-height:220px;font:inherit;font-size:.92rem;line-height:1.5}
+.letter-editor .toolbar{align-items:center;gap:.5rem}.ask{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:#fff8e6;border:1px solid #efd9a2;border-radius:10px;padding:.5rem .7rem;margin-top:.5rem;font-size:.9rem}
+.posting-link{color:inherit;text-decoration:none}.posting-link:hover{text-decoration:underline}.link{background:none;border:0;padding:0;color:#174f3b;text-decoration:underline;cursor:pointer;font:inherit;font-weight:600}
+.copilot{background:#fff;border:1px solid #d8e0da;border-radius:12px;padding:.7rem .9rem;margin-bottom:.8rem}.copilot h2{font-size:1.05rem;margin:0 0 .2rem}.copilot details{font-size:.86rem;margin-top:.4rem}.install-button{display:inline-block;background:#174f3b;color:#fff;border-radius:999px;padding:.5rem 1rem;font-weight:700;text-decoration:none}.install-button:hover{filter:brightness(1.1)}#copilot-steps{font-size:.88rem;margin:.6rem 0 0;padding-left:1.2rem}#copilot-steps li{margin:.25rem 0}
+.label-like{display:block;font-size:.88rem;margin:.45rem 0 .15rem}.countries{display:flex;gap:.8rem;flex-wrap:wrap}.countries label{display:flex;gap:.3rem;align-items:center;margin:0;font-size:.9rem}
+@media(max-width:900px){.aa{grid-template-columns:minmax(0,1fr)}}
+.aa-form .countries{gap:.35rem}.aa-form .countries label{border:1px solid #c8d6cc;border-radius:.5rem}.countries label:has(:checked){background:#e8f4eb;border-color:#629a74}.aa-actions,.aa-queue-controls{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}.aa-queue-controls{margin:.65rem 0}.aa-queue-controls .sort-aa{margin:0!important}.aa-results{background:white;border:1px solid #cfdbd3;border-radius:14px;padding:1rem;margin-bottom:1rem}.aa-results h2{margin:0}.aa-results li{padding:.55rem 0;border-top:1px solid #e1e9e4}.aa-results ul{padding:0;list-style:none}.aa-results a{color:#174f3b;font-weight:650}.aa-results small{display:block;color:#54685d}.aa-form input:focus-visible,.aa-form summary:focus-visible{outline:2px solid #2c805e;outline-offset:2px}
+
+/* Search controls */
+.aa-form {
+  --aa-ink:#172925;
+  --aa-border:#dfe8e2;
+  min-width:0;
+  background:#fff;
+  border:1px solid var(--aa-border);
+  border-radius:14px;
+  padding:clamp(.85rem,2vw,1.3rem);
+}
+.aa > section {min-width:0;overflow-wrap:anywhere}
+.aa-sidebar-header {margin-bottom:1rem}
+.aa-sidebar-header h1 {font:700 1.65rem/1.15 system-ui,sans-serif; color:var(--aa-ink); margin:0 0 .4rem}
+.aa-sidebar-header p {color:#576961; font-size:.84rem; margin:0; overflow-wrap:anywhere}
+.aa-form fieldset {min-width:0; margin:0}
+.aa-form label,.aa-form .label-like {color:var(--aa-ink); font-weight:600; margin:.7rem 0 .25rem}
+.aa-form label small {font-weight:400; color:#576961}
+.aa-form input[type=text],.aa-form input[type=number],.aa-form select {
+  min-height:2.55rem; min-width:0; border:1px solid #cbd9ce; border-radius:8px;
+  background:#fff; padding:.48rem .6rem;
+}
+.aa input:is([type=checkbox],[type=radio]) {
+  width:1rem; height:1rem; min-width:1rem; padding:0; margin:0;
+  accent-color:#21654a; flex:0 0 1rem;
+}
+.aa-form .mode label {display:flex; align-items:flex-start}
+.aa-form .mode label span {min-width:0}
+.aa-form .inline-check {align-items:baseline; line-height:1.45}
+.aa-form .countries label {white-space:nowrap}
+.aa-form .two {grid-template-columns:repeat(2,minmax(0,1fr))}
+.aa-form .countries {gap:.4rem}
+.aa-form .countries label {
+  display:flex; align-items:center; min-height:2.1rem; margin:0; padding:.3rem .6rem;
+  border:1px solid var(--aa-border); border-radius:8px; cursor:pointer; font-size:.83rem;
+}
+.aa-form .countries label:has(:checked) {background:#e8f4ec; border-color:#a6c8b3}
+.aa-level-heading {display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin:.8rem 0 .35rem}
+.aa-level-heading .label-like {margin:0}
+.aa-level-heading button {font-size:.77rem}
+.aa-form :is(button,input,select,summary):focus-visible {outline:2px solid #2c805e; outline-offset:2px}
+.aa-group {padding:.45rem 0; border-top:1px solid var(--aa-border)}
+.aa-group:last-child {padding-bottom:0}
+.aa-group > summary {
+  display:flex; gap:.45rem; align-items:center; min-height:2.35rem; padding:.25rem 0;
+  list-style:none; cursor:pointer; font-weight:650; color:var(--aa-ink); font-size:.88rem;
+}
+.aa-group > summary::-webkit-details-marker {display:none}
+.aa-group > summary::after {
+  content:""; width:.42rem; height:.42rem; margin-left:auto; margin-right:.2rem;
+  border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); flex:none;
+}
+.aa-group[open] > summary::after {transform:rotate(225deg)}
+.aa-group-body {padding:0 0 .6rem;overflow-wrap:anywhere}
+.aa-group-body fieldset {margin:.3rem 0 .65rem}
+.aa-form .aa-actions {display:grid; grid-template-columns:1fr 1.15fr; align-items:stretch}
+.aa-actions button {min-height:2.65rem; padding:.45rem .4rem; font-size:.84rem; line-height:1.25; border-radius:8px}
+.aa-search-actions {padding:.9rem 0 .7rem}
+.aa-search-actions :is(.status,.muted-aa) {margin:.35rem 0 0}
+.aa-search-actions :is(.status,.muted-aa):empty {display:none}
+.aa-form .consent[hidden] {display:none}
+.aa-form .mode label {margin:.35rem 0; font-weight:400}
+.aa-form .mode small {line-height:1.4}
+</style>
+<script type="module" src="/cv-assets/auto-apply.js"></script>
+</head>
+<body>
+__PLATFORM_MENU__
+<main class="aa">
+  <form class="aa-form" id="aa-form" aria-labelledby="aa-title">
+    <header class="aa-sidebar-header">
+      <h1 id="aa-title">Auto Apply</h1>
+      <p id="aa-filter-summary">Choose your search filters</p>
+    </header>
+    <fieldset aria-label="Job search filters">
+      <label for="aa-role">Job title or keyword <small>(separate searches with commas)</small></label><input id="aa-role" type="text" required maxlength="300" placeholder="e.g. data, product, SWE">
+      <span class="label-like">Countries</span>
+      <div class="countries" role="group" aria-label="Countries">
+        <label><input type="checkbox" name="aa-country" value="germany" checked> Germany</label>
+        <label><input type="checkbox" name="aa-country" value="us"> United States</label>
+        <label><input type="checkbox" name="aa-country" value="india"> India</label>
+      </div>
+      <div class="two">
+        <div><label for="aa-city">City or region (optional)</label><input id="aa-city" type="text" maxlength="100" placeholder="Whole country"></div>
+        <div><label for="aa-area">Area</label><select id="aa-area"><option value="city">This city only</option><option value="metro">City and surroundings</option><option value="state">Whole state / region</option></select></div>
+      </div>
+      <div class="two">
+        <div><label for="aa-mode-work">Work mode</label><select id="aa-mode-work"><option value="">Any</option><option>Remote</option><option>Hybrid</option><option>On-site</option></select></div>
+        <div><label for="aa-days">Posted within</label><select id="aa-days"><option value="2">48 hours</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="">Any time</option></select></div>
+      </div>
+      <div class="aa-level-heading"><span class="label-like">Seniority</span><button id="aa-entry-only" type="button" class="link">Entry level only</button></div>
+      <div class="countries" role="group" aria-label="Seniority levels">
+        <label><input type="checkbox" name="aa-level" value="Intern / trainee"> Intern</label>
+        <label><input type="checkbox" name="aa-level" value="Entry / associate" checked> Entry</label>
+        <label><input type="checkbox" name="aa-level" value="Mid-level" checked> Mid</label>
+        <label><input type="checkbox" name="aa-level" value="Senior / lead" checked> Senior / lead</label>
+        <label><input type="checkbox" name="aa-level" value="Executive / director"> Director</label>
+        <label><input type="checkbox" name="aa-level" value="Unspecified" checked> Not stated</label>
+      </div>
+      <label for="aa-fit">Minimum fit</label><select id="aa-fit"><option value="0">Any fit score</option><option value="30">30%</option><option value="45" selected>45%</option><option value="60">60%</option><option value="75">75%</option></select>
+    </fieldset>
+    <div class="aa-search-actions">
+    <div class="aa-actions"><button type="submit" id="aa-preview" class="ghost">Find matching jobs</button><button id="aa-run" type="submit">Prepare applications</button></div>
+    <div class="progress-aa" aria-hidden="true"><span id="aa-bar"></span></div>
+    <p id="aa-status" class="status" role="status"></p>
+    <p id="aa-last" class="muted-aa"></p>
+    <p id="aa-server-run" class="muted-aa"></p>
+    </div>
+    <details class="aa-group"><summary>More search filters</summary>
+      <div class="aa-group-body">
+      <label class="inline-check"><input id="aa-remote" type="checkbox"> Include remote jobs open to applicants in these countries</label>
+      <label for="aa-exclude">Leave out jobs mentioning</label><input id="aa-exclude" type="text" placeholder="e.g. senior, German C1">
+      <label for="aa-hide">Skip companies</label><input id="aa-hide" type="text" placeholder="comma separated">
+      <label class="inline-check"><input id="aa-skip-german" type="checkbox"> Skip German-language postings</label>
+      <label class="inline-check"><input id="aa-similar" type="checkbox"> Also search similar job titles</label>
+      <label class="inline-check"><input id="aa-related" type="checkbox"> Include related roles (titles that only share some words, for example "Product Security Engineer" for "Product Engineer")</label>
+      </div>
+    </details>
+    <details class="aa-group"><summary>Résumé, letters and answers</summary><div class="aa-group-body"><fieldset aria-label="Letters and answers">
+      <label class="inline-check"><input id="aa-ai-letters" type="checkbox" checked> Write cover letters with AI when it is connected</label>
+      <label class="inline-check"><input id="aa-german-letters" type="checkbox"> German letters for German-language postings (needs AI)</label>
+      <details class="answers"><summary>Answers to common application questions</summary>
+        <p class="muted-aa">Copied with one click on each application, for the questions employer forms ask.</p>
+        <label for="aa-ans-notice">Notice period</label><input id="aa-ans-notice" type="text" maxlength="80" placeholder="e.g. 1 month">
+        <label for="aa-ans-start">Earliest start date</label><input id="aa-ans-start" type="text" maxlength="80" placeholder="e.g. 1 March 2027">
+        <label for="aa-ans-salary">Salary expectation</label><input id="aa-ans-salary" type="text" maxlength="80" placeholder="e.g. €65,000 a year">
+        <label for="aa-ans-permit">Work permit or visa status</label><input id="aa-ans-permit" type="text" maxlength="120" placeholder="e.g. EU Blue Card, no sponsorship needed">
+        <label for="aa-ans-years">Years of relevant experience</label><input id="aa-ans-years" type="text" maxlength="40" placeholder="e.g. 4">
+        <label for="aa-ans-languages">Languages</label><input id="aa-ans-languages" type="text" maxlength="120" placeholder="e.g. English (fluent), German (B1)">
+        <label for="aa-ans-relocate">Willing to relocate</label><input id="aa-ans-relocate" type="text" maxlength="80" placeholder="e.g. Yes, within Germany">
+        <label for="aa-ans-links">LinkedIn or portfolio</label><input id="aa-ans-links" type="text" maxlength="200" placeholder="https://…">
+      </details>
+    </fieldset>
+    <fieldset><legend>Apply with</legend>
+      <label for="aa-base">Résumé to tailor from</label><select id="aa-base"><option value="current">My current résumé</option></select>
+    </fieldset></div>
+    </details>
+    <details class="aa-group"><summary>Application and schedule</summary><div class="aa-group-body"><fieldset aria-label="Application mode">
+      <div class="two">
+        <div><label for="aa-max">Applications per run</label><input id="aa-max" type="number" min="1" max="25" value="5"></div>
+        <div><label for="aa-per-company">Most per company</label><input id="aa-per-company" type="number" min="1" max="10" value="2"></div>
+      </div>
+      <div class="mode">
+        <label><input type="radio" name="aa-mode" value="review" checked><span><b>Review each application</b><small>Everything is prepared and waits for you. Nothing is sent until you approve it.</small></span></label>
+        <label><input type="radio" name="aa-mode" value="auto"><span><b>Automatic</b><small>Applications to postings that ask for email are sent straight away. The rest are prepared and marked ready for you to submit on the employer's page.</small></span></label>
+      </div>
+      <label class="consent" id="aa-consent-box" hidden><input id="aa-consent" type="checkbox"> I agree that One Platform sends email applications for me, with my tailored résumé and cover letter, from its sender address with replies coming to my account email. At most the daily limit per day.</label>
+    </fieldset>
+    <label class="inline-check"><input id="aa-daily" type="checkbox"> Run this search every day, even when I'm not on the site</label>
+    <label class="inline-check"><input id="aa-summary" type="checkbox" checked> Email me a summary after each daily run</label>
+    </div></details>
+  </form>
+
+  <section aria-labelledby="queue-title">
+    <section id="aa-results" class="aa-results" hidden aria-labelledby="results-title">
+      <details><summary>Recent searches on this device</summary><ol id="aa-search-history"></ol></details>
+      <h2 id="results-title">Matching jobs</h2><p id="aa-result-summary" role="status"></p><div id="aa-result-list"></div>
+    </section>
+    <div id="aa-health" class="aa-health" aria-live="polite"></div>
+    <section class="copilot" aria-labelledby="copilot-title">
+      <h2 id="copilot-title">Copilot browser extension</h2>
+      <p class="muted-aa">Fills application forms on Greenhouse, Lever, Ashby, Workday, SmartRecruiters and other sites with your résumé, cover letter and answers. You review and submit.</p>
+      <p id="copilot-status" role="status">Checking for the extension…</p>
+      <div id="copilot-confirm" class="ask" role="alertdialog" aria-labelledby="copilot-confirm-text" hidden>
+        <p id="copilot-confirm-text" style="margin:0"><b>Copilot was added to your browser.</b> Connect it to your One Platform account?
+          It will use your résumé, cover letters and saved answers to fill application forms you open. It never submits for you, and you can disconnect at any time.</p>
+        <div class="toolbar"><button id="copilot-confirm-yes" type="button">Yes, connect</button><button id="copilot-confirm-no" type="button" class="ghost">Not now</button></div>
+      </div>
+      <div class="toolbar"><button id="copilot-connect" type="button" disabled>Connect Copilot</button><button id="copilot-disconnect" type="button" class="ghost" hidden>Disconnect</button></div>
+      <div class="copilot-install" id="copilot-install" hidden>
+        <div class="toolbar">
+          <a id="copilot-store" class="install-button" target="_blank" rel="noopener" hidden>Add to Chrome</a>
+          <a id="copilot-download" class="install-button" href="/downloads/one-platform-copilot.zip" download>Download Copilot</a>
+          <span id="copilot-version" class="muted-aa"></span>
+        </div>
+        <ol id="copilot-steps" hidden>
+          <li>Unzip the downloaded file (right-click it → Extract all).</li>
+          <li>Open <code id="copilot-ext-url">edge://extensions</code> <button type="button" id="copilot-copy" class="link">Copy</button> by pasting it into the address bar (websites cannot open it for you).</li>
+          <li>Turn on <b>Developer mode</b>.</li>
+          <li>Choose <b>Load unpacked</b> and select the <code>one-platform-copilot</code> folder you unzipped.</li>
+          <li>Come back to this tab: Copilot is detected and connected automatically.</li>
+        </ol>
+        <p id="copilot-browser-note" class="muted-aa" hidden>Copilot works in Google Chrome and Microsoft Edge. Open One Platform in one of them to install it.</p>
+      </div>
+    </section>
+    <div class="queue-head"><h2 id="queue-title">Your applications</h2>
+      <div class="tabs-aa" role="group" aria-label="Show applications">
+        <button type="button" data-tab="review" aria-pressed="true">To review <span></span></button>
+        <button type="button" data-tab="ready" aria-pressed="false">Ready to submit <span></span></button>
+        <button type="button" data-tab="sent" aria-pressed="false">Sent or applied <span></span></button>
+        <button type="button" data-tab="followup" aria-pressed="false">Follow up <span></span></button>
+        <button type="button" data-tab="skipped" aria-pressed="false">Skipped <span></span></button>
+      </div></div>
+    <div class="aa-queue-controls">      <label class="sort-aa">Show <select id="queue-scope"><option value="latest">Latest search</option><option value="all">All applications</option></select></label>
+      <label class="sort-aa">Sort <select id="queue-sort"><option value="fit">Best fit</option><option value="new">Newest</option><option value="company">Company</option></select></label>
+</div>
+    <div class="batch" id="batch" hidden>
+      <label><input type="checkbox" id="select-all"> Select all</label>
+      <span id="selected-count" class="muted-aa">0 selected</span>
+      <button type="button" id="batch-send">Send selected by email</button>
+      <button type="button" id="batch-applied" class="ghost">Mark selected as applied</button>
+      <button type="button" id="batch-skip" class="ghost">Skip selected</button>
+      <button type="button" id="batch-open" class="ghost">Open selected employer pages</button>
+      <button type="button" id="batch-restore" class="ghost" hidden>Move selected back to review</button>
+    </div>
+    <p id="aa-stats" class="muted-aa"></p>
+    <div class="queue-tools"><input id="queue-search" type="search" placeholder="Search by title or company" aria-label="Search applications">
+      <button type="button" id="export-csv" class="ghost">Export CSV</button></div>
+    <p id="queue-status" class="status" role="status"></p>
+    <div id="queue"></div>
+  </section>
+</main>
+</body>
+</html>

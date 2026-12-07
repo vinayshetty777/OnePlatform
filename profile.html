@@ -1,0 +1,714 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My profile | One Platform</title><style>
+:root{--paper:#f6f3ea;--card:#fffdf8;--ink:#15382e;--soft:#4c6459;--faint:#7d8f86;--rule:#d9d6c8;--rule-strong:#b9c2b4;--green:#174e3c;--lime:#dffcaa;--amber:#8a5a00;--red:#9b2c1f}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--green)}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:0 clamp(16px,3vw,36px)}
+
+/* Masthead */
+.mast{border-bottom:1px solid var(--rule);padding:34px 0 26px}
+.mast .wrap{display:grid;grid-template-columns:1fr auto;gap:18px 32px;align-items:end}
+.kicker{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:0 0 6px}
+.mast h1{font:400 clamp(34px,5vw,54px)/1.02 Georgia,"Times New Roman",serif;letter-spacing:-.02em;margin:0}
+.mast .sub{margin:10px 0 0;color:var(--soft);font-size:16px}
+.mast .sub span+span:before{content:"·";margin:0 8px;color:var(--rule-strong)}
+.status-switch{display:flex;border:1px solid var(--rule-strong);border-radius:6px;overflow:hidden;background:var(--card)}
+.status-switch label{position:relative;padding:8px 14px;font-size:14px;cursor:pointer;border-left:1px solid var(--rule)}
+.status-switch label:first-child{border-left:0}
+.status-switch input{position:absolute;opacity:0;pointer-events:none}
+.status-switch label:has(input:checked){background:var(--ink);color:#fff}
+.status-switch label:has(input:focus-visible){outline:2px solid var(--green);outline-offset:-3px}
+.status-caption{grid-column:2;font-size:13px;color:var(--faint);text-align:right;margin:0}
+
+/* Layout */
+.layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:44px;padding:30px 0 90px}
+.index{position:sticky;top:calc(var(--menu-h,0px) + 18px);align-self:start}
+.index ol{list-style:none;margin:0;padding:0;border-left:1px solid var(--rule)}
+.index a{display:flex;justify-content:space-between;gap:10px;padding:7px 0 7px 14px;margin-left:-1px;border-left:2px solid transparent;color:var(--soft);text-decoration:none;font-size:14px}
+.index a:hover{color:var(--ink)}
+.index a.here{border-left-color:var(--ink);color:var(--ink);font-weight:600}
+.index small{color:var(--faint);font-weight:400;font-size:12px}
+.index small.done{color:#2d6a3e}
+.saved{margin:22px 0 0;font-size:13px;color:var(--faint);min-height:20px}
+.saved.err{color:var(--red)}
+.saved button{border:0;background:none;padding:0;color:var(--red);text-decoration:underline;cursor:pointer}
+
+section{scroll-margin-top:calc(var(--menu-h,0px) + 18px);padding:0 0 34px;margin:0 0 34px;border-bottom:1px solid var(--rule)}
+section:last-child{border-bottom:0}
+section>header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-bottom:6px}
+h2{font:400 26px/1.15 Georgia,serif;margin:0;letter-spacing:-.01em}
+.lede{color:var(--soft);margin:4px 0 20px;max-width:62ch}
+h3{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600;margin:26px 0 10px}
+
+/* Fields */
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 22px}
+.grid .wide{grid-column:1/-1}
+.field label,.field .label{display:block;font-weight:600;font-size:14px;margin-bottom:5px}
+.field .hint{display:block;font-weight:400;color:var(--faint);font-size:13px;margin-top:4px}
+.field .error{display:block;color:var(--red);font-size:13px;margin-top:4px}
+input[type=text],input[type=tel],input[type=url],input[type=number],select,textarea{width:100%;padding:9px 11px;background:var(--card);border:1px solid var(--rule-strong);border-radius:6px}
+textarea{resize:vertical;min-height:92px;line-height:1.5}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--green);outline-offset:-1px;border-color:var(--green)}
+input[readonly]{background:transparent;color:var(--soft)}
+[aria-invalid=true]{border-color:var(--red)!important}
+.with-action{display:flex;gap:8px}.with-action input{flex:1}
+.counter{float:right;font-weight:400;color:var(--faint);font-size:12px}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:6px;border:1px solid var(--ink);background:var(--card);cursor:pointer;font-size:14px;font-weight:600;text-decoration:none;color:var(--ink);white-space:nowrap}
+.btn:hover{background:#efece1}
+.btn.solid{background:var(--ink);color:#fff}.btn.solid:hover{background:#0d2b23}
+.btn.quiet{border-color:transparent;background:none;padding:6px 8px;color:var(--soft);font-weight:500}
+.btn.quiet:hover{color:var(--ink);background:#ece8dc}
+.btn.danger{border-color:var(--red);color:var(--red)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+/* Toggle groups */
+.toggles{display:flex;flex-wrap:wrap;gap:6px}
+.toggles label{position:relative;padding:6px 12px;border:1px solid var(--rule-strong);border-radius:4px;background:var(--card);cursor:pointer;font-size:14px}
+.toggles input{position:absolute;opacity:0;pointer-events:none}
+.toggles label:has(input:checked){background:var(--ink);border-color:var(--ink);color:#fff}
+.toggles label:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+
+/* Token inputs */
+.tokens{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px;min-height:42px;background:var(--card);border:1px solid var(--rule-strong);border-radius:6px;cursor:text}
+.tokens:focus-within{outline:2px solid var(--green);outline-offset:-1px;border-color:var(--green)}
+.token{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 9px;background:#ebeee2;border-radius:3px;font-size:14px}
+.token button{border:0;background:none;cursor:pointer;color:var(--soft);padding:0 4px;font-size:16px;line-height:1}
+.token button:hover{color:var(--red)}
+.tokens input{flex:1;min-width:140px;border:0;outline:0;padding:4px;background:none}
+
+/* Overview */
+.strength{display:grid;grid-template-columns:auto 1fr;gap:6px 22px;align-items:center;padding:18px 20px;background:var(--card);border:1px solid var(--rule);border-radius:8px}
+.strength .pct{font:400 46px/1 Georgia,serif;grid-row:span 2}
+.meter{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+.meter i{height:8px;background:#e6e3d6}
+.meter i.on{background:var(--ink)}
+.strength p{margin:0;color:var(--soft);font-size:14px}
+.todo{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--rule)}
+.todo li{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule)}
+.todo li span{color:var(--soft)}
+.todo li b{color:var(--ink);font-weight:600}
+.ledger{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--rule);border-radius:8px;background:var(--card);margin-top:22px}
+.ledger div{padding:14px 16px;border-left:1px solid var(--rule)}
+.ledger div:first-child{border-left:0}
+.ledger b{display:block;font:400 32px/1.1 Georgia,serif}
+.ledger span{font-size:13px;color:var(--soft)}
+.weeks{display:flex;align-items:flex-end;gap:5px;height:56px;margin-top:12px}
+.weeks div{flex:1;background:var(--ink);min-height:2px;position:relative}
+.weeks div.zero{background:#e2dfd2}
+.weeks-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--faint);margin-top:4px}
+.uses{margin:22px 0 0;padding:0;list-style:none;border-top:1px solid var(--rule)}
+.uses li{display:grid;grid-template-columns:150px 1fr auto;gap:16px;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--rule)}
+.uses li b{font-weight:600}.uses li span{color:var(--soft)}
+.pill{font-size:12px;padding:2px 8px;border-radius:3px;background:#ebeee2;color:var(--soft);white-space:nowrap}
+.pill.on{background:var(--lime);color:var(--ink)}
+
+/* Auth table */
+.auth{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--rule);border-radius:8px}
+.auth th,.auth td{padding:10px 12px;border-bottom:1px solid var(--rule);text-align:left;font-size:14px}
+.auth thead th{font-weight:600;color:var(--soft);font-size:13px}
+.auth tbody tr:last-child td,.auth tbody tr:last-child th{border-bottom:0}
+.auth td{text-align:center}.auth td input{width:17px;height:17px;accent-color:var(--ink)}
+
+/* Lists */
+.rows{display:grid;gap:8px}
+.lang{display:grid;grid-template-columns:1fr 210px auto;gap:8px}
+.qa{border:1px solid var(--rule);border-radius:8px;background:var(--card)}
+.qa+.qa{margin-top:10px}
+.qa summary{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;cursor:pointer;list-style:none;font-weight:600}
+.qa summary::-webkit-details-marker{display:none}
+.qa summary small{font-weight:400;color:var(--faint);white-space:nowrap}
+.qa[open] summary{border-bottom:1px solid var(--rule)}
+.qa .body{padding:12px 14px;display:grid;gap:10px}
+.qa .actions{display:flex;justify-content:space-between}
+.suggest{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 16px}
+.suggest button{border:1px dashed var(--rule-strong);background:none;border-radius:4px;padding:5px 10px;cursor:pointer;font-size:13px;color:var(--soft)}
+.suggest button:hover{border-style:solid;color:var(--ink)}
+.empty{padding:18px;border:1px dashed var(--rule-strong);border-radius:8px;color:var(--soft);text-align:center}
+.switch{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;background:var(--card);border:1px solid var(--rule);border-radius:8px;margin-bottom:18px}
+.switch input{width:18px;height:18px;margin-top:2px;accent-color:var(--ink)}
+.switch b{display:block}.switch span{color:var(--soft);font-size:14px}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+fieldset:disabled{opacity:.55}
+.plain{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.plain li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--rule)}
+#projects li{flex-wrap:wrap;align-items:baseline}#projects li>a:first-child{flex:1 1 14rem;overflow-wrap:anywhere}
+.plain li span{color:var(--faint);font-size:13px}
+.danger-zone{margin-top:26px;padding:16px;border:1px solid #e3c2bb;border-radius:8px;background:#fff8f5}
+.danger-zone p{margin:4px 0 12px;color:var(--soft);font-size:14px}
+dialog{border:1px solid var(--rule-strong);border-radius:10px;padding:24px;max-width:440px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#15382e66}
+dialog h2{margin-bottom:8px}
+dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.loading{padding:60px 0;color:var(--faint)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+@media (max-width:900px){
+  .mast .wrap{grid-template-columns:1fr}.status-caption{grid-column:1;text-align:left}
+  .layout{grid-template-columns:minmax(0,1fr);gap:10px;padding-top:0}
+  .index{position:sticky;top:var(--menu-h,0px);z-index:5;background:var(--paper);border-bottom:1px solid var(--rule);min-width:0}
+  .index ol{display:flex;overflow-x:auto;border:0;gap:4px;scrollbar-width:none}
+  .index a{border-left:0;border-bottom:2px solid transparent;padding:12px 8px;white-space:nowrap}
+  .index a.here{border-bottom-color:var(--ink)}
+  .index small{display:none}.saved{display:none}
+  .ledger{grid-template-columns:repeat(3,1fr)}.ledger div:nth-child(4){border-left:0}.ledger div:nth-child(n+4){border-top:1px solid var(--rule)}
+}
+@media (max-width:600px){
+  .grid{grid-template-columns:1fr}.lang{grid-template-columns:1fr 1fr auto}
+  .uses li{grid-template-columns:1fr auto}.uses li span{grid-column:1/-1;grid-row:2}
+  .status-switch{width:100%}.status-switch label{flex:1;text-align:center;padding:8px 6px}
+  .auth th,.auth td{padding:8px 6px}
+}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style></head><body>__PLATFORM_MENU__
+<noscript><main class="wrap" style="padding:30px 0"><form method="post" action="/profile">__PROFILE_FIELDS__<button type="submit">Save changes</button></form></main></noscript>
+
+<div class="mast"><div class="wrap">
+  <div><p class="kicker">Your profile</p><h1 id="m-name">&nbsp;</h1><p class="sub" id="m-sub"></p></div>
+  <div class="status-switch" role="radiogroup" aria-label="Job search status">
+    <label><input type="radio" name="openTo" value="active">Actively looking</label>
+    <label><input type="radio" name="openTo" value="open">Open to offers</label>
+    <label><input type="radio" name="openTo" value="closed">Not looking</label>
+  </div>
+  <p class="status-caption" id="status-caption"></p>
+</div></div>
+
+<div class="wrap layout">
+  <nav class="index" aria-label="Profile sections">
+    <ol id="index"></ol>
+    <p class="saved" id="saved" role="status" aria-live="polite"></p>
+  </nav>
+
+  <main id="content"><p class="loading">Loading your profile…</p></main>
+</div>
+
+<dialog id="delete-dialog">
+  <form method="dialog" id="delete-form">
+    <h2>Delete your account?</h2>
+    <p>This removes your profile, résumés, applications, saved answers and Copilot connections. It cannot be undone. Download your data first if you want a copy.</p>
+    <div class="field"><label for="delete-confirm">Type DELETE to confirm</label><input type="text" id="delete-confirm" autocomplete="off" spellcheck="false"></div>
+    <p class="error" id="delete-error" role="alert"></p>
+    <div class="row"><button class="btn" value="cancel" formnovalidate>Keep my account</button><button class="btn danger" id="delete-go" type="button" disabled>Delete everything</button></div>
+  </form>
+</dialog>
+
+<template id="t-content">
+  <section id="overview" data-title="Overview">
+    <header><h2>Overview</h2></header>
+    <p class="lede">What you fill in here is used across One Platform: job search opens with your preferences, and your saved résumés are available for interview practice.</p>
+    <div class="strength">
+      <div class="pct num" id="pct">0%</div>
+      <div class="meter" id="meter" aria-hidden="true"></div>
+      <p id="strength-note"></p>
+    </div>
+    <ul class="todo" id="todo"></ul>
+    <h3>Your applications</h3>
+    <div class="ledger num" id="ledger"></div>
+    <div id="weeks-wrap"><div class="weeks" id="weeks" role="img"></div><div class="weeks-axis"><span>8 weeks ago</span><span>This week</span></div></div>
+    <h3>Where this profile is used</h3>
+    <ul class="uses" id="uses"></ul>
+  </section>
+
+  <section id="about" data-title="About you">
+    <header><h2>About you</h2><button class="btn quiet" type="button" id="from-resume" hidden>Copy from my résumé</button></header>
+    <p class="lede">How you appear on applications. Keep your contact details current.</p>
+    <div class="grid">
+      <div class="field"><label for="displayName">Name</label><input type="text" id="displayName" data-account="displayName" maxlength="80" autocomplete="name"></div>
+      <div class="field"><label for="pronouns">Pronouns <span class="hint" style="display:inline">optional</span></label><input type="text" id="pronouns" data-p="pronouns" maxlength="30" placeholder="e.g. she/her"></div>
+      <div class="field wide"><label for="headline">Headline</label><input type="text" id="headline" data-p="headline" maxlength="140" placeholder="e.g. Data engineer · Python, Spark, dbt · 4 years in fintech"></div>
+      <div class="field"><label for="location">Where you live</label><input type="text" id="location" data-p="location" maxlength="100" placeholder="e.g. Berlin, Germany" autocomplete="address-level2"></div>
+      <div class="field"><label for="phone">Phone</label><input type="tel" id="phone" data-account="phone" maxlength="32" placeholder="+49 151 23456789" autocomplete="tel"><span class="hint">With the country code.</span></div>
+      <div class="field wide"><label for="email">Account email</label><input type="text" id="email" readonly><span class="hint">Change it by signing in with the new address.</span></div>
+      <div class="field wide"><label for="summary">Short pitch <span class="counter num" data-count="summary"></span></label><textarea id="summary" data-p="summary" maxlength="600" placeholder="Two or three sentences on what you do and what you want next. Used for “Tell us about yourself” questions."></textarea></div>
+    </div>
+    <h3>Links</h3>
+    <div class="grid">
+      <div class="field"><label for="linkedin">LinkedIn</label><div class="with-action"><input type="url" id="linkedin" data-p="links.linkedin" placeholder="linkedin.com/in/your-name"><a class="btn quiet" data-open="linkedin" target="_blank" rel="noopener noreferrer" hidden>LinkedIn</a></div></div>
+      <div class="field"><label for="github">GitHub</label><div class="with-action"><input type="url" id="github" data-p="links.github" placeholder="github.com/your-name"><a class="btn quiet" data-open="github" target="_blank" rel="noopener noreferrer" hidden>GitHub</a></div></div>
+      <div class="field"><label for="portfolio">Portfolio or website</label><div class="with-action"><input type="url" id="portfolio" data-p="links.portfolio" placeholder="your-site.com"><a class="btn quiet" data-open="portfolio" target="_blank" rel="noopener noreferrer" hidden>Open</a></div></div>
+      <div class="field"><label for="other">Other link</label><div class="with-action"><input type="url" id="other" data-p="links.other" placeholder="Behance, Kaggle, Google Scholar…"><a class="btn quiet" data-open="other" target="_blank" rel="noopener noreferrer" hidden>Open</a></div></div>
+    </div>
+  </section>
+
+  <section id="looking" data-title="What you want">
+    <header><h2>What you want</h2><a class="btn quiet" id="search-now" href="/jobs">Search with these</a></header>
+    <p class="lede">Your target roles and conditions. Job search opens in your first country.</p>
+    <div class="grid">
+      <div class="field wide"><span class="label" id="titles-l">Job titles</span><div class="tokens" data-tokens="prefs.titles" data-max="8" aria-labelledby="titles-l"><input type="text" placeholder="Type a title and press Enter" aria-labelledby="titles-l"></div><span class="hint">Up to 8. German and English titles both work.</span></div>
+      <div class="field wide"><span class="label">Countries</span><div class="toggles" id="countries"></div>
+        <div class="with-action" style="margin-top:8px;max-width:360px"><select id="more-country" aria-label="Add another country"><option value="">Add another country…</option></select></div></div>
+      <div class="field wide"><span class="label" id="cities-l">Cities</span><div class="tokens" data-tokens="prefs.cities" data-max="10" aria-labelledby="cities-l"><input type="text" placeholder="e.g. Munich, Bengaluru" aria-labelledby="cities-l"></div></div>
+      <div class="field wide"><span class="label">Work mode</span><div class="toggles" data-many="prefs.workModes" data-options="remote:Remote,hybrid:Hybrid,onsite:On-site"></div></div>
+      <div class="field wide"><span class="label">Employment type</span><div class="toggles" data-many="prefs.types" data-options="full-time:Full-time,part-time:Part-time,contract:Contract,internship:Internship,working-student:Werkstudent,apprenticeship:Apprenticeship"></div></div>
+      <div class="field wide"><span class="label">Level</span><div class="toggles" data-many="prefs.seniority" data-options="intern:Intern,entry:Entry / fresher,mid:Mid-level,senior:Senior,lead:Lead / staff,director:Director+"></div></div>
+      <div class="field"><label for="salary">Minimum salary</label><div class="with-action"><input type="number" id="salary" data-p="prefs.salaryMin" data-number min="0" step="1000" class="num" placeholder="0"><select id="currency" data-p="prefs.currency" style="width:auto" aria-label="Currency"><option>EUR</option><option>USD</option><option>INR</option><option>GBP</option></select><select id="period" data-p="prefs.period" style="width:auto" aria-label="Per"><option value="year">a year</option><option value="month">a month</option></select></div><span class="hint" id="salary-hint">Used to answer salary questions.</span></div>
+      <div class="field"><span class="label" id="avoid-l">Companies to skip</span><div class="tokens" data-tokens="prefs.avoid" data-max="30" aria-labelledby="avoid-l"><input type="text" placeholder="e.g. current employer" aria-labelledby="avoid-l"></div></div>
+    </div>
+  </section>
+
+  <section id="availability" data-title="Availability & visa">
+    <header><h2>Availability and work rights</h2></header>
+    <p class="lede">Questions almost every application asks. Answer them once here.</p>
+    <div class="grid">
+      <div class="field"><label for="notice">Notice period</label><input type="text" id="notice" data-p="availability.notice" maxlength="80" placeholder="e.g. 3 months / 30 days / immediately"></div>
+      <div class="field"><label for="start">Earliest start</label><input type="text" id="start" data-p="availability.start" maxlength="80" placeholder="e.g. 1 April 2027"></div>
+      <div class="field"><label for="years">Years of relevant experience</label><input type="text" id="years" data-p="years" maxlength="20" class="num" placeholder="e.g. 4"></div>
+      <div class="field"><span class="label">Willing to relocate</span><div class="toggles" data-one="relocate" data-options="yes:Yes,within:Within my countries,no:No"></div></div>
+    </div>
+    <h3>Right to work</h3>
+    <table class="auth" id="auth">
+      <thead><tr><th scope="col">Country</th><th scope="col">Citizen / resident</th><th scope="col">Have a work permit</th><th scope="col">Need sponsorship</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="field" style="margin-top:12px"><label for="auth-note">Details <span class="hint" style="display:inline">optional</span></label><input type="text" id="auth-note" data-p="auth.note" maxlength="200" placeholder="e.g. EU Blue Card valid until 2029; Chancenkarte holder"></div>
+    <h3>Languages</h3>
+    <div class="rows" id="languages"></div>
+    <button class="btn quiet" type="button" id="add-language" style="margin-top:6px">+ Add a language</button>
+  </section>
+
+  <section id="answers" data-title="Saved answers">
+    <header><h2>Saved answers</h2><span class="pill num" id="answers-count"></span></header>
+    <p class="lede">Your own answers to the open questions employers ask. Keep examples here for later applications.</p>
+    <div class="suggest" id="suggest" aria-label="Common questions"></div>
+    <div id="qa-list"></div>
+    <button class="btn" type="button" id="add-qa" style="margin-top:12px">+ Write a new answer</button>
+  </section>
+
+  <section id="voluntary" data-title="Voluntary questions">
+    <header><h2>Voluntary questions</h2></header>
+    <p class="lede">Some employers, mostly in the US, ask about gender, ethnicity, veteran status and disability for equal-opportunity reporting. Answering is always optional. One Platform never uses these answers for matching or ranking.</p>
+    <label class="switch"><input type="checkbox" id="eeo-share" data-p="eeo.share"><div><b>Save my voluntary answers</b><span>Optional. Choose whether to keep these answers in your profile.</span></div></label>
+    <fieldset id="eeo-fields"><div class="grid">
+      <div class="field"><label for="eeo-gender">Gender</label><select id="eeo-gender" data-p="eeo.gender"><option value="">Not set</option><option>Woman</option><option>Man</option><option>Non-binary</option><option>Prefer not to say</option></select></div>
+      <div class="field"><label for="eeo-ethnicity">Race or ethnicity</label><input type="text" id="eeo-ethnicity" data-p="eeo.ethnicity" maxlength="60" placeholder="As you would describe it, or “Prefer not to say”"></div>
+      <div class="field"><label for="eeo-veteran">Protected veteran</label><select id="eeo-veteran" data-p="eeo.veteran"><option value="">Not set</option><option>Yes</option><option>No</option><option>Prefer not to say</option></select></div>
+      <div class="field"><label for="eeo-disability">Disability</label><select id="eeo-disability" data-p="eeo.disability"><option value="">Not set</option><option>Yes</option><option>No</option><option>Prefer not to say</option></select></div>
+    </div></fieldset>
+  </section>
+
+  <section id="settings" data-title="Account & data">
+    <header><h2>Account and data</h2></header>
+    <div class="grid">
+      <div class="field"><label for="market">Home job market</label><select id="market" data-account="country"></select><span class="hint">Job search opens here by default.</span></div>
+    </div>
+    <h3>Saved résumés</h3>
+    <ul class="plain" id="projects"></ul>
+    <p style="margin:10px 0 0"><a href="/resume-builder">Open the résumé builder</a></p>
+    <h3>Payment details</h3>
+    <p id="billing-status" role="status" style="margin:0 0 10px;color:var(--soft)">Loading…</p>
+    <button class="btn" id="billing-action" hidden type="button"></button>
+    <h3>Your data</h3>
+    <p style="margin:0 0 10px;color:var(--soft)">Download everything stored for your account as one file: profile, résumés, applications, cover letters and settings.</p>
+    <a class="btn" href="/api/profile/export" download id="export">Download my data (.json)</a>
+    <div class="danger-zone"><b>Delete account</b><p>Removes your account and all of its data for good.</p><button class="btn danger" type="button" id="delete-open">Delete my account…</button></div>
+  </section>
+</template>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+let state = null, worldCountries = {};
+const get = (obj, path) => path.split(".").reduce((o, k) => o?.[k], obj);
+const set = (obj, path, value) => { const keys = path.split("."); const last = keys.pop(); keys.reduce((o, k) => o[k] ??= {}, obj)[last] = value; };
+const countryLabel = code => state.countries[code] || worldCountries[code]?.name || code;
+const statusText = {active: "You are applying now. Everything runs as set up.", open: "Open to the right role. Everything still runs; only you see this.", closed: "Not looking. Your preferences are saved."};
+
+// ---------- Saving ----------
+// Every change saves on its own after a short pause; the account fields (name, phone, home market) go with it.
+let timer = null, saving = false, again = false, accountDirty = false, revision = 0, savedRevision = 0;
+function saved(text, error = false) {
+  const box = $("saved"); box.className = "saved" + (error ? " err" : ""); box.textContent = text;
+  if (error) { const retry = el("button", {type: "button", textContent: "Try again"}); retry.onclick = save; box.append(" ", retry); }
+}
+function changed(account = false) {
+  revision++;
+  accountDirty ||= account; saved("Unsaved changes");
+  clearTimeout(timer); timer = setTimeout(save, 700);
+  refreshDerived();
+}
+async function save() {
+  clearTimeout(timer); timer = null;
+  if (saving) { again = true; return; }
+  const version = revision;
+  saving = true; saved("Saving…");
+  const body = {profile: state.profile};
+  if (accountDirty) body.account = {displayName: $("displayName").value, phone: $("phone").value, country: $("market").value};
+  document.querySelectorAll("[aria-invalid=true]").forEach(n => { n.removeAttribute("aria-invalid"); n.closest(".field")?.querySelector(".error")?.remove(); });
+  try {
+    const r = await fetch("/api/profile/details", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (data.field && $(data.field === "country" ? "market" : data.field)) {
+        const input = $(data.field === "country" ? "market" : data.field); input.setAttribute("aria-invalid", "true");
+        input.closest(".field").append(el("span", {className: "error", textContent: data.error}));
+        saved("Not saved: check the highlighted field", true);
+      } else saved(data.error || "Could not save.", true);
+    } else {
+      savedRevision = version;
+      if (body.account) {
+        if (revision === version) accountDirty = false;
+        Object.assign(state.account, body.account);
+        $("account").textContent = body.account.displayName;
+        refreshDerived();
+      }
+      if (revision === version) saved("Saved " + new Date(data.updatedAt).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}));
+    }
+  } catch { saved("Offline: not saved yet.", true); }
+  saving = false;
+  if (again) { again = false; save(); }
+}
+window.addEventListener("beforeunload", e => { if (revision !== savedRevision) { if (timer && !saving) save(); e.preventDefault(); e.returnValue = ""; } });
+
+// ---------- Profile strength ----------
+// Each item counts because a form or a feature uses it; the list says what it is for.
+const checks = [
+  ["Headline", p => p.headline, "about", "headline", "Shown at the top of your profile and used for “current title” fields."],
+  ["Phone", () => $("phone").value, "about", "phone", "Almost every application form requires it."],
+  ["LinkedIn", p => p.links.linkedin, "about", "linkedin", "Keep your public profile link handy."],
+  ["Short pitch", p => p.summary.length >= 80, "about", "summary", "Answers “Tell us about yourself”."],
+  ["Job titles", p => p.prefs.titles.length, "looking", "titles-l", "Used by your job-search shortcut."],
+  ["Countries", p => p.prefs.countries.length, "looking", "countries", "Your preferred job-search markets."],
+  ["Minimum salary", p => p.prefs.salaryMin > 0, "looking", "salary", "Fills salary-expectation questions."],
+  ["Notice period", p => p.availability.notice, "availability", "notice", "Asked on most German and Indian forms."],
+  ["Right to work", p => p.auth.germany || p.auth.us || p.auth.india, "availability", "auth", "Answers work-permit and sponsorship questions."],
+  ["Languages", p => p.languages.length, "availability", "languages", "Asked on most applications in Germany."],
+  ["Three saved answers", p => p.answers.length >= 3, "answers", "add-qa", "Keep frequently used answers together."],
+];
+function refreshDerived() {
+  const p = state.profile;
+  const done = checks.filter(c => c[1](p));
+  const pct = Math.round(100 * done.length / checks.length);
+  $("pct").textContent = pct + "%";
+  $("meter").replaceChildren(...Array.from({length: 10}, (_, i) => el("i", {className: i < Math.round(pct / 10) ? "on" : ""})));
+  $("strength-note").textContent = pct === 100 ? "Your profile is complete." :
+    (checks.length - done.length) + " thing" + (checks.length - done.length === 1 ? "" : "s") + " left. Each one saves you typing on every application.";
+  const missing = checks.filter(c => !c[1](p)).slice(0, 4);
+  $("todo").replaceChildren(...missing.map(([name, , section, focus, why]) => {
+    const go = el("button", {type: "button", className: "btn quiet", textContent: "Add"});
+    go.onclick = () => { $(section).scrollIntoView(); setTimeout(() => { const t = $(focus); const input = t.matches("input,textarea,select,button") ? t : t.querySelector("input") || t.parentElement.querySelector("input"); input?.focus({preventScroll: true}); }, 350); };
+    return el("li", {}, el("div", {}, el("b", {textContent: name}), el("br"), el("span", {textContent: why})), go);
+  }));
+  $("todo").hidden = !missing.length;
+  // Section status in the index.
+  for (const a of $("index").querySelectorAll("a")) {
+    const own = checks.filter(c => c[2] === a.dataset.section);
+    const small = a.querySelector("small");
+    if (!own.length) { small.textContent = ""; continue; }
+    const left = own.filter(c => !c[1](p)).length;
+    small.textContent = left ? left + " to do" : "Done"; small.className = left ? "" : "done";
+  }
+  $("answers-count").textContent = p.answers.length + " saved";
+  const first = p.prefs.countries[0] || state.account.country;
+  const q = new URLSearchParams();
+  if (p.prefs.titles[0]) q.set("role", p.prefs.titles[0]);
+  if (p.prefs.cities[0]) q.set("location", p.prefs.cities[0]);
+  $("search-now").href = "/" + (state.countries[first] ? first : first.toLowerCase()) + (q.size ? "?" + q : "");
+  const cur = p.prefs.currency;
+  $("salary-hint").textContent = p.prefs.salaryMin ? "Shown on forms as " + (cur === "INR" && p.prefs.period === "year" ? (p.prefs.salaryMin / 100000).toLocaleString("en-IN") + " LPA" :
+    ({EUR: "€", USD: "$", INR: "₹", GBP: "£"}[cur]) + Number(p.prefs.salaryMin).toLocaleString("en") + " a " + p.prefs.period) + "." : "Used to answer salary questions.";
+  $("eeo-fields").disabled = !p.eeo.share;
+  $("status-caption").textContent = statusText[p.prefs.openTo];
+  document.querySelectorAll("[data-open]").forEach(a => { const v = get(p, "links." + a.dataset.open); a.hidden = !v; if (v) a.href = v; });
+  renderUses();
+  setupResumeCopy();
+  renderMast();
+}
+function renderMast() {
+  const p = state.profile, a = state.account;
+  $("m-name").textContent = a.displayName || "Your name";
+  $("m-sub").replaceChildren(...[p.headline || "Add a headline", p.location, p.prefs.titles.length ? "Looking for " + p.prefs.titles.slice(0, 2).join(" or ") : ""].filter(Boolean).map(t => el("span", {textContent: t})));
+}
+
+// ---------- Inputs ----------
+function bindField(input) {
+  const path = input.dataset.p, account = input.dataset.account;
+  if (path) {
+    const value = get(state.profile, path);
+    if (input.type === "checkbox") input.checked = Boolean(value); else input.value = input.dataset.number !== undefined ? (value || "") : (value ?? "");
+    input.addEventListener(input.tagName === "SELECT" || input.type === "checkbox" ? "change" : "input", () => {
+      set(state.profile, path, input.type === "checkbox" ? input.checked : input.dataset.number !== undefined ? Number(input.value) || 0 : input.value);
+      updateCounter(input); changed();
+    });
+    if (input.type === "url") input.addEventListener("blur", () => { const v = input.value.trim(); if (v && !/^https?:\/\//i.test(v)) { input.value = "https://" + v; set(state.profile, path, input.value); changed(); } });
+  } else if (account) {
+    input.value = state.account[account] || "";
+    input.addEventListener(input.tagName === "SELECT" ? "change" : "input", () => changed(true));
+  }
+  updateCounter(input);
+}
+function updateCounter(input) {
+  const counter = document.querySelector(`[data-count="${input.id}"]`);
+  if (counter) counter.textContent = input.value.length + " / " + input.maxLength;
+}
+function tokenInput(box) {
+  const path = box.dataset.tokens, max = Number(box.dataset.max), input = box.querySelector("input");
+  const draw = () => {
+    box.querySelectorAll(".token").forEach(t => t.remove());
+    for (const [i, value] of get(state.profile, path).entries()) {
+      const remove = el("button", {type: "button", textContent: "×", title: "Remove " + value});
+      remove.setAttribute("aria-label", "Remove " + value);
+      remove.onclick = e => { e.stopPropagation(); get(state.profile, path).splice(i, 1); draw(); changed(); input.focus(); };
+      box.insertBefore(el("span", {className: "token"}, value, remove), input);
+    }
+    input.disabled = get(state.profile, path).length >= max;
+    input.placeholder = input.disabled ? "Limit reached" : input.dataset.ph;
+  };
+  input.dataset.ph = input.placeholder;
+  const add = () => {
+    const list = get(state.profile, path);
+    for (const part of input.value.split(",").map(s => s.trim()).filter(Boolean)) {
+      if (list.length < max && !list.some(x => x.toLowerCase() === part.toLowerCase())) list.push(part);
+    }
+    input.value = ""; draw(); changed();
+  };
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === ",") { e.preventDefault(); if (input.value.trim()) add(); }
+    else if (e.key === "Backspace" && !input.value && get(state.profile, path).length) { get(state.profile, path).pop(); draw(); changed(); }
+  });
+  input.addEventListener("blur", () => { if (input.value.trim()) add(); });
+  box.addEventListener("click", () => input.focus());
+  draw();
+}
+function toggles(box, many) {
+  const path = box.dataset.many || box.dataset.one;
+  for (const pair of box.dataset.options.split(",")) {
+    const [value, label] = pair.split(":");
+    const input = el("input", {type: many ? "checkbox" : "radio", name: path, value});
+    input.checked = many ? get(state.profile, path).includes(value) : get(state.profile, path) === value;
+    input.onchange = () => {
+      if (many) set(state.profile, path, [...box.querySelectorAll("input:checked")].map(x => x.value));
+      else set(state.profile, path, value);
+      changed();
+    };
+    // A chosen single option can be cleared by clicking it again.
+    if (!many) input.onclick = () => { if (input.dataset.was === "1") { input.checked = false; set(state.profile, path, ""); changed(); } box.querySelectorAll("input").forEach(x => x.dataset.was = x.checked ? "1" : ""); };
+    box.append(el("label", {}, input, label));
+  }
+  if (!many) box.querySelectorAll("input").forEach(x => x.dataset.was = x.checked ? "1" : "");
+}
+function renderCountries() {
+  const box = $("countries"), list = state.profile.prefs.countries;
+  const shown = [...new Set(["germany", "us", "india", ...list])];
+  box.replaceChildren(...shown.map(code => {
+    const input = el("input", {type: "checkbox", value: code, checked: list.includes(code)});
+    input.onchange = () => {
+      const now = state.profile.prefs.countries;
+      if (input.checked) { if (now.length >= 6) { input.checked = false; saved("Up to 6 countries.", true); return; } now.push(code); }
+      else now.splice(now.indexOf(code), 1);
+      changed();
+    };
+    return el("label", {}, input, countryLabel(code));
+  }));
+}
+function renderAuth() {
+  const body = $("auth").querySelector("tbody");
+  body.replaceChildren(...["germany", "us", "india"].map(c => {
+    const cells = ["citizen", "permit", "sponsor"].map(v => {
+      const input = el("input", {type: "radio", name: "auth-" + c, value: v, checked: state.profile.auth[c] === v});
+      input.setAttribute("aria-label", state.countries[c] + ": " + {citizen: "citizen or resident", permit: "have a work permit", sponsor: "need sponsorship"}[v]);
+      input.onclick = () => { state.profile.auth[c] = state.profile.auth[c] === v ? "" : v; input.checked = state.profile.auth[c] === v; changed(); };
+      return el("td", {}, input);
+    });
+    return el("tr", {}, el("th", {scope: "row", textContent: state.countries[c]}), ...cells);
+  }));
+}
+function renderLanguages() {
+  const levels = ["Native", "C2", "C1", "B2", "B1", "A2", "A1"];
+  const names = {Native: "Native", C2: "C2 · Proficient", C1: "C1 · Advanced", B2: "B2 · Upper intermediate", B1: "B1 · Intermediate", A2: "A2 · Elementary", A1: "A1 · Beginner"};
+  $("languages").replaceChildren(...state.profile.languages.map((lang, i) => {
+    const name = el("input", {type: "text", value: lang.name, maxLength: 40, placeholder: "e.g. German"});
+    name.setAttribute("aria-label", "Language " + (i + 1));
+    name.oninput = () => { lang.name = name.value; changed(); };
+    const level = el("select", {}, ...levels.map(l => el("option", {value: l, textContent: names[l], selected: lang.level === l})));
+    level.setAttribute("aria-label", "Level for language " + (i + 1));
+    level.onchange = () => { lang.level = level.value; changed(); };
+    const remove = el("button", {type: "button", className: "btn quiet", textContent: "Remove"});
+    remove.onclick = () => { state.profile.languages.splice(i, 1); renderLanguages(); changed(); };
+    return el("div", {className: "lang"}, name, level, remove);
+  }));
+  $("add-language").hidden = state.profile.languages.length >= 10;
+}
+
+// ---------- Saved answers ----------
+const commonQuestions = ["Why do you want to work here?", "Why are you leaving your current job?", "Tell us about a project you are proud of",
+  "What are your strengths?", "How did you hear about us?", "Describe a challenge you overcame at work", "Why are you a good fit for this role?",
+  "Where do you see yourself in five years?", "Warum möchten Sie bei uns arbeiten?"];
+function renderAnswers(openIndex = -1) {
+  const list = state.profile.answers;
+  const used = new Set(list.map(a => a.q.toLowerCase()));
+  $("suggest").replaceChildren(...commonQuestions.filter(q => !used.has(q.toLowerCase())).slice(0, 6).map(q => {
+    const b = el("button", {type: "button", textContent: "+ " + q});
+    b.onclick = () => addAnswer(q);
+    return b;
+  }));
+  $("qa-list").replaceChildren(...(list.length ? list.map((item, i) => {
+    const q = el("input", {type: "text", value: item.q, maxLength: 200}); q.setAttribute("aria-label", "Question");
+    const a = el("textarea", {value: item.a, maxLength: 2000, rows: 5}); a.setAttribute("aria-label", "Your answer");
+    const words = el("small", {className: "num"});
+    const count = () => { const n = (a.value.match(/\S+/g) || []).length; words.textContent = n + " word" + (n === 1 ? "" : "s"); };
+    const title = el("span", {textContent: item.q || "New question"});
+    q.oninput = () => { item.q = q.value; title.textContent = q.value || "New question"; changed(); };
+    a.oninput = () => { item.a = a.value; count(); changed(); };
+    count();
+    const remove = el("button", {type: "button", className: "btn quiet", textContent: "Delete"});
+    remove.onclick = () => { if (!item.a || confirm("Delete this answer?")) { list.splice(i, 1); renderAnswers(); changed(); } };
+    const copy = el("button", {type: "button", className: "btn quiet", textContent: "Copy answer"});
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(a.value); copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy answer", 1500); } catch {} };
+    const d = el("details", {className: "qa", open: i === openIndex},
+      el("summary", {}, title, words),
+      el("div", {className: "body"},
+        el("div", {className: "field"}, el("label", {textContent: "Question"}), q),
+        el("div", {className: "field"}, el("label", {textContent: "Your answer"}), a),
+        el("div", {className: "actions"}, copy, remove)));
+    if (i === openIndex) setTimeout(() => (item.q ? a : q).focus(), 50);
+    return d;
+  }) : [el("p", {className: "empty", textContent: "No saved answers yet. Start with one of the common questions above."})]));
+  $("add-qa").disabled = list.length >= 40;
+}
+function addAnswer(q = "") {
+  if (state.profile.answers.length >= 40) return;
+  state.profile.answers.push({q, a: ""});
+  renderAnswers(state.profile.answers.length - 1);
+  // An empty answer is not saved; it is kept on screen until written.
+}
+
+// ---------- Overview ----------
+function renderOverview() {
+  const s = state.stats;
+  const rate = s.applied ? Math.round(100 * s.replies / s.applied) + "% reply rate" : "No replies yet";
+  const cells = [[s.applied, "applied"], [s.replies, "replies · " + rate], [s.interviews, "interviews"], [s.offers, "offers"], [s.waiting, "waiting for your review"]];
+  $("ledger").replaceChildren(...cells.map(([n, label]) => el("div", {}, el("b", {textContent: n}), el("span", {textContent: label}))));
+  const max = Math.max(1, ...s.weeks);
+  $("weeks").replaceChildren(...s.weeks.map((n, i) => { const d = el("div", {className: n ? "" : "zero", title: n + " in week " + (i + 1)}); d.style.height = Math.max(4, 100 * n / max) + "%"; return d; }));
+  $("weeks").setAttribute("aria-label", "Applications per week, oldest first: " + s.weeks.join(", "));
+  $("weeks-wrap").hidden = !s.applied;
+}
+function renderUses() {
+  const home = countryLabel(state.profile.prefs.countries[0] || state.account.country);
+  const uses = [
+    ["Job search", "Opens in " + home + (state.profile.prefs.titles[0] ? " with “" + state.profile.prefs.titles[0] + "”" : "") + ".", el("a", {href: $("search-now").href, textContent: "Open"})],
+    ["Interview Prep", "Practice with a résumé or job posting.", el("a", {href:"/interview-prep",textContent:"Open"})],
+    ["Résumé", state.resume ? "Your current résumé" + (state.resume.headline ? ": " + state.resume.headline : "") + "." : "Create a résumé to use it in your interview guide.", el("a", {href: "/resume-builder", textContent: state.resume ? "Edit" : "Create"})],
+  ];
+  $("uses").replaceChildren(...uses.map(([name, text, action]) => el("li", {}, el("b", {textContent: name}), el("span", {textContent: text}), action)));
+}
+
+// ---------- Account ----------
+function renderAccount() {
+  $("market").replaceChildren(...Object.entries(state.countries).map(([id, label]) => el("option", {value: id, textContent: label, selected: state.account.country === id})));
+  $("projects").replaceChildren(...(state.projects.length ? state.projects.map(project => {
+    const query = "?" + new URLSearchParams({project:project.name});
+    return el("li", {}, el("a", {href:"/resume-builder" + query,textContent:project.name}),
+      el("span", {className:"num",textContent:new Date(project.updatedAt).toLocaleDateString()}),
+      el("a", {href:"/cover-letter" + query,textContent:"Write cover letter",ariaLabel:"Write cover letter for " + project.name}),
+      el("a", {href:"/interview-prep" + query,textContent:"Interview prep",ariaLabel:"Prepare for interview with " + project.name}));
+  })
+    : [el("li", {}, "No saved résumés yet.")]));
+  fetch("/api/profile/billing").then(r => r.ok ? r.json() : Promise.reject()).then(data => {
+    $("billing-status").textContent = data.message;
+    if (!data.action) return;
+    const b = $("billing-action"); b.hidden = false; b.textContent = data.action === "portal" ? "Manage payment details" : "Choose a plan";
+    b.onclick = async () => { b.disabled = true; try { const r = await fetch("/api/" + data.action, {method: "POST", headers: {"X-Data-Role-Desk": "session"}}); if (!r.ok) throw 0; location.assign((await r.json()).url); }
+      catch { $("billing-status").textContent = "Could not open Stripe. Try again."; b.disabled = false; } };
+  }).catch(() => { $("billing-status").textContent = "Billing details are unavailable right now."; });
+  const dialog = $("delete-dialog"), confirmBox = $("delete-confirm"), go = $("delete-go");
+  $("delete-open").onclick = () => { confirmBox.value = ""; go.disabled = true; $("delete-error").textContent = ""; dialog.showModal(); confirmBox.focus(); };
+  confirmBox.oninput = () => { go.disabled = confirmBox.value.trim() !== "DELETE"; };
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = "Deleting…";
+    try {
+      const r = await fetch("/api/profile/delete", {method: "POST", headers: {"Content-Type": "application/json", "X-Data-Role-Desk": "session"}, body: JSON.stringify({confirm: "DELETE"})});
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(data.error || "Could not delete the account.");
+      clearTimeout(timer); timer = null; location.assign("/?deleted=1");
+    } catch (e) { $("delete-error").textContent = e.message; go.disabled = false; go.textContent = "Delete everything"; }
+  };
+}
+
+// ---------- Copy from résumé ----------
+function setupResumeCopy() {
+  const r = state.resume, p = state.profile;
+  if (!r) return;
+  const links = String(r.links || "").split(/[\s|,]+/);
+  const find = re => links.find(l => re.test(l)) || "";
+  const fill = {headline: r.headline, location: r.location, summary: r.summary.slice(0, 600), "links.linkedin": find(/linkedin\.com/i), "links.github": find(/github\.com/i)};
+  const useful = Object.entries(fill).filter(([k, v]) => v && !get(p, k));
+  const button = $("from-resume");
+  button.hidden = !useful.length;
+  button.textContent = "Copy " + useful.length + " field" + (useful.length === 1 ? "" : "s") + " from my résumé";
+  button.onclick = () => {
+    for (const [k, v] of useful) { const value = k.startsWith("links.") && !/^https?:/i.test(v) ? "https://" + v : v; set(p, k, value); const input = document.querySelector(`[data-p="${k}"]`); if (input) { input.value = value; updateCounter(input); } }
+    button.hidden = true; changed();
+  };
+}
+
+// ---------- Section index ----------
+function buildIndex() {
+  const sections = [...document.querySelectorAll("main section")];
+  $("index").replaceChildren(...sections.map(s => el("li", {}, Object.assign(el("a", {href: "#" + s.id}, s.dataset.title, el("small")), {}))));
+  $("index").querySelectorAll("a").forEach((a, i) => a.dataset.section = sections[i].id);
+  const mark = id => $("index").querySelectorAll("a").forEach(a => { const on = a.dataset.section === id; a.classList.toggle("here", on); if (on && innerWidth < 900) a.scrollIntoView({block: "nearest", inline: "center"}); });
+  const seen = new Map();
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => seen.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
+    const top = sections.find(s => seen.get(s.id) > 0);
+    if (top) mark(top.id);
+  }, {rootMargin: "-10% 0px -60% 0px", threshold: [0, .01, .5]});
+  sections.forEach(s => io.observe(s));
+  mark("overview");
+}
+
+// The shared menu stays at the top of the window; sticky parts of this page sit below it.
+function measureMenu() { const m = document.querySelector(".op-header"); document.documentElement.style.setProperty("--menu-h", (m && getComputedStyle(m).position !== "static" ? m.offsetHeight : 0) + "px"); }
+measureMenu(); addEventListener("resize", measureMenu);
+if (window.ResizeObserver && document.querySelector(".op-header")) new ResizeObserver(measureMenu).observe(document.querySelector(".op-header"));
+
+// ---------- Start ----------
+(async () => {
+  try {
+    const r = await fetch("/api/profile/details", {headers: {Accept: "application/json"}});
+    if (r.status === 401 || r.redirected) { location.assign("/login?next=/profile"); return; }
+    if (!r.ok) throw Error();
+    state = await r.json();
+    $("account").textContent = state.account.displayName;
+  } catch {
+    $("content").replaceChildren(el("p", {className: "loading", textContent: "Your profile could not be loaded. Refresh the page to try again."}));
+    return;
+  }
+  $("content").replaceChildren($("t-content").content.cloneNode(true));
+  document.querySelectorAll("[data-p],[data-account]").forEach(bindField);
+  $("email").value = state.account.email;
+  document.querySelectorAll("[data-tokens]").forEach(tokenInput);
+  document.querySelectorAll("[data-many]").forEach(b => toggles(b, true));
+  document.querySelectorAll("[data-one]").forEach(b => toggles(b, false));
+  document.querySelectorAll("[name=openTo]").forEach(input => {
+    input.checked = state.profile.prefs.openTo === input.value;
+    input.onchange = () => { state.profile.prefs.openTo = input.value; changed(); };
+  });
+  renderCountries(); renderAuth(); renderLanguages(); renderAnswers(); renderAccount();
+  $("add-language").onclick = () => { state.profile.languages.push({name: "", level: "B2"}); renderLanguages(); $("languages").lastChild.querySelector("input").focus(); };
+  $("add-qa").onclick = () => addAnswer();
+  buildIndex(); refreshDerived(); renderOverview();
+  if (state.updatedAt) saved("Last saved " + new Date(state.updatedAt).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}));
+  // Other countries come from the shared country list.
+  try {
+    const geo = await import("/cv-assets/job-geo.js");
+    worldCountries = geo.worldCountries;
+    const select = $("more-country");
+    select.append(...Object.entries(worldCountries).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([code, c]) => el("option", {value: code, textContent: c.name})));
+    select.onchange = () => {
+      const code = select.value; select.value = "";
+      const list = state.profile.prefs.countries;
+      if (!code || list.includes(code)) return;
+      if (list.length >= 6) { saved("Up to 6 countries.", true); return; }
+      list.push(code); renderCountries(); changed();
+    };
+    renderCountries(); renderOverview();
+  } catch { $("more-country").hidden = true; }
+  if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+})();
+</script></body></html>

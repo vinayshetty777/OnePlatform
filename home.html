@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your workspace · One Platform</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#153e32;font:16px/1.5 "Segoe UI",sans-serif}.workspace{max-width:1280px;margin:auto;padding:clamp(16px,3vw,40px) clamp(16px,4vw,48px) 60px}.workspace :is(h1,h2,h3,p){margin:0}
+.feature{background:#123d34;color:white;border-radius:24px;display:grid;grid-template-columns:1.04fr 1fr;overflow:hidden}.intro{padding:clamp(28px,4vw,56px);align-self:center}.intro h1{font:normal clamp(38px,4.7vw,68px)/1.02 Georgia,serif;letter-spacing:-.043em;max-width:14ch}.intro p{max-width:43ch;color:#d9e8dd;margin:17px 0 23px}.switcher{display:inline-flex;padding:4px;gap:3px;background:#082f28;border:1px solid #547366;border-radius:22px;margin-bottom:23px}.switcher button{font:600 .85rem/1.4 "Segoe UI",sans-serif;background:transparent;color:#e8f4eb;border:0;border-radius:18px;padding:7px 14px;cursor:pointer}.switcher button[aria-pressed=true]{background:#e2f5af;color:#183c30}
+.action,.search button{display:inline-flex;align-items:center;gap:18px;border:0;border-radius:9px;background:#e1f4ad;color:#12382d;padding:11px 17px;font:700 .95rem/1.4 "Segoe UI",sans-serif;text-decoration:none;cursor:pointer}
+.stage{display:grid;place-items:center;overflow:hidden;padding:32px;background:repeating-linear-gradient(130deg,transparent 0 30px,#ffffff20 31px,transparent 32px),radial-gradient(ellipse at 75% 15%,#b1caa8,#799d90);color:#223f37}.paper{width:min(100%,325px);padding:24px 28px;background:#fffef9;box-shadow:6px 6px #e7e6d7,12px 12px #658275,0 16px 35px #233c362d;transform:rotate(-2deg);font:14px/1.55 Georgia,serif}.paper small{display:block;color:#546a5d;font:600 10px/1.4 "Segoe UI",sans-serif;text-transform:uppercase;letter-spacing:.13em}.paper h2{margin:9px 0 2px;font:normal 28px/1.2 Georgia,serif}.paper hr{border:0;border-top:1px solid #aeb9a7;margin:15px 0}.paper p+p{margin-top:9px}.paper strong{font:700 12px/1.5 "Segoe UI",sans-serif;color:#22563e}.paper mark{background:#e6f4bd;color:inherit;padding:1px 3px}
+.section-title{font:normal clamp(28px,3vw,38px)/1.15 Georgia,serif;letter-spacing:-.035em}.tools{margin:30px 0}.tool-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}.tool{display:grid;grid-template-columns:40px 1fr 14px;gap:12px;align-items:start;background:#fffef9;border:1px solid #cfd7c9;border-radius:16px;color:inherit;text-decoration:none;padding:20px 16px;transition:transform .16s,box-shadow .16s}.tool:hover,.tool:focus-visible{transform:translateY(-3px);border-color:#789f83;box-shadow:0 6px 14px #21463314}.tool h3{font-size:1.04rem;line-height:1.4}.tool p{font-size:.87rem;color:#52675b;line-height:1.45;margin-top:5px}.icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--tone);font:600 20px/1 Georgia,serif}
+.search{border:1px solid #c6d3c3;background:#e8efe2;border-radius:20px;padding:clamp(18px,3vw,30px)}.search form{display:grid;align-items:end;grid-template-columns:1fr 2fr 1.4fr auto;gap:12px;margin-top:16px}.search label{font-size:.85rem;font-weight:600}.search input,.search select{width:100%;margin-top:4px;background:#fffef9;border:1px solid #9bae9e;border-radius:8px;color:#213e34;height:43px;padding:8px 10px;font:inherit}.search button{background:#164837;color:white;min-height:43px}.markets{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px}.markets a{font-size:.85rem;color:#365a45;text-underline-offset:3px}.workspace :focus-visible{outline:3px solid #ba741f;outline-offset:3px}
+@media(max-width:940px){.tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.feature{grid-template-columns:1fr}.stage{padding:24px}.paper{transform:none;padding:17px 22px}.intro{padding:25px}.search form{grid-template-columns:1fr 1fr}}
+@media(max-width:510px){.tool-grid,.search form{grid-template-columns:1fr}.tool{padding:15px}.workspace{padding-inline:12px}}
+@media(prefers-reduced-motion:reduce){.tool{transition:none}.tool:hover,.tool:focus-visible{transform:none}}
+</style></head><body>__PLATFORM_MENU__
+<main class="workspace" aria-label="Your workspace">
+<section class="feature" aria-label="Explore application tools">
+<div class="intro"><div class="switcher" role="group" aria-label="Choose a tool preview"><button type="button" aria-pressed="true" data-view="review">Review</button><button type="button" aria-pressed="false" data-view="tailor">Tailor</button><button type="button" aria-pressed="false" data-view="write">Write</button></div>
+<div aria-live="polite"><h1 id="feature-title">See what a hiring system reads.</h1><p id="feature-copy">Check how your résumé comes through when an employer scans it. Find the details worth fixing before you send it.</p></div>
+<a class="action" id="feature-link" href="/ats-checker"><span>Open ATS Checker</span><span aria-hidden="true">→</span></a></div>
+<div class="stage"><div class="paper" id="paper-review"><small>Example · Parsed résumé</small><h2>Alex Morgan</h2>Product Analyst<hr><p><strong>Experience</strong><br>Northbridge Market · Product Analyst</p><p><strong>Skills found</strong><br><mark>SQL</mark> &nbsp; <mark>Experiment design</mark></p></div>
+<div class="paper" id="paper-tailor" hidden><small>Example · Tailored experience</small><h2>Product Analyst</h2>Alex Morgan<hr><p><strong>From the posting</strong><br>Investigate checkout drop-off.</p><p><strong>From the résumé</strong><br>Joined support tickets with <mark>checkout events</mark> to find where shoppers left.</p></div>
+<div class="paper" id="paper-write" hidden><small>Example · Cover letter</small><h2>Dear hiring team,</h2><hr><p>When shoppers left at checkout, I wanted to understand what they saw. I traced the purchase journey and found where delivery fees first appeared.</p><p>Kind regards,<br><strong>Alex Morgan</strong></p></div></div></section>
+<section class="tools" aria-labelledby="tools-title"><h2 class="section-title" id="tools-title">Your application tools</h2><nav class="tool-grid" aria-label="Workspace tools">
+<a class="tool" href="/ats-checker"><span class="icon" aria-hidden="true" style="--tone:#e3efc8">✓</span><div><h3>ATS Checker</h3><p>Check how hiring software reads your résumé.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/enhance-cv"><span class="icon" aria-hidden="true" style="--tone:#f6e2bf">✦</span><div><h3>Enhance CV</h3><p>Tailor your existing résumé to a posting.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/cover-letter"><span class="icon" aria-hidden="true" style="--tone:#f5dcd5">✉</span><div><h3>Cover Letter</h3><p>Write a letter from your résumé and a job posting.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/resume-builder#manual"><span class="icon" aria-hidden="true" style="--tone:#d9e8f1">＋</span><div><h3>Fresh Resume Builder</h3><p>Pick a template and build your résumé section by section.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/jobs"><span class="icon" aria-hidden="true" style="--tone:#e6e1f4">⌕</span><div><h3>Job Search</h3><p>Find openings by role, country, and city.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/interview-prep"><span class="icon" aria-hidden="true" style="--tone:#d6eadd">↗</span><div><h3>Interview Prep</h3><p>Build a practice guide from your résumé or a job posting.</p></div><span aria-hidden="true">↗</span></a>
+</nav></section>
+<section class="search" aria-labelledby="search-title"><h2 class="section-title" id="search-title">Find your next role</h2><form id="quick-search" action="/india"><label>Country<select id="search-country"><option value="/india">India</option><option value="/germany">Germany</option><option value="/us">United States</option></select></label><label>Job title or keyword<input name="role" required maxlength="100" placeholder="e.g. Product analyst"></label><label>City (optional)<input name="location" maxlength="100" placeholder="City"></label><button>Search jobs →</button></form>
+<div class="markets"><a href="/india">Browse India</a><a href="/germany">Browse Germany</a><a href="/us">Browse United States</a></div></section>
+</main><script>
+const features={
+ review:["See what a hiring system reads.","Check how your résumé comes through when an employer scans it. Find the details worth fixing before you send it.","Open ATS Checker","/ats-checker"],
+ tailor:["Bring your best work forward.","Choose a posting and highlight the projects and experience that speak to what the team needs.","Open Enhance CV","/enhance-cv"],
+ write:["Tell the story behind your résumé.","Start with a job link or description, then shape your experience into a letter that sounds like you.","Open Cover Letter","/cover-letter"]
+};
+const buttons=document.querySelectorAll("[data-view]");
+for(const button of buttons)button.addEventListener("click",()=>{
+ const view=button.dataset.view;
+ const [title,copy,label,url]=features[view];
+ document.getElementById("feature-title").textContent=title;
+ document.getElementById("feature-copy").textContent=copy;
+ const link=document.getElementById("feature-link");
+ link.firstElementChild.textContent=label;link.href=url;
+ for(const choice of buttons){
+  const active=choice===button;
+  choice.setAttribute("aria-pressed",String(active));
+  document.getElementById("paper-"+choice.dataset.view).hidden=!active;
+ }
+});
+document.getElementById("quick-search").onsubmit=event=>{event.currentTarget.action=document.getElementById("search-country").value};
+</script></body></html>

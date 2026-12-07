@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resume builder | One Platform</title>
+<link rel="stylesheet" href="/cv-assets/studio.css">
+<script type="module" src="/cv-assets/resume-builder.js"></script>
+</head>
+<body>
+__PLATFORM_MENU__
+<main class="studio">
+  <aside class="editor-pane" aria-label="Resume editor">
+    <details class="pane-section">
+      <summary>Build from my CV and a job</summary>
+      <label for="build-source">Start from</label>
+      <select id="build-source">
+        <option value="cv">My CV: upload or paste it below</option>
+        <option value="current">My current résumé: keep my edits and tailor it to this job</option>
+        <optgroup id="build-source-projects" label="A saved résumé project"></optgroup>
+      </select>
+      <p id="build-source-hint" class="hint">Builds a new résumé from your CV for this job.</p>
+      <input id="build-layout" type="hidden" value="auto">
+      <button id="view-layout" type="button" class="ghost">Choose résumé template</button>
+      <fieldset id="portrait-controls" hidden><legend>Optional résumé photo</legend>
+      <label>Choose a portrait<input id="portrait-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <label>Photo position<select id="portrait-side"><option value="left">Left of name</option><option value="right">Right of name</option></select></label>
+      <label>Photo shape<select id="portrait-shape"><option value="round">Round</option><option value="square">Square</option></select></label>
+      <button id="remove-portrait" type="button" class="ghost">Remove photo</button><small id="portrait-status" role="status"></small></fieldset>
+      <p class="hint">Paste your CV text and the job description, or the text of the posting. The builder detects the job's field, tailors your existing wording to its requirements, and picks a one- or two-page layout. It does not add experience you do not have.</p>
+      <div id="cv-inputs">
+        <label for="cv-file">Upload your CV (PDF, DOCX or TXT, up to 5 MB)</label>
+        <input id="cv-file" type="file" accept=".pdf,.docx,.txt">
+        <label for="cv-text">Or paste your CV text</label>
+        <textarea id="cv-text" rows="7" placeholder="Paste your CV here"></textarea>
+        <details id="import-review" class="cv-review" hidden>
+          <summary>Review imported sections</summary>
+          <div id="import-fields"></div>
+        </details>
+      </div>
+      <label for="output-language">Résumé language</label>
+      <select id="output-language"><option value="">Keep current wording</option><option value="en">English</option><option value="de">Deutsch</option></select>
+      <label for="build-title">Target job title (optional)</label>
+      <input id="build-title" type="text" placeholder="for example Junior Data Analyst">
+      <label for="job-url">Job link (optional)</label>
+      <div class="toolbar"><input id="job-url" type="url" placeholder="https://…" style="flex:1"><button id="fetch-job" type="button" class="ghost">Get description</button></div>
+      <p id="job-link-status" class="status" role="status"></p>
+      <a id="open-posting" target="_blank" rel="noopener noreferrer" hidden>Open original posting</a>
+      <label for="build-job">Job description</label>
+      <textarea id="build-job" rows="6" placeholder="Paste the job description, or get it from the link above"></textarea>
+      <p id="detected-title" class="detected-title" aria-live="polite" hidden></p>
+      <output id="source-match" class="source-match" aria-live="polite"></output>
+      <label for="build-pages">Target length</label>
+      <select id="build-pages">
+        <option value="auto">Automatic: 1 page for short CVs, otherwise 2</option>
+        <option value="1">1 page</option>
+        <option value="2">2 pages (fills 1.5 to 2 pages)</option>
+      </select>
+      <label style="font-weight:500"><input id="build-ai" type="checkbox" style="width:auto;margin-right:.35rem">Also shorten and tailor bullets with AI (needs the AI connection; review the result)</label>
+      <div class="toolbar"><button id="build" type="button">Build resume</button></div>
+      <details id="change-review" class="cv-review" hidden><summary>Review tailoring changes and omissions</summary><div id="change-list"></div></details>
+      <p id="build-status" class="status" role="status"></p>
+    </details>
+    <details id="ats-panel" class="pane-section">
+      <summary>ATS check</summary>
+      <p class="hint">One Platform estimates the match using keywords, job title, standard sections, contact details and layout, achievement bullets, and length.</p>
+      <!-- One job box per page: on Enhance CV the build panel's box is used and this one is hidden; on the Resume
+           builder, where the build panel starts closed, this one is shown. The two stay in sync. -->
+      <div id="ats-job-field">
+        <label for="job">Job description</label>
+        <textarea id="job" rows="5" maxlength="9000" placeholder="Paste the posting to score your résumé against it"></textarea>
+      </div>
+      <div class="ats-controls">
+        <label for="ats-target">Target ATS score
+          <span class="ats-target-row"><input id="ats-target" type="range" min="50" max="100" step="5" value="80"><output id="ats-target-value" for="ats-target">80%</output></span>
+        </label>
+        <label class="ats-option"><input id="ats-headline" type="checkbox" checked>Allow the optimizer to use the job title as my headline</label>
+      </div>
+      <div id="ats-score" class="ats-score" aria-live="polite"></div>
+      <div class="toolbar">
+        <button id="ats-optimize" type="button">Optimize to my target</button>
+        <button id="ats-undo" type="button" class="ghost" hidden>Undo last change</button>
+      </div>
+      <p id="ats-status" class="status" role="status"></p>
+      <div id="ats-breakdown"></div><p id="ats-terms" style="white-space:pre-line"></p>
+      <div id="ats-fixes"></div><details class="cv-review"><summary>Evidence for job keywords</summary><div id="match-evidence"></div></details>
+      <section class="ai-rewrite" aria-labelledby="ai-rewrite-title">
+        <h3 id="ai-rewrite-title">Rewrite bullets for this job with AI</h3>
+        <p class="hint">Rewords your experience and project bullets with this job's terms, keeping your facts. Nothing changes until you accept it: review each before and after.</p>
+        <div class="toolbar">
+          <button id="ai-rewrite" type="button">Suggest rewrites</button>
+          <button id="ai-accept-all" type="button" class="ghost" hidden>Accept all</button>
+          <button id="ai-reject-all" type="button" class="ghost" hidden>Reject all</button>
+        </div>
+        <p id="ai-rewrite-status" class="status" role="status"></p>
+        <div id="ai-review" class="ai-review"></div>
+      </section>
+      <section class="ai-rewrite" aria-labelledby="numbers-title">
+        <h3 id="numbers-title">Add numbers to your bullets</h3>
+        <p class="hint">Recruiters and ATS rank bullets with results higher. Answer only with facts you can back up; leave the rest empty.</p>
+        <p id="numbers-status" class="status" role="status"></p>
+        <div id="numbers-list" class="ai-review"></div>
+      </section>
+      <div id="match" class="hint"></div>
+      <div id="missing" class="toolbar"></div>
+    </details>
+
+    <details id="manual" class="pane-section">
+      <summary>Template and style</summary>
+      <button type="button" id="style-picker">Compare résumé templates</button>
+      <div class="two">
+        <label>Accent colour<input id="accent" type="color" value="#1f5f5b"></label>
+        <label>Paper<select id="paper"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>
+        <label>Length<select id="pages"><option value="1">1 page</option><option value="2">2 pages</option></select></label>
+        <label>Font size<select id="size"><option value="9">9 pt</option><option value="9.6">9.6 pt</option><option value="10">10 pt</option><option value="10.5">10.5 pt</option><option value="11">11 pt</option><option value="12">12 pt</option></select></label>
+        <label>Line height<select id="leading"><option value="1.2">Tight</option><option value="1.3">Compact</option><option value="1.35">Standard</option><option value="1.5">Airy</option></select></label>
+      </div>
+    </details>
+
+    <details class="pane-section">
+      <summary>Contact details</summary>
+      <div id="personal"></div>
+    </details>
+
+    <details class="pane-section">
+      <summary>Summary</summary>
+      <div id="summary"></div>
+    </details>
+
+    <details class="pane-section">
+      <summary>Arrange sections and entries</summary>
+      <p class="hint">Drag a handle or use the move buttons. Hide a section to keep its text for later.</p>
+      <div id="sections"></div>
+      <div class="toolbar">
+        <select id="new-type" aria-label="Section to add"></select>
+        <button id="add-section" type="button" class="ghost">Add section</button>
+      </div>
+    </details>
+
+
+    <details class="pane-section">
+      <summary>Checks</summary>
+      <div id="checks"></div>
+    </details>
+
+    <details class="pane-section">
+      <summary>Save, import and export</summary>
+      <p class="hint">Your resume is saved in this browser for your account. Export a JSON copy to back it up or move it to another device.</p>
+      <div class="toolbar">
+        <button id="export-json" type="button" class="ghost">Export JSON</button>
+        <label class="ghost-label">Import JSON <input id="import-json" type="file" accept="application/json,.json"></label>
+        <button id="download-txt" type="button" class="ghost">Download TXT</button>
+        <button id="reset" type="button" class="danger">Start over</button>
+      </div>
+      <p id="io-status" class="status" role="status"></p>
+    </details>
+  </aside>
+
+  <section class="preview-pane" aria-label="Resume preview">
+    <details id="resume-example" class="pane-section no-print" hidden>
+      <summary>Sample résumé</summary>
+      <input type="hidden" id="example-layout" value="centred">
+      <div class="sheet-wrap"><article id="example-sheet" class="sheet" aria-label="Sample résumé preview"></article></div>
+    </details>
+    <details class="pane-section no-print">
+      <summary>My résumé projects</summary>
+      <button id="new-project" type="button" class="ghost">New project</button>
+      <label>Project name<input id="project-name" maxlength="200" placeholder="e.g. Product analyst application"></label>
+      <div class="toolbar">
+        <button id="save-project" type="button">Save project</button>
+        <button id="rename-project" type="button" class="ghost" title="Rename the open project to the name above">Rename</button>
+      </div>
+      <label>Saved projects<select id="project-list"></select></label>
+      <div class="toolbar">
+        <button id="open-project" class="ghost" type="button" disabled>Open project</button>
+        <button id="delete-project" class="danger" type="button" disabled>Delete project</button>
+      </div>
+      <div class="two app-tracker">
+        <label>Application status
+          <select id="app-status">
+            <option value="">Not applied yet</option>
+            <option value="applied">Applied</option>
+            <option value="interview">Interview</option>
+            <option value="offer">Offer</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </label>
+        <label>Applied on<input id="app-date" type="date"></label>
+      </div>
+      <button id="cover-from-project" type="button" class="ghost">Write a cover letter for this job</button>
+      <p id="plan-line" class="plan-line" hidden><span id="plan-text"></span> <button id="upgrade" type="button" class="link" hidden>Upgrade to Pro</button></p>
+      <details id="history-panel" class="cv-review"><summary>Version history</summary><div id="version-list"></div></details>
+      <p id="project-status" role="status"></p>
+    </details>
+    <div class="toolbar no-print">
+      <button id="arrange" type="button" class="ghost">Arrange or remove blocks</button>
+      <button id="expand-content" type="button" class="ghost">Add detail from CV</button>
+      <button id="reduce-content" type="button" class="ghost">Reduce detail</button>
+      <button id="undo-detail" type="button" class="ghost" hidden>Undo detail change</button>
+      <button id="preview-pages" type="button" class="ghost">Preview PDF pages</button>
+      <button id="prep-from-resume" type="button" class="ghost no-print">Interview prep</button>
+      <button id="print" type="button">Print or save as PDF</button>
+      <button id="download-docx" type="button" class="ghost">Download Word (.docx)</button>
+      <span id="save-status" class="status" role="status"></span>
+    </div>
+    <dialog id="page-dialog" class="no-print"><div class="toolbar"><strong>PDF page preview</strong><span id="preview-count" role="status"></span><button id="preview-print" disabled>Print or save PDF</button><button id="preview-close" class="ghost">Close</button></div><iframe id="preview-frame" title="Paginated résumé"></iframe></dialog>
+    <p id="page-meta" class="page-meta no-print"></p>
+    <p id="notice" class="status no-print" role="status"></p>
+    <div class="sheet-wrap">
+      <!-- When printing, the empty header and footer rows repeat on every page as top and bottom margins, so the
+           page itself has no margin for the browser to print its date, title, URL and page number in. -->
+      <table class="print-frame" role="presentation">
+        <thead><tr><td class="print-space"></td></tr></thead>
+        <tbody><tr><td class="print-body"><article id="sheet" class="sheet" aria-label="Formatted resume"></article></td></tr></tbody>
+        <tfoot><tr><td class="print-space"></td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+</main><dialog id="layout-dialog" aria-labelledby="picker-title"><header class="picker-head"><h2 id="picker-title">Compare résumé templates</h2><button type="button" id="close-layout">Close</button></header>
+<div class="picker-body"><div class="picker-library"><label>Show templates<select id="template-filter"><option value="all">All templates</option><option value="photo">Supports photo</option></select></label>
+<div id="gallery" class="gallery"></div></div><div class="picker-preview"><div class="picker-tools"><h3 id="layout-name"></h3><p id="layout-fit"></p>
+<button type="button" id="use-layout">Use this template</button> <button type="button" id="auto-layout" class="ghost">Choose automatically when building</button>
+</div><div id="layout-paper"></div></div></div><div id="layout-measure" class="sheet" aria-hidden="true"></div></dialog>
+</body>
+</html>

@@ -2,6 +2,14 @@
   "type": "module",
   "dependencies": {
     "fflate": "0.8.3",
+    "pagedjs": "0.4.3",
     "pdfjs-dist": "6.5.438"
+  },
+  "scripts": {
+    "test": "node --test tests/",
+    "test:browser": "python tests/browser/run_all.py",
+    "test:all": "node --test tests/ && python tests/browser/run_all.py",
+    "build": "node build.mjs",
+    "preview": "node preview.mjs --cv"
   }
 }

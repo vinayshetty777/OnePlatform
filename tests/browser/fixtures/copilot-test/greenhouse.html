@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Apply for Data Engineer at Northwind</title></head><body>
+<!-- A practice form shaped like a Greenhouse application, for testing Copilot. -->
+<h1>Data Engineer</h1><p>Northwind · Austin, TX</p>
+<form id="application_form" onsubmit="event.preventDefault(); document.getElementById('done').hidden = false;">
+  <div class="field"><label for="first_name">First Name <span>*</span></label><input id="first_name" name="first_name" type="text" required></div>
+  <div class="field"><label for="last_name">Last Name <span>*</span></label><input id="last_name" name="last_name" type="text" required></div>
+  <div class="field"><label for="email">Email <span>*</span></label><input id="email" name="email" type="text" required></div>
+  <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="text"></div>
+  <div class="field"><label for="loc">Location (City)</label><input id="loc" name="job_application[location]" type="text"></div>
+  <div class="field"><label>Resume/CV <span>*</span><input id="resume" type="file" accept=".pdf,.doc,.docx,.txt,.rtf" required></label></div>
+  <div class="field"><label for="cover">Cover Letter</label><textarea id="cover" name="cover_letter_text"></textarea></div>
+  <div class="field"><label for="q_linkedin">LinkedIn Profile</label><input id="q_linkedin" name="question_1" type="text"></div>
+  <div class="field"><label for="q_site">Website</label><input id="q_site" name="question_2" type="text" value="https://already-typed.example"></div>
+  <div class="field"><label for="q_salary">What are your salary expectations?</label><input id="q_salary" name="question_3" type="text"></div>
+  <div class="field"><label for="q_start">Desired start date</label><input id="q_start" name="question_4" type="text"></div>
+  <div class="field"><label for="q_sponsor">Will you now or in the future require visa sponsorship? *</label>
+    <select id="q_sponsor" name="question_5" required><option value="">Select…</option><option>Yes</option><option>No</option></select></div>
+  <div class="field"><label for="q_gender">Gender</label><input id="q_gender" name="gender" type="text"></div>
+  <button type="submit">Submit Application</button>
+</form>
+<p id="done" hidden>Thank you for applying.</p>
+<script>
+  // Like a React-controlled input: count input events, so the test can check Copilot fires them.
+  window.inputEvents = 0; document.getElementById("first_name").addEventListener("input", () => window.inputEvents++);
+</script>
+</body></html>

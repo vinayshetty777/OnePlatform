@@ -1,0 +1,20 @@
+{
+	"name": "one-platform-testing",
+	"main": "dist/server/index.js",
+	"compatibility_date": "2026-06-01",
+	"workers_dev": true,
+	"build": {
+		"command": "node build.mjs"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "one-platform-testing",
+			"migrations_dir": "drizzle",
+			"database_id": "9cd95f2e-04ac-434a-8054-1307905ef1dc"
+		}
+	],
+	"vars": {
+		"ARBEITNOW_ENABLED": "0"
+	}
+}

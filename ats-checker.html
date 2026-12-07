@@ -1,0 +1,210 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ATS checker | One Platform</title><style>
+:root{--paper:#f6f3ea;--card:#fffdf8;--ink:#15382e;--soft:#4c6459;--faint:#7d8f86;--rule:#d9d6c8;--rule-strong:#b9c2b4;--green:#174e3c;--lime:#dffcaa;--pass:#2d6a3e;--warn:#8a5a00;--fail:#9b2c1f}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}a{color:var(--green)}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:0 clamp(16px,3vw,36px)}
+.mast{border-bottom:1px solid var(--rule);padding:34px 0 26px}
+.kicker{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:0 0 6px}
+h1{font:400 clamp(32px,4.6vw,52px)/1.04 Georgia,serif;letter-spacing:-.02em;margin:0;max-width:20ch}
+.mast p.sub{color:var(--soft);font-size:16px;margin:12px 0 0;max-width:64ch}
+h2{font:400 26px/1.15 Georgia,serif;margin:0 0 6px;letter-spacing:-.01em}
+h3{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600;margin:28px 0 10px}
+.lede{color:var(--soft);margin:0 0 18px;max-width:64ch}
+
+/* Input step */
+.start{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;padding:30px 0;border-bottom:1px solid var(--rule)}
+.drop{display:grid;place-items:center;text-align:center;min-height:210px;padding:24px;border:1.5px dashed var(--rule-strong);border-radius:10px;background:var(--card);cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--ink);background:#fbf9f1}
+.drop:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.drop b{display:block;font:400 22px/1.2 Georgia,serif;margin-bottom:6px}
+.drop span{color:var(--soft);font-size:14px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.file-chip{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;padding:10px 14px;background:var(--card);border:1px solid var(--rule);border-radius:8px}
+.file-chip small{color:var(--faint)}
+.or{display:flex;align-items:center;gap:12px;color:var(--faint);font-size:13px;margin:14px 0}
+.or:before,.or:after{content:"";flex:1;border-top:1px solid var(--rule)}
+label.l{display:block;font-weight:600;font-size:14px;margin:0 0 5px}
+.hint{color:var(--faint);font-size:13px;margin-top:4px}
+input[type=text],input[type=url],textarea,select{width:100%;padding:9px 11px;background:var(--card);border:1px solid var(--rule-strong);border-radius:6px}
+textarea{resize:vertical;min-height:150px;line-height:1.5}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--green);outline-offset:-1px;border-color:var(--green)}
+.with-action{display:flex;gap:8px}.with-action input{flex:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 16px;border-radius:6px;border:1px solid var(--ink);background:var(--card);cursor:pointer;font-size:14px;font-weight:600;text-decoration:none;color:var(--ink);white-space:nowrap}
+.btn:hover{background:#efece1}.btn.solid{background:var(--ink);color:#fff}.btn.solid:hover{background:#0d2b23}
+.btn.quiet{border-color:transparent;background:none;padding:6px 8px;color:var(--soft);font-weight:500}.btn.quiet:hover{color:var(--ink);background:#ece8dc}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.big{padding:12px 22px;font-size:15px}
+.go{display:flex;align-items:center;gap:14px;margin-top:18px;flex-wrap:wrap}
+.status{color:var(--soft);font-size:14px}.status.err{color:var(--fail)}
+.history{margin-top:22px}.history ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.history li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.history li span{color:var(--faint)}
+
+/* Results */
+.results{padding:30px 0 90px}
+.board{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.board th,.board td{padding:0;border-bottom:1px solid var(--rule);text-align:left}
+.board tr:last-child td{border-bottom:0}
+.board button{display:grid;grid-template-columns:minmax(150px,1.2fr) 70px minmax(0,1fr) 120px;gap:14px;align-items:center;width:100%;padding:11px 16px;border:0;background:none;text-align:left;cursor:pointer}
+.board button:hover{background:#f7f4ea}
+.board tr.on button{background:#eef1e4}
+.board tr.on button b{text-decoration:underline;text-underline-offset:3px}
+.board .sys b{display:block;font-weight:600}.board .sys small{color:var(--faint);font-size:12px}
+.board .score{font:400 26px/1 Georgia,serif;text-align:right}
+.bar{height:6px;background:#e6e3d6;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
+.bar i.after{background:var(--pass);opacity:.35}
+.tag{font-size:12px;padding:2px 8px;border-radius:3px;white-space:nowrap;justify-self:start}
+.tag.g{background:var(--lime);color:var(--ink)}.tag.y{background:#f6e7c8;color:#6b4600}.tag.r{background:#f6d9d3;color:#7d2418}
+.detail{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:36px;margin-top:34px}
+.headline{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
+.headline .big{font:400 64px/1 Georgia,serif}
+.headline .of{color:var(--faint)}
+.notes{margin:14px 0 0;padding:0 0 0 18px;color:var(--soft)}
+.notes li{margin:4px 0}
+.first{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.first li{display:grid;grid-template-columns:1fr auto;gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.first li b{font-weight:600}.first li p{grid-column:1;margin:0;color:var(--soft);font-size:14px}
+.first li .pts{grid-row:1/span 2;grid-column:2;font:400 20px/1 Georgia,serif;color:var(--pass);align-self:center}
+.checks{list-style:none;margin:0;padding:0}
+.checks li{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.checks .mark{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:2px}
+.mark.pass{background:var(--lime);color:var(--ink)}.mark.warn{background:#f6e7c8;color:#6b4600}.mark.fail{background:#f6d9d3;color:#7d2418}.mark.skip{background:#ebe8de;color:var(--faint)}
+.checks b{font-weight:600}.checks span{display:block;color:var(--soft)}
+aside.side{align-self:start;position:sticky;top:calc(var(--menu-h,0px) + 18px)}
+.box{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:18px}
+.box+.box{margin-top:14px}
+.preview dl{display:grid;grid-template-columns:90px 1fr;gap:6px 12px;margin:0;font-size:14px}
+.preview dt{color:var(--faint)}.preview dd{margin:0;overflow-wrap:anywhere}
+.miss{color:var(--fail);font-style:italic}
+.jobs{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.jobs li{padding:7px 0;border-top:1px solid var(--rule)}
+.jobs li small{display:block;color:var(--faint)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:13px;padding:3px 9px;border-radius:3px;background:#ebeee2}
+.chip.miss{background:#f6d9d3;color:#7d2418;font-style:normal}
+button.chip{border:1px dashed #c98e83;cursor:pointer}
+button.chip:hover{border-style:solid}
+button.chip.added{background:var(--lime);color:var(--ink);border-style:solid;border-color:transparent}
+
+/* Improve */
+.improve{margin-top:40px;padding:26px;border:1px solid var(--rule-strong);border-radius:10px;background:var(--card)}
+.improve .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.compare{width:100%;border-collapse:collapse;margin-top:18px;font-size:14px}
+.compare th,.compare td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left}
+.compare td.num,.compare th.num{text-align:right}
+.compare .up{color:var(--pass);font-weight:600}
+.changes{margin:14px 0 0;padding:0 0 0 18px}.changes li{margin:4px 0}
+.manual{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--rule)}
+.manual li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.manual li span{color:var(--pass);font-weight:600;white-space:nowrap}
+.review{margin-top:20px;border:1px solid var(--rule);border-radius:8px;background:#fbf9f2}
+.review>summary{display:flex;justify-content:space-between;gap:12px;padding:14px 16px;cursor:pointer;font-weight:600;list-style:none}
+.review>summary::-webkit-details-marker{display:none}
+.review[open]>summary{border-bottom:1px solid var(--rule)}
+.review>p,.review #review-body{padding:0 16px}.review>p{padding-top:14px}
+#review-body{padding-bottom:16px}
+.flag-count{font-weight:500;font-size:13px;color:var(--warn)}.flag-count.ok{color:var(--pass)}
+.rgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px}
+.rgrid .wide{grid-column:1/-1}.rgrid .two{grid-column:span 2}
+.rfield label{display:block;font-size:13px;font-weight:600;margin-bottom:3px}
+.rfield input,.rfield textarea{font-size:14px;padding:7px 9px}
+.rfield textarea{min-height:70px}
+.rfield.flagged input,.rfield.flagged textarea{border-color:var(--warn);background:#fffaf0}
+.rfield .why{display:block;font-size:12px;color:var(--warn);margin-top:3px}
+.ritem{border-top:1px solid var(--rule);padding:12px 0 4px;margin-top:12px}
+.ritem-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.fixes label{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--rule);font-size:14px;cursor:pointer}
+.fixes label input{margin-top:3px;width:16px;height:16px;accent-color:var(--ink)}
+.fixes label small{display:block;color:var(--faint)}
+@media (max-width:700px){.rgrid{grid-template-columns:1fr}.rgrid .two{grid-column:auto}}
+.disclaimer{color:var(--faint);font-size:13px;margin-top:26px;max-width:80ch}
+.loading{display:flex;align-items:center;gap:10px;color:var(--soft)}
+.loading i{width:14px;height:14px;border:2px solid var(--rule-strong);border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:900px){
+  .start{grid-template-columns:1fr}.detail{grid-template-columns:1fr}aside.side{position:static}
+  .board button{grid-template-columns:1fr 60px;gap:6px 12px}.board .bar{grid-column:1/-1;grid-row:2}.board .tag{grid-column:1/-1}
+}
+@media (prefers-reduced-motion:reduce){.loading i{animation:none}}
+</style></head><body>__PLATFORM_MENU__
+<div class="mast"><div class="wrap">
+  <p class="kicker">ATS checker</p>
+  <h1>See your CV the way hiring software reads it</h1>
+  <p class="sub">Upload your CV to see how Workday, Greenhouse, Lever, Ashby, SmartRecruiters, iCIMS, Taleo, SuccessFactors, Personio and Darwinbox read it: what they extract, what they miss, and what to fix first. Add a job description to check keywords too.</p>
+</div></div>
+
+<div class="wrap">
+  <form class="start" id="start" novalidate>
+    <div>
+      <label class="drop" id="drop" for="file">
+        <input type="file" id="file" accept=".pdf,.docx,.txt">
+        <div><b>Drop your CV here</b><span>or click to choose a PDF, DOCX or TXT file (up to 5 MB). It is read in your browser.</span></div>
+      </label>
+      <div class="file-chip" id="file-chip" hidden><div><b id="file-name"></b><br><small id="file-meta"></small></div><button class="btn quiet" type="button" id="file-clear">Remove</button></div>
+      <div class="or">or</div>
+      <button class="btn" type="button" id="use-current">Check my current résumé from the builder</button>
+      <div class="history" id="history" hidden><h3>Your recent checks</h3><ul id="history-list"></ul></div>
+    </div>
+    <div>
+      <label class="l" for="job-link">Job posting <span class="hint" style="display:inline">optional, but it adds the keyword check</span></label>
+      <div class="with-action"><input type="url" id="job-link" placeholder="Paste a job link (Greenhouse, Lever, Workday…)"><button class="btn" type="button" id="job-fetch">Read</button></div>
+      <p class="hint" id="job-link-status" role="status"></p>
+      <textarea id="job" placeholder="…or paste the job description here" aria-label="Job description"></textarea>
+      <label for="target-title">Target job title for the download</label>
+      <input id="target-title" type="text" placeholder="Detected from the posting, or enter it here">
+      <p class="hint">Check the full title before building. Clear it to use your reviewed résumé headline. Past job titles stay in Experience.</p>
+      <div class="go"><button class="btn solid big" type="submit" id="run" disabled>Check my CV</button><span class="status" id="status" role="status" aria-live="polite">Choose a CV to start.</span></div>
+    </div>
+  </form>
+
+  <div class="results" id="results" hidden>
+    <h2>How each system reads your CV</h2>
+    <p class="lede" id="summary"></p>
+    <table class="board num" id="board"><tbody></tbody></table>
+
+    <div class="detail">
+      <div>
+        <div class="headline"><span class="big num" id="d-score"></span><span class="of">/ 100</span><span class="tag" id="d-label"></span></div>
+        <h2 id="d-name" style="margin-top:8px"></h2>
+        <ul class="notes" id="d-notes"></ul>
+        <h3>Fix these first</h3>
+        <ul class="first" id="d-first"></ul>
+        <h3>All checks</h3>
+        <ul class="checks" id="d-checks"></ul>
+      </div>
+      <aside class="side">
+        <div class="box preview"><h3 style="margin-top:0" id="p-title">What the parser fills in</h3><dl id="p-contact"></dl>
+          <h3>Work history</h3><ul class="jobs" id="p-jobs"></ul>
+          <h3>Education</h3><ul class="jobs" id="p-schools"></ul>
+          <h3>Skills</h3><div class="chips" id="p-skills"></div></div>
+        <div class="box" id="kw-box" hidden><h3 style="margin-top:0">Job keywords</h3><p class="hint" style="margin:0 0 8px">Click a missing keyword you really have to add it to the improved version.</p><div class="chips" id="kw"></div></div>
+      </aside>
+    </div>
+
+    <div class="improve" id="improve">
+      <h2>Make an ATS-ready version</h2>
+      <p class="lede" style="margin-bottom:0">Rebuilds your CV as a clean, single-column DOCX with standard headings, applies the fixes your CV supports (nothing is invented), and adds the keywords you marked. Then compare the scores.</p>
+      <details class="review" id="review" open>
+        <summary><span>1. Check what we read from your CV</span> <span class="flag-count" id="review-count"></span></summary>
+        <p class="hint" style="margin:0 0 14px">PDFs do not store a CV's structure, so it is rebuilt from the text. Correct anything that is wrong; the new version is built only from what you see here, and the scores above update as you edit.</p>
+        <div id="review-body"></div>
+      </details>
+      <div class="fixes"><h3 style="margin-top:22px">2. Choose the changes</h3><div id="fix-options"></div></div>
+      <div class="row"><button class="btn solid" type="button" id="build">3. Build the ATS-ready version</button><span class="status err" id="build-blocked" role="alert"></span></div>
+      <div id="after" hidden>
+        <details><summary>Review the content of both downloads</summary><div id="export-preview" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></details>
+        <table class="compare num"><thead><tr><th>System</th><th class="num">Your file</th><th class="num">ATS-ready</th><th class="num">Change</th></tr></thead><tbody id="compare"></tbody></table>
+        <h3>What changed</h3><ul class="changes" id="changes"></ul>
+        <h3>Still worth doing yourself</h3><ul class="manual" id="manual"></ul>
+        <p class="hint" id="ready-note" role="status" style="margin-top:16px"></p>
+        <div class="row"><button class="btn solid" type="button" id="download">Download DOCX</button><button class="btn solid" type="button" id="download-pdf">Download PDF</button><button class="btn" type="button" id="save">Save to my résumés and edit</button><span class="status" id="save-status" role="status"></span></div>
+      </div>
+    </div>
+    <p class="disclaimer">Scores are estimates based on how each system parses and searches CVs. Employers configure these systems differently, and a person usually makes the final decision, so a clear, honest CV matters more than any score.</p>
+  </div>
+</div>
+<script type="module" src="/cv-assets/ats-checker.js"></script>
+</body></html>

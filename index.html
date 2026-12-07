@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Data Role Desk</title>
+<title>Job search | One Platform</title>
 <style>
 :root{font:16px/1.5 "Segoe UI",system-ui,sans-serif;color:#142923;background:#f0f3eb}
 *{box-sizing:border-box}body{margin:0}button,input,textarea{font:inherit}
@@ -12,7 +12,7 @@ header,section>div.split,.job-top,.controls{display:flex;align-items:center;just
 header{border-bottom:1px solid #cbd6cc;padding-bottom:18px}.wordmark{font-size:1.04rem;font-weight:800;letter-spacing:-.03em}.wordmark span{display:inline-block;width:12px;height:12px;background:#1f7452;border-radius:4px;margin-right:8px}.account{font-size:.87rem;color:#406156}
 .hero{background:#123c2f;color:#f8fff8;padding:clamp(23px,5vw,52px);margin:24px 0;border-radius:18px}
 h1,h2,h3,p{margin:0}h1{font-size:clamp(2.35rem,6.6vw,5.25rem);line-height:1;letter-spacing:-.075em;max-width:650px}.hero p{margin-top:16px;color:#dcf4e3;max-width:53ch}
-.markets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.country-row{margin:16px 0 4px}.markets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
 .role-field{width:100%;padding:11px 12px;border:1px solid #b9c9bd;border-radius:8px;background:#fff;color:inherit}
 .market{background:#fcfdf9;padding:16px;text-align:left;border:1px solid #b9c9bd;border-radius:10px;color:#173b2f;text-decoration:none}
 .market[aria-current=page]{background:#e2efd9;border-color:#36805b;box-shadow:inset 0 0 0 1px #36805b}.market strong,.market span{display:block}.market span,.muted{color:#4b6759;font-size:.9rem}
@@ -20,7 +20,7 @@ h1,h2,h3,p{margin:0}h1{font-size:clamp(2.35rem,6.6vw,5.25rem);line-height:1;lett
 button.primary,button.secondary,a.action{display:inline-block;cursor:pointer;border:1px solid #1f5a43;border-radius:7px;padding:8px 13px;font-weight:650;font-size:.9rem;text-decoration:none}
 .primary{background:#1b5b42;color:white}.secondary,a.action{background:#fff;color:#1b5b42}button:disabled{opacity:.6;cursor:default}
 .heading{margin-top:27px;border-bottom:1px solid #cad6cc;padding-bottom:10px}.heading h2{font-size:1.55rem;letter-spacing:-.04em}#status{margin-top:10px;min-height:1.5em}
-.filters{padding:14px 0;border-bottom:1px solid #cad6cc}.filter-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.filter-text{display:block;width:100%;margin-top:5px;padding:7px 8px;border:1px solid #b9c9bd;border-radius:6px;background:#fcfdf9;font:inherit}.fit{font-size:.8rem;font-weight:700;padding:2px 8px;border-radius:999px}.fit.high{background:#d6fa94}.fit.mid{background:#fdf0d5}.fit.low{background:#eee}.filter-foot span{display:flex;gap:16px;flex-wrap:wrap}.area-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:6px 0}.area-row select{padding:6px 8px;border:1px solid #b9c9bd;border-radius:6px;background:#fcfdf9;font:inherit}.filters{padding:14px 0;border-bottom:1px solid #cad6cc}.filter-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
 .filter-row label{font-size:.875rem;flex:1;min-width:122px;margin:0}
 .filter-row select{display:block;width:100%;margin-top:5px;padding:7px 25px 7px 8px;border:1px solid #b9c9bd;border-radius:6px;color:inherit;background:#fcfdf9;font:inherit}
 .filter-row select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#406156 50%),linear-gradient(135deg,#406156 50%,transparent 50%);background-position:calc(100% - 13px) 50%,calc(100% - 9px) 50%;background-size:4px 4px;background-repeat:no-repeat}
@@ -36,36 +36,55 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 </style>
 </head>
 <body>
+__PLATFORM_MENU__
 <main>
-<header><div class="wordmark"><span></span>Data Role Desk</div><div class="account"><a href="/enhance-cv">Enhance CV</a> <span id="account"></span> <button id="signout" type="button" class="secondary">Sign out</button></div></header>
-<section class="hero"><h1>Find your next role.</h1><p>Choose a country and search employer career boards by job title, city, or region.</p></section>
+<section class="hero"><h1>Job search</h1><p>Choose a country and search employer career boards by job title, city, or region.</p></section>
 <section aria-label="Job search">
-  <nav class="markets" aria-label="Country">
-    <a class="market" href="/germany" data-country="germany"><strong>Germany</strong><span>Berlin, Munich, and more</span></a>
-    <a class="market" href="/us" data-country="us"><strong>United States</strong><span>New York, California, and more</span></a>
-    <a class="market" href="/india" data-country="india"><strong>India</strong><span>Bengaluru, Mumbai, and more</span></a>
-  </nav>
+  <div class="country-row">
+    <label for="country-pick">Country</label>
+    <select id="country-pick" class="role-field">
+      <optgroup label="Most searched"><option value="germany">Germany</option><option value="us">United States</option><option value="india">India</option></optgroup>
+      <optgroup label="All countries" id="country-more"></optgroup>
+    </select>
+  </div>
   <form id="job-search">
   <label for="role">What role are you looking for?</label>
   <input class="role-field" id="role" name="role" placeholder="e.g. Product Manager, UX Designer, Registered Nurse" maxlength="100" required>
-  <label for="location">City or region <span class="muted">(optional)</span></label>
+  <div id="region-field" hidden><label for="region">Region or state <span class="muted">(optional)</span></label>
+  <input class="role-field" id="region" name="region" maxlength="100" placeholder="e.g. Ontario or England"></div>
+  <label for="location" id="location-label">City or region <span class="muted">(optional)</span></label>
   <input class="role-field" id="location" name="location" maxlength="100" placeholder="Search country-wide">
-  <label class="recent"><input id="recent" type="checkbox"> Posted in the last 48 hours</label>
+  <div class="area-row"><label for="area">Area</label><select id="area"><option value="city">This city only</option><option value="metro">City and surroundings</option><option value="state">Whole state / region</option></select>
+  <label class="recent"><input id="remote-wide" type="checkbox"> Include remote jobs open to this country</label></div>
+  <label class="recent" for="days">Posted within
+    <select id="days"><option value="">Any time</option><option value="1">the last 24 hours</option><option value="3">the last 3 days</option><option value="7">the last 7 days</option><option value="30">the last 30 days</option></select></label>
+  <input id="recent" type="checkbox" hidden>
   <div class="controls"><button id="search" type="submit" class="primary">Search employer boards</button><button id="saved" type="button" class="secondary">My applications</button></div>
   </form>
   <div class="split heading"><h2 id="heading">Germany search</h2><span id="count" class="muted"></span></div>
   <p id="status" role="status" class="muted">Enter a job title to search the selected country.</p>
+  <nav id="board-links" aria-label="Search regional job boards"></nav>
   <p id="coverage" class="muted"></p>
   <div id="filters" class="filters" role="group" aria-label="Filter job results" hidden>
     <div class="filter-row">
       <label>Work mode<select id="workMode"><option value="">All work modes</option></select></label>
       <label>Employment type<select id="employmentType"><option value="">All employment types</option></select></label>
       <label>Seniority<select id="seniority"><option value="">All levels</option></select></label>
+      <label>Experience<select id="experienceLevel"><option value="">Any experience</option></select></label>
       <label>Company<select id="company"><option value="">All companies</option></select></label>
       <label>Source<select id="source"><option value="">All sources</option></select></label>
-      <label>Sort by<select id="sort"><option value="relevance">Relevance</option><option value="newest">Newest first</option></select></label>
+      <label>Posting language<select id="language"><option value="">All languages</option></select></label>
+      <label>Visa or relocation<select id="visa"><option value="">Any</option></select></label>
     </div>
-    <div class="filter-foot"><label><input id="related" type="checkbox" checked> Include related roles</label><button id="clear-filters" type="button" class="secondary">Clear filters</button></div>
+    <div class="filter-row">
+      <label>Date posted<select id="posted"><option value="">Any time</option><option value="1">Last 24 hours</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+      <label>Minimum yearly salary<select id="salary"><option value="">Any salary</option></select></label>
+      <label>Must mention<input id="include" type="text" placeholder="e.g. Python, remote" class="filter-text"></label>
+      <label>Leave out<input id="exclude" type="text" placeholder="e.g. senior, German C1" class="filter-text"></label>
+      <label>Hide companies<input id="hide-companies" type="text" placeholder="comma separated" class="filter-text"></label>
+      <label>Sort by<select id="sort"><option value="relevance">Relevance</option><option value="newest">Newest first</option><option value="salary">Highest salary</option><option value="fit">Best fit to my résumé</option></select></label>
+    </div>
+    <div class="filter-foot"><span><label><input id="related" type="checkbox"> Include related roles</label> <label><input id="with-salary" type="checkbox"> Only jobs that show a salary</label></span><button id="clear-filters" type="button" class="secondary">Clear filters</button></div>
   </div>
   <div id="results"></div>
 </section>
@@ -90,14 +109,42 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;b
 <script>
 const $ = id => document.getElementById(id);
 const country = location.pathname.slice(1);
+// Germany, the US and India have their own sources and region-aware matching; every other country (/gb, /ca, …) uses
+// the worldwide sources with a region and a city field.
+const isWorld = !["germany", "us", "india"].includes(country);
 let active = false, drafting = false, jobs = [], showingSaved = false, searchedRole = "", searchedLocation = "";
 const labels = {germany:"Germany", us:"United States", india:"India"};
 const examples = {germany:"e.g. Berlin or Bavaria", us:"e.g. Seattle or California", india:"e.g. Bengaluru or Karnataka"};
 const current = new URLSearchParams(location.search);
 $("role").value = current.get("role")?.slice(0,100) || "";
 $("location").value = current.get("location")?.slice(0,100) || "";
-$("location").placeholder = examples[country];
-$("recent").checked = current.get("recent") === "1";
+$("location").placeholder = examples[country] || "Search the whole country";
+$("region").value = current.get("region")?.slice(0,100) || "";
+$("days").value = ["1","3","7","30"].includes(current.get("days")) ? current.get("days") : current.get("recent") === "1" ? "3" : "";
+$("country-pick").value = isWorld ? "" : country;
+$("region-field").hidden = !isWorld;
+document.querySelector(".area-row").style.display = isWorld ? "none" : "";  // its CSS display:flex would override "hidden"
+if (isWorld) $("location-label").innerHTML = 'City <span class="muted">(optional)</span>';
+// The full country list comes from the shared geography module.
+import("/cv-assets/job-geo.js").then(geo => {
+  const more = Object.entries(geo.worldCountries).sort((a, b) => a[1].name.localeCompare(b[1].name));
+  $("country-more").replaceChildren(...more.map(([code, c]) => new Option(c.name, code.toLowerCase())));
+  if (isWorld && geo.worldCountries[country.toUpperCase()]) {
+    const c = geo.worldCountries[country.toUpperCase()];
+    labels[country] = c.name;
+    $("country-pick").value = country;
+    $("location").placeholder = "e.g. " + c.cities.slice(0, 2).map(x => x.replace(/\w/g, l => l.toUpperCase())).join(" or ");
+    if (!jobs.length) $("heading").textContent = c.name + " search";
+  }
+}).catch(() => {});
+$("country-pick").addEventListener("change", () => {
+  const params = new URLSearchParams();
+  if ($("role").value.trim()) params.set("role", $("role").value.trim());
+  if ($("days").value) params.set("days", $("days").value);
+  location.href = "/" + $("country-pick").value + (params.size ? "?" + params : "");
+});
+$("area").value = ["metro", "state"].includes(current.get("area")) ? current.get("area") : "city";
+$("remote-wide").checked = current.get("remote") === "1";
 let applications = {};
 let accountStorageKey = "";
 function node(tag, value = "", css = "") {
@@ -122,32 +169,107 @@ async function api(url, data) {
 function button(name, handler) {
   const el = node("button", name, "secondary"); el.type = "button"; el.onclick = handler; return el;
 }
-const facets = {workMode:"All work modes",employmentType:"All employment types",seniority:"All levels",company:"All companies",source:"All sources"};
+const facets = {workMode:"All work modes",employmentType:"All employment types",seniority:"All levels",experienceLevel:"Any experience",company:"All companies",source:"All sources",language:"All languages",visa:"Any"};
 function sourcesOf(job) { return [job.source,...(job.alternates || []).map(x => x.source)].filter(Boolean); }
 function facetValues(job, key) {
   if (key === "source") return sourcesOf(job);
   return [job[key] || "Unspecified"];
 }
+// Each choice shows how many results it would leave, counted with the other filters applied.
 function setFilterChoices() {
   for (const [key,label] of Object.entries(facets)) {
     const control = $(key);
     const selected = control.value;
-    const values = [...new Set(jobs.flatMap(job => facetValues(job,key)))].sort((a,b) => a.localeCompare(b));
-    control.replaceChildren(new Option(label,""), ...values.map(value => new Option(value,value)));
+    const others = jobs.filter(job => passes(job, key));
+    // Experience bands keep their natural order (Fresher, 1–3, 3–5, 5+); other choices are alphabetical.
+    const bandOrder = ["Fresher (0–1 years)", "1–3 years", "3–5 years", "5+ years", "Unspecified"];
+    const values = [...new Set(jobs.flatMap(job => facetValues(job,key)))].sort((a,b) => key === "experienceLevel" ? bandOrder.indexOf(a) - bandOrder.indexOf(b) : a.localeCompare(b));
+    control.replaceChildren(new Option(label,""), ...values.map(value =>
+      new Option(value + " (" + others.filter(job => facetValues(job,key).includes(value)).length + ")", value)));
     if (values.includes(selected)) control.value = selected;
   }
+  // Salary steps in the currency most results use.
+  const currencies = jobs.map(job => job.salaryCurrency).filter(Boolean);
+  const currency = currencies.sort((a,b) => currencies.filter(c => c === b).length - currencies.filter(c => c === a).length)[0] || {india:"INR",us:"USD"}[country] || "EUR";
+  const steps = {EUR:[30000,40000,50000,60000,70000,80000,100000], USD:[50000,75000,100000,125000,150000,200000], INR:[300000,600000,1000000,1500000,2500000,4000000], GBP:[30000,40000,50000,70000,90000]}[currency];
+  const symbol = {EUR:"€",USD:"$",INR:"₹",GBP:"£"}[currency];
+  const chosen = $("salary").value;
+  $("salary").replaceChildren(new Option("Any salary",""), ...steps.map(step =>
+    new Option(symbol + (currency === "INR" ? (step/100000) + " LPA" : (step/1000) + "k") + "+", currency + ":" + step)));
+  if ([...$("salary").options].some(o => o.value === chosen)) $("salary").value = chosen;
+}
+const listOf = id => $(id).value.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+// Applies every filter except the one named in `skip` (used for the counts beside each choice).
+function passes(job, skip = "") {
+  if (!$("related").checked && job.match === "Related role") return false;
+  if (!Object.keys(facets).every(key => key === skip || !$(key).value || facetValues(job,key).includes($(key).value))) return false;
+  const days = Number($("posted").value);
+  if (days && !(Date.parse(job.posted) >= Date.now() - days * 86400000)) return false;
+  const [currency, minimum] = $("salary").value.split(":");
+  if (minimum && !(job.salaryCurrency === currency && job.salaryMin >= Number(minimum))) return false;
+  if ($("with-salary").checked && !job.salaryMin && !job.salary) return false;
+  const text = (job.title + " " + job.company + " " + (job.description || "")).toLowerCase();
+  if (!listOf("include").every(word => text.includes(word))) return false;
+  if (listOf("exclude").some(word => (job.title + " " + (job.description || "")).toLowerCase().includes(word))) return false;
+  if (listOf("hide-companies").some(name => String(job.company || "").toLowerCase().includes(name))) return false;
+  return true;
+}
+// Fit to the signed-in user's résumé: the share of the posting's most frequent meaningful words that the résumé uses.
+let resumeWords = null;
+const fitStop = new Set("the and for with you your our are will this that from have has into who what about their they them were been more most must role team work working experience years year ability skills strong good knowledge including such well able other within across using use based new help make job jobs company candidates candidate apply please also all any can may our we as at by an or of to in on is be it if not".split(" "));
+function tokens(text) { return (String(text).toLowerCase().match(/[a-zäöüß][a-zäöüß+#.\/-]{2,}/g) || []).filter(w => !fitStop.has(w)); }
+async function loadResumeWords() {
+  if (resumeWords) return resumeWords;
+  try {
+    const data = await (await fetch("/api/studio/resume", {headers:{Accept:"application/json"}})).json();
+    const doc = data.document || {};
+    const parts = [doc.personal && Object.values(doc.personal).join(" "), doc.summary,
+      ...(doc.sections || []).flatMap(s => [s.title, s.text, ...(s.items || []).flatMap(i => Object.values(i))])];
+    resumeWords = new Set(tokens(parts.filter(Boolean).join(" ")));
+  } catch { resumeWords = new Set(); }
+  return resumeWords;
+}
+function fitOf(job) {
+  if (!resumeWords || !resumeWords.size) return null;
+  if (job.fit !== undefined) return job.fit;
+  const counts = new Map();
+  for (const word of tokens(job.title + " " + job.title + " " + (job.description || ""))) counts.set(word, (counts.get(word) || 0) + 1);
+  const top = [...counts.entries()].sort((a,b) => b[1] - a[1]).slice(0, 30).map(([w]) => w);
+  job.fit = top.length ? Math.round(100 * top.filter(w => resumeWords.has(w)).length / top.length) : 0;
+  return job.fit;
 }
 function filteredJobs() {
-  const results = jobs.filter(job =>
-    ($("related").checked || job.match !== "Related role") &&
-    Object.keys(facets).every(key => !$(key).value || facetValues(job,key).includes($(key).value)));
-  if ($("sort").value === "newest") results.sort((a,b) => (Date.parse(b.posted)||0) - (Date.parse(a.posted)||0));
+  const results = jobs.filter(job => passes(job));
+  const by = $("sort").value;
+  if (by === "newest") results.sort((a,b) => (Date.parse(b.posted)||0) - (Date.parse(a.posted)||0));
+  if (by === "salary") results.sort((a,b) => (b.salaryMin||0) - (a.salaryMin||0));
+  if (by === "fit") results.sort((a,b) => (fitOf(b)||0) - (fitOf(a)||0));
   return results;
 }
+const filterIds = [...Object.keys(facets),"posted","salary","include","exclude","hide-companies","sort"];
 function clearFilters() {
-  for (const key of Object.keys(facets)) $(key).value = "";
-  $("related").checked = true;
-  $("sort").value = "relevance";
+  for (const id of filterIds) $(id).value = id === "sort" ? "relevance" : "";
+  $("related").checked = false;
+  $("with-salary").checked = false;
+}
+// Filters are kept in the address, so a filtered search can be reloaded or shared.
+function saveFiltersToUrl() {
+  const params = new URLSearchParams(location.search);
+  for (const id of filterIds) { const v = $(id).value; if (v && !(id === "sort" && v === "relevance")) params.set("f_" + id, v); else params.delete("f_" + id); }
+  if ($("related").checked) params.set("f_related","1"); else params.delete("f_related");
+  if ($("with-salary").checked) params.set("f_salaryonly","1"); else params.delete("f_salaryonly");
+  history.replaceState(null, "", location.pathname + (params.toString() ? "?" + params : ""));
+}
+function restoreFiltersFromUrl() {
+  const params = new URLSearchParams(location.search);
+  for (const id of filterIds) {
+    const v = params.get("f_" + id);
+    if (v === null) continue;
+    if ($(id).tagName === "SELECT" && ![...$(id).options].some(o => o.value === v)) $(id).append(new Option(v, v));
+    $(id).value = v;
+  }
+  $("related").checked = params.get("f_related") === "1";
+  $("with-salary").checked = params.get("f_salaryonly") === "1";
 }
 function render() {
   $("heading").textContent = showingSaved ? "Applications on this device" : [searchedRole || "Jobs", searchedLocation || labels[country]].join(" · ");
@@ -160,13 +282,17 @@ function render() {
     const card = node("article", "", "job"), top = node("div", "", "job-top");
     top.append(node("h3", job.title), node("span", [job.source,job.match].filter(Boolean).join(" · "), "muted"));
     card.append(top, node("p",[job.company,job.location,job.posted && new Date(job.posted).toLocaleDateString()].filter(Boolean).join(" · "),"muted"));
-    const tags = [job.workMode,job.employmentType,job.seniority].filter(value => value && value !== "Unspecified");
+    const tags = [job.workMode,job.employmentType,job.seniority,job.language && job.language !== "Unspecified" && job.language + " posting",
+      job.visa === "Offered" && "Visa or relocation support", job.applyEmail && "Apply by email"].filter(value => value && value !== "Unspecified");
+    const fit = fitOf(job);
+    if (fit !== null) top.append(node("span", "Fit " + fit + "%", "fit " + (fit >= 60 ? "high" : fit >= 35 ? "mid" : "low")));
     if (tags.length) {
       const row = node("div","","tags");
       row.append(...tags.map(tag => node("span",tag,"tag")));
       card.append(row);
     }
-    if (job.salary || job.experience) card.append(node("p",[job.salary,job.experience].filter(Boolean).join(" · "),"muted"));
+    const pay = job.salary || (job.salaryMin ? "From " + ({EUR:"€",USD:"$",INR:"₹",GBP:"£"}[job.salaryCurrency] || "") + job.salaryMin.toLocaleString() + " a year" : "");
+    if (pay || job.experience) card.append(node("p",[pay,job.experience].filter(Boolean).join(" · "),"muted"));
     if (Array.isArray(job.skills) && job.skills.length) card.append(node("p",job.skills.slice(0,8).join(", "),"muted"));
     const actions = node("div", "", "buttons");
     const link = node("a","View employer posting","action");
@@ -179,6 +305,20 @@ function render() {
         other.href = item.url; other.target = "_blank"; other.rel = "noopener noreferrer"; links.append(other);
       }
       details.append(links); card.append(details);
+    }
+    if (job.description?.trim()) {
+      const excerpt = node("details");
+      excerpt.append(node("summary","Read job description"),node("p",job.description));
+      card.append(excerpt);
+    }
+    if (job.url || job.description?.trim()) {
+      for (const [label,path] of [["Use in Enhance CV","/enhance-cv"],["Write cover letter","/cover-letter"]]) {
+        actions.append(button(label, () => {
+          const key = "posting-" + crypto.randomUUID();
+          sessionStorage.setItem(key,JSON.stringify({title:job.title,company:job.company,description:job.description,url:job.url}));
+          location.assign(path + "?posting=" + key);
+        }));
+      }
     }
     if (!showingSaved && country !== "germany") {
       if (active && drafting) actions.append(button("Tailor documents", () => {
@@ -199,8 +339,41 @@ function render() {
   if (showingSaved && !available.length) $("results").append(node("p","No submissions recorded on this device.","empty"));
   if (!showingSaved && jobs.length && !available.length) $("results").append(node("p","No jobs match these filters. Clear a filter to see more results.","empty"));
 }
-for (const id of [...Object.keys(facets),"sort","related"]) $(id).addEventListener("change",render);
-$("clear-filters").onclick = () => { clearFilters(); render(); };
+function refilter() { setFilterChoices(); saveFiltersToUrl(); render(); }
+for (const id of [...Object.keys(facets),"posted","salary","related","with-salary"]) $(id).addEventListener("change",refilter);
+let filterTimer;
+for (const id of ["include","exclude","hide-companies"]) $(id).addEventListener("input",() => { clearTimeout(filterTimer); filterTimer = setTimeout(refilter, 200); });
+$("sort").addEventListener("change", async () => { if ($("sort").value === "fit") { await loadResumeWords(); for (const job of jobs) delete job.fit; } refilter(); });
+restoreFiltersFromUrl();
+if ($("sort").value === "fit") loadResumeWords().then(render);
+$("clear-filters").onclick = () => { clearFilters(); refilter(); };
+function updateBoardLinks() {
+  const role = $("role").value.trim();
+  const city = $("location").value.trim();
+  const slug = value => encodeURIComponent(value.toLowerCase().replace(/\s+/g,"-"));
+  const keywords = encodeURIComponent([role,city].filter(Boolean).join(" "));
+  const links = country === "germany" ? [
+    ["XING","https://www.xing.com/jobs/search?keywords="+keywords],
+    ["Indeed","https://de.indeed.com/jobs?"+new URLSearchParams({q:role,l:city})],
+    ["StepStone","https://www.stepstone.de/jobs/"+(slug(role)||"jobs")+"/in-"+slug(city||"deutschland")],
+    ["DEVjobs","https://en.devjobs.de/jobs/"+slug(role)],
+  ] : country === "india" ? [
+    ["Naukri","https://www.naukri.com/"+slug(role||"all")+"-jobs"+(city?"-in-"+slug(city):"")],
+    ["Foundit","https://www.foundit.in/search/"+slug(role||"all")+"-jobs"+(city?"-in-"+slug(city):"")],
+    ["Shine","https://www.shine.com/job-search/"+slug(role||"all")+"-jobs"+(city?"-in-"+slug(city):"")],
+    ["Internshala","https://internshala.com/jobs/"+(role?slug(role)+"-":"")+"jobs"+(city?"-in-"+slug(city):"")+"/"],
+  ] : [];
+  const nav = $("board-links");
+  nav.replaceChildren();
+  if (links.length) nav.append("Search on ");
+  links.forEach(([label,url],i) => {
+    const link=document.createElement("a"); link.textContent=label; link.href=url; link.target="_blank"; link.rel="noopener noreferrer";
+    if(i) nav.append(" · "); nav.append(link);
+  });
+}
+$("role").addEventListener("input",updateBoardLinks);
+$("location").addEventListener("input",updateBoardLinks);
+updateBoardLinks();
 function updateCountryLinks() {
   const params = new URLSearchParams();
   if ($("role").value.trim()) params.set("role", $("role").value.trim());
@@ -219,25 +392,32 @@ $("job-search").onsubmit = async ev => {
   const role = $("role").value.trim();
   if (!role) { $("status").textContent = "Enter a job title to search."; $("role").focus(); return; }
   const city = $("location").value.trim();
-  showingSaved = false; jobs = []; searchedRole = role; searchedLocation = city; clearFilters(); render();
+  const searchLocation = [city, isWorld ? $("region").value.trim() : ""].filter(Boolean).join(", ");
+  showingSaved = false; jobs = []; searchedRole = role; searchedLocation = searchLocation; render();
   const params = new URLSearchParams({role});
   if (city) params.set("location",city);
-  if ($("recent").checked) params.set("recent","1");
+  if ($("days").value) params.set("days",$("days").value);
+  if (isWorld && $("region").value.trim()) params.set("region",$("region").value.trim());
+  if (!isWorld && city && $("area").value !== "city") params.set("area",$("area").value);
+  if ($("remote-wide").checked) params.set("remote","1");
+  // Keep the result filters (f_ parameters) in the address across searches and reloads.
+  for (const [key,value] of new URLSearchParams(location.search)) if (key.startsWith("f_")) params.set(key,value);
   history.replaceState(null,"","/" + country + "?" + params);
   params.set("country",country);
   $("search").disabled = true; $("status").textContent = "Checking job sources…"; $("status").className = "muted";
   $("coverage").textContent = "";
   try {
     const data = await api("/api/jobs?" + params);
-    if (showingSaved || searchedRole !== role || searchedLocation !== city) return;
+    if (showingSaved || searchedRole !== role || searchedLocation !== searchLocation) return;
     if (data.redirect) { location.replace(data.redirect); return; }
     jobs = data.jobs;
     setFilterChoices();
+    saveFiltersToUrl();
     const summary = jobs.length ? "Showing title matches and related roles." : "No matching jobs from the connected sources. Try a broader title or clear the city filter.";
     const notes = [data.failed && `${data.failed} source(s) unavailable.`, data.partial && `${data.partial} source(s) returned partial results.`].filter(Boolean);
     $("status").textContent = [summary,...notes].join(" ");
     $("coverage").textContent = `${data.checked} sources checked: ${data.providers.join(", ")}.` +
-      (country === "india" && !data.broaderSearch ? " India aggregator accounts are not connected to this pilot yet." : "");
+      (!data.broaderSearch ? " No broad-search aggregator returned results for this request." : "");
     render();
   } catch (e) { $("status").textContent = e.message; $("status").className = "error"; }
   finally { $("search").disabled = false; }
@@ -252,16 +432,12 @@ $("draft-form").onsubmit = async ev => {
   finally { $("generate").disabled = false; }
 };
 $("close").onclick = () => { $("profile").value = ""; $("draft").close(); };
-$("signout").onclick = async () => {
-  $("signout").disabled = true;
-  try { await api("/api/logout",{}); location.replace("/"); }
-  catch(error) { $("account").textContent = error.message; $("signout").disabled = false; }
-};
 api("/api/account").then(account => {
   active = account.active; drafting = account.drafting;
   accountStorageKey = "desk-applications:" + account.storageKey;
   try { applications = JSON.parse(localStorage.getItem(accountStorageKey) || "{}"); } catch {}
-  $("account").textContent = account.displayName + (active ? " · Monthly subscriber" : "");
+  $("account").textContent = account.displayName;
+  if(active) $("plan").textContent = "Monthly subscription active.";
   render();
   if (!account.billing) return;
   $("subscribe").textContent = active ? "Manage subscription" : "Open test checkout";
@@ -270,7 +446,7 @@ api("/api/account").then(account => {
     try { location.href = (await api(active ? "/api/portal" : "/api/checkout",{})).url; }
     catch(e) { $("plan").textContent = e.message; $("subscribe").disabled = false; }
   };
-}).catch(e => { $("account").textContent = e.message; });
+}).catch(e => { $("plan").textContent = e.message; });
 render();
 if ($("role").value) $("job-search").requestSubmit();
 </script>
