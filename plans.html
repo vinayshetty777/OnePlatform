@@ -1,5 +1,15 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One Platform Pro</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#173b33;font:16px/1.5 system-ui}main{max-width:980px;margin:3rem auto;padding:0 20px}h1{font:normal clamp(38px,6vw,66px)/1 Georgia,serif}fieldset{border:0;padding:0}select,button{padding:.75rem;font:inherit;border:1px solid #718578;border-radius:8px}button{background:#1c5141;color:white;cursor:pointer}#offers{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;margin:20px 0}article{background:white;border:1px solid #cbd6cc;border-radius:14px;padding:16px}article strong{display:block;font-size:1.55rem}article button{width:100%}a{color:#175443}
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#173b33;font:16px/1.5 system-ui}main{max-width:980px;margin:3rem auto;padding:0 20px}h1{font:normal clamp(38px,6vw,66px)/1 Georgia,serif}fieldset{border:0;padding:0}select,button{padding:.75rem;font:inherit;border:1px solid #718578;border-radius:8px}button{background:#1c5141;color:white;cursor:pointer}#offers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:24px 0}
+#offers article{display:flex;flex-direction:column;min-width:0;background:#fffefa;border:1px solid #cbd6cc;border-radius:16px;padding:20px 16px}
+#offers h2{margin:0 0 18px;font:600 1rem/1.3 "Segoe UI",sans-serif;color:#3b6255}
+.rate{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+.rate strong{font:500 clamp(2.45rem,3.8vw,3.15rem)/1.08 "Baskervville",Georgia,serif;font-variant-numeric:lining-nums;letter-spacing:-.055em;white-space:nowrap}
+.rate small{font:500 .85rem/1.2 "Segoe UI",sans-serif;color:#4d6458}
+.total{margin:7px 0 22px;color:#425b50;font:400 .9rem/1.45 "Segoe UI",sans-serif}
+#offers button{margin-top:auto;width:100%;font-size:.92rem}#offers button:disabled{background:#e8ede7;color:#526357;border-color:#cdd7cb;cursor:default}
+@media(max-width:850px){#offers{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:490px){#offers{grid-template-columns:1fr}#offers article{padding:20px}#offers h2{margin-bottom:10px}.rate strong{font-size:3rem}}
+a{color:#175443}
 </style></head><body>__PLATFORM_MENU__<main><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically.</p>
 <label>Billing country <select id="market"><option value="IN">India</option><option value="DE">Germany</option></select></label><p role="status" id="status"></p><div id="offers"></div><a href="/ats-checker">Open ATS checker</a></main>
 <script type="module">
@@ -12,10 +22,15 @@ if(!response.ok){status.textContent="Unable to load plans. Refresh to try again.
  else if(arg)status.textContent="Payment confirmation is pending. Refresh to check again.";
  market.value=data.market;
  function render(){offers.replaceChildren();for(const plan of data.offers.filter(o=>o.market===market.value)){
- const money=n=>new Intl.NumberFormat(plan.market==="IN"?"en-IN":"de-DE",{style:"currency",currency:plan.currency}).format(n/100);
+ const money=n=>new Intl.NumberFormat(plan.market==="IN"?"en-IN":"de-DE",{style:"currency",currency:plan.currency,minimumFractionDigits:plan.currency==="INR"?0:2}).format(n/100);
  const card=document.createElement("article");
- for(const [tag,value] of [["h2",plan.months+" month"+(plan.months===1?"":"s")],["strong",money(plan.amount)],["p",money(plan.amount/plan.months)+" per month equivalent"]]){
- const node=document.createElement(tag);node.textContent=value;card.append(node);}
+ const term=document.createElement("h2");term.textContent=plan.months+" month"+(plan.months===1?"":"s");
+ const rate=document.createElement("div");rate.className="rate";
+ const amount=document.createElement("strong");amount.textContent=money(plan.amount/plan.months);
+ const unit=document.createElement("small");unit.textContent="/month";
+ rate.append(amount,unit);
+ const total=document.createElement("p");total.className="total";total.textContent=money(plan.amount)+" total, paid upfront";
+ card.append(term,rate,total);
  const btn=document.createElement("button");btn.textContent=data.active?"Pro active":plan.available?"Pay "+money(plan.amount):"Checkout unavailable";btn.disabled=data.active || !plan.available;
  let attempt=crypto.randomUUID();
  btn.onclick=async()=>{btn.disabled=true;try{const r=await fetch("/api/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({market:plan.market,months:plan.months,id:attempt})});const result=await r.json();if(!r.ok)throw Error(result.error);location.assign(result.url);}catch(e){status.textContent=e.message;btn.disabled=false;}};
