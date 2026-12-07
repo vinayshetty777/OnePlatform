@@ -120,11 +120,12 @@ function save(){
 }
 function progress(){
   const done=guide.questions.filter((q,i)=>draft.notes[i]?.answer?.trim() && draft.notes[i]?.checks?.length===review.length).length;
+  $("meter").max=guide.questions.length; $("meter").value=done;
   $("progress").textContent=done+" of "+guide.questions.length+" answers written and self-reviewed.";
 }
 function question(){
   const [round,prompt,cue,follow,evidence]=guide.questions[index];
-  $("question-index").value=String(index);$("round").textContent=round;$("prompt").textContent=prompt;
+  $("question-index").value=String(index);$("round").textContent=`Question ${index+1} of ${guide.questions.length} · ${round}`;$("prompt").textContent=prompt;
   $("cue").textContent=cue;$("follow").textContent="Follow-up: "+follow;
   const answer=answerFor(guide.questions[index],guide.source,guide.role);
   const star=starAnswer(guide.questions[index],answer.fact);
@@ -161,7 +162,7 @@ function render(){
   guide=makeGuide(draft.data);
   if(draft.aiQuestions?.length) guide.questions.push(...draft.aiQuestions);
   index=Math.min(draft.index || 0,guide.questions.length-1);
-  $("guide").hidden=false;$("empty").hidden=true;$("heading").textContent=guide.role;
+  $("resume-practice").hidden=false;$("heading").textContent=guide.role;
   $("context").textContent=[guide.company,guide.questions.length+" practice questions",draft.aiQuestions?.length && draft.aiQuestions.length+" tailored by "+draft.model].filter(Boolean).join(" · ");
   $("brief").replaceChildren();lines("brief","Priorities from the posting",guide.requirements,"Add the job description to see specific responsibilities here.");
   lines("brief","Examples to prepare",guide.examples,"Add your résumé or project notes to connect your answers to real work.");
@@ -216,7 +217,7 @@ $("build-guide").onclick=()=>act(async()=>{
       message="Standard practice guide ready. AI questions are unavailable: "+error.message+" Build again to retry.";
     }
   }
-  render();save();status(message);$("heading").focus();
+  render();save();status("");$("practice-status").textContent=message;location.hash="practice";
 });
 function go(i){index=i;draft.index=i;question();save();}
 $("question-index").onchange=e=>go(Number(e.target.value));
@@ -247,9 +248,23 @@ await act(async()=>{
   }
 });
 
+function showView(focus=false){
+  const practice=Boolean(guide && location.hash==="#practice");
+  if(!guide && location.hash==="#practice") history.replaceState(null,"",location.pathname+location.search);
+  $("materials").hidden=practice;
+  $("setup-banner").hidden=practice;
+  $("practice-view").hidden=!practice;
+  if(focus){
+    $(practice?"heading":"materials-heading").focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+}
+window.addEventListener("hashchange",()=>showView(true));
+showView();
+
 $("clear-practice").onclick=()=>{
   if(!confirm("Clear this guide, its source text and your practice notes from this device?"))return;
   try { if(key)localStorage.removeItem(key); } catch { status("Could not clear the saved guide on this device.");return; }
-  guide=null;draft={};index=0;fill({});$("source").value="";$("guide").hidden=true;$("empty").hidden=false;
+  guide=null;draft={};index=0;fill({});$("source").value="";$("resume-practice").hidden=true;$("practice-status").textContent="";location.hash="materials";
   $("answer").value="";status("Practice cleared.");
 };

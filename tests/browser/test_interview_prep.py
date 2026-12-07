@@ -17,11 +17,16 @@ with sync_playwright() as pw:
     page.locator("#link").fill("https://example.com/product-analyst")
     page.locator("#build-guide").click()
     expect(page.locator("#heading")).to_have_text("Product Analyst")
+    expect(page.locator("#materials")).to_be_hidden()
     page.locator("#question-index").select_option("2")
     expect(page.locator("#prompt")).to_contain_text("Activation")
     page.locator("#answer").fill("I would segment new users by checkout step and compare event counts.")
     for checkbox in page.locator("#checks input").all(): checkbox.check()
     expect(page.locator("#progress")).to_contain_text(re.compile(r"1 of [789]"))
+    page.go_back()
+    expect(page.locator("#materials")).to_be_visible()
+    page.go_forward()
+    expect(page.locator("#practice-view")).to_be_visible()
     page.reload()
     expect(page.locator("#answer")).to_have_value(re.compile("segment new users"))
     expect(page.locator("#progress")).to_contain_text(re.compile(r"1 of [789]"))
@@ -45,7 +50,7 @@ with sync_playwright() as pw:
     expect(page.locator("#prompt")).to_contain_text("pipeline")
     page.locator("#clear-practice").click()
     page.reload()
-    expect(page.locator("#empty")).to_be_visible()
+    expect(page.locator("#materials")).to_be_visible()
     project={"document":{"personal":{"name":"Sam Example","headline":"Product Analyst"},"sections":[]},
              "job":"Measure checkout conversion and design experiments for the product team."}
     page.route("**/api/resume-projects",lambda r:r.fulfill(json={"projects":[{"name":"Checkout"}]}))
@@ -70,7 +75,7 @@ with sync_playwright() as pw:
     page.locator("#use-answer").click()
     expect(page.locator("#answer")).to_have_value(re.compile("ledger"))
     expect(page.locator("#use-answer")).to_be_disabled()
-    expect(page.locator("#status")).to_contain_text("Model offline")
+    expect(page.locator("#practice-status")).to_contain_text("Model offline")
     calls=[]
     def generate(route):
         body=route.request.post_data_json
@@ -80,10 +85,12 @@ with sync_playwright() as pw:
             "How did you reconcile Kafka events with the ledger?","Explain the reconciliation.",
             "Which duplicates did you find?",""]]})
     page.route("**/api/draft",generate)
+    page.get_by_text("Edit materials",exact=True).click()
     page.locator("#build-guide").click()
     expect(page.locator("#prompt")).to_contain_text("ledger")
     page.reload()
     expect(page.locator("#context")).to_contain_text("tailored by fixture")
+    page.get_by_text("Edit materials",exact=True).click()
     page.locator("#build-guide").click()
     expect(page.locator("#prompt")).to_contain_text("ledger")
     assert len(calls)==1
