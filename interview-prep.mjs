@@ -1,3 +1,4 @@
+import {validGuide} from "/cv-assets/interview-contract.mjs";
 import {extractCvText} from "/cv-assets/studio-ui.js";
 import {sources,answerFor,starAnswer} from "/cv-assets/interview-answers.mjs";
 import {detectDomain, keywordMatch, keywordTokens, migrateResume, parseCv, postingCompany, postingTerms, postingTitle, resumeText} from "/cv-assets/studio-core.js";
@@ -123,10 +124,8 @@ function progress(){
   $("meter").max=guide.questions.length; $("meter").value=done;
   $("progress").textContent=done+" of "+guide.questions.length+" answers written and self-reviewed.";
 }
-function question(){
-  const [round,prompt,cue,follow,evidence]=guide.questions[index];
-  $("question-index").value=String(index);$("round").textContent=`Question ${index+1} of ${guide.questions.length} · ${round}`;$("prompt").textContent=prompt;
-  for(const id of ["guidance","example","citations","self-review"]) $(id).open=false;
+function standardAnswer(item){
+  const [round,prompt,cue,follow]=item;
   const quotesPosting=round==="Role fit" && guide.requirements.includes(cue);
   $("posting-excerpt").hidden=!quotesPosting;
   $("posting-excerpt").textContent=quotesPosting ? cue : "";
@@ -150,6 +149,31 @@ function question(){
   $("job-source").textContent=answer.requirement ? "Posting: “"+answer.requirement+"”" : "No posting excerpt available.";
   $("resume-source").textContent=answer.fact ? "Résumé"+(answer.fact.context?" · "+answer.fact.context:"")+": “"+answer.fact.line+"”" : "No supporting résumé example selected.";
   if(star?.length && guide.questions[index][5]) $("resume-source").textContent=star.filter(s=>s.text).map(s=>s.label+": “"+s.text+"”").join(" · ") || "Add a real incident from your experience.";
+  return startingNotes;
+}
+function question(){
+  const item=guide.questions[index];
+  const generated=!Array.isArray(item);
+  const title=generated ? item.question : item[1];
+  $("question-index").value=String(index);
+  $("round").textContent=`Question ${index+1} of ${guide.questions.length}`+(generated?"":" · "+item[0]);
+  $("prompt").textContent=title;
+  for(const id of ["guidance","example","citations","self-review"]) $(id).open=false;
+  $("guidance").hidden=generated;
+  let startingNotes;
+  if(generated){
+    $("posting-excerpt").hidden=true;
+    $("example").hidden=false;
+    $("sample-heading").textContent="Sample answer in my own voice";
+    $("star").hidden=true;
+    $("spoken").hidden=false;
+    $("spoken").textContent=item.answer;
+    $("resume-source").textContent=item.resumeEvidence ? "Résumé: “"+item.resumeEvidence+"”" : "Hypothetical approach to a role requirement.";
+    $("job-source").textContent="Job description: “"+item.jobEvidence+"”";
+    startingNotes=item.answer;
+  }else{
+    startingNotes=standardAnswer(item);
+  }
   $("use-answer").hidden=!startingNotes;
   $("use-answer").disabled=Boolean(notes().answer.trim());
   $("use-answer").onclick=()=>{if(notes().answer.trim())return;$("answer").value=startingNotes;$("answer").dispatchEvent(new Event("input"));$("answer").focus();};
@@ -164,7 +188,8 @@ function question(){
 }
 function render(){
   guide=makeGuide(draft.data);
-  if(draft.aiQuestions?.length) guide.questions.push(...draft.aiQuestions);
+  if(draft.version===2) guide.questions=draft.aiQuestions;
+  else if(draft.aiQuestions?.length) guide.questions.push(...draft.aiQuestions);
   index=Math.min(draft.index || 0,guide.questions.length-1);
   $("resume-practice").hidden=false;$("heading").textContent=guide.role;
   $("context").textContent=[guide.company,guide.questions.length+" practice questions",draft.aiQuestions?.length && draft.aiQuestions.length+" tailored by "+draft.model].filter(Boolean).join(" · ");
@@ -180,7 +205,7 @@ function render(){
   for(const text of ["Before: pick two requirements and pair each with a concrete example. Check the employer’s own description of its product or service.","Rehearse: give your introduction aloud, work through the role exercise, then practice the follow-up without reading your notes.","During: clarify assumptions, outline your approach, and pause for the interviewer’s questions. Ask how the team defines success.","After: record what you were asked, note one answer to improve, and follow up on any information you promised."]){
     const li=document.createElement("li");li.textContent=text;$("plan").append(li);
   }
-  $("question-index").replaceChildren(...guide.questions.map((q,i)=>new Option((i+1)+". "+q[0]+(["Evidence","Ownership","Collaboration","Reflection"].includes(q[0])?" · STAR":""),String(i))));
+  $("question-index").replaceChildren(...guide.questions.map((q,i)=>new Option((i+1)+". "+(Array.isArray(q) ? q[0] : q.question),String(i))));
   question();
 }
 async function act(fn){
@@ -207,18 +232,22 @@ $("build-guide").onclick=()=>act(async()=>{
     draft={data,index:0,notes:{}};
   }
   let message="Guide ready.";
-  if(data.resume.length>=25 && data.job.length>=25 && !draft.aiQuestions?.length){
+  if(data.resume.length>=25 && data.job.length>=25 && draft.version!==2){
     status("Reading your résumé and the role requirements to write interview questions…");
     try {
       const result=await request("/api/draft",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({kind:"interview",profile:data.resume,job:data.job,role:data.role})});
-      if(!result.questions?.length)throw Error("No questions returned.");
+      if(result.version!==2 || !validGuide({questions:result.questions},data.resume,data.job))throw Error("Incomplete interview guide.");
+      if(Object.values(draft.notes).some(n=>n.answer || n.checks.length) &&
+          !confirm("Replace the current practice questions and notes with your new tailored interview?"))return;
+      draft.notes={};
+      draft.version=2;
       draft.aiQuestions=result.questions;
       draft.model=result.model;
-      draft.index=makeGuide(data).questions.length;
+      draft.index=0;
       message="Your tailored questions are ready.";
     }catch(error){
-      message="Standard practice guide ready. AI questions are unavailable: "+error.message+" Build again to retry.";
+      message="Showing the offline practice guide. Agent answers are unavailable. "+error.message;
     }
   }
   render();save();status("");$("practice-status").textContent=message;location.hash="practice";

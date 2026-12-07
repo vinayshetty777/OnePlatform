@@ -88,9 +88,11 @@ with sync_playwright() as pw:
         body=route.request.post_data_json
         assert body["kind"]=="interview" and "ledger" in body["profile"] and "Kafka" in body["job"]
         calls.append(body)
-        route.fulfill(json={"model":"fixture","questions":[["Interview practice",
-            "How did you reconcile Kafka events with the ledger?","Explain the reconciliation.",
-            "Which duplicates did you find?",""]]})
+        route.fulfill(json={"model":"fixture","version":2,"questions":[
+            {"question":f"How would you reconcile ledger discrepancy {i}?",
+             "answer":f"I would investigate discrepancy {i} by comparing the ledger with the SQL join totals.",
+             "jobEvidence":"Debug SQL joins that inflate order totals.", "resumeEvidence":"Reconciled SQL joins against the ledger"}
+            for i in range(9)]})
     page.route("**/api/draft",generate)
     page.get_by_text("Edit materials",exact=True).click()
     page.locator("#build-guide").click()
@@ -101,14 +103,13 @@ with sync_playwright() as pw:
     page.locator("#build-guide").click()
     expect(page.locator("#prompt")).to_contain_text("ledger")
     assert len(calls)==1
-    page.locator("#question-index").select_option(label=page.locator("#question-index option").filter(has_text="Evidence").inner_text())
-    expect(page.locator("#sample-heading")).to_have_text("Sample STAR answer")
-    expect(page.locator("#star")).to_be_hidden()
+    expect(page.locator("#question-index option")).to_have_count(9)
+    page.locator("#question-index").select_option("8")
+    expect(page.locator("#guidance")).to_be_hidden()
     page.locator("#sample-heading").click()
-    assert "Action" in page.locator("#star dt").all_text_contents()
-    assert "Add your detail" not in page.locator("#star").inner_text()
+    expect(page.locator("#spoken")).to_have_text("I would investigate discrepancy 8 by comparing the ledger with the SQL join totals.")
     page.locator("#use-answer").click()
-    expect(page.locator("#answer")).to_have_value(re.compile(r"Action:.*(?:Kafka|ledger)",re.S))
+    expect(page.locator("#answer")).to_have_value(page.locator("#spoken").inner_text())
     assert not errors,errors
     browser.close()
 print("INTERVIEW PREP TEST PASSED")

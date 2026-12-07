@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 
 const root = new URL("./", import.meta.url);
 const geography = await readFile(new URL("job-geo.mjs",root),"utf8");
+const contract = await readFile(new URL("interview-contract.mjs",root),"utf8");
 const workerSource = (await readFile(new URL("worker.mjs", root), "utf8"))
+  .replace('import * as InterviewContract from "./interview-contract.mjs";', () => "const InterviewContract = (() => {" + contract.replace(/^export /gm,"") + ";return {questionList, validGuide};})();")
   .replace(/^import .* from "\.\/job-geo\.mjs";/m, () => geography.replace(/^export \{.*\};$/m,""));
 // The shared résumé code also runs in the Worker (for the daily auto-apply run), wrapped so its names stay private.
 const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8")).replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
@@ -45,6 +47,7 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "job-geo.js": "job-geo.mjs",
   "interview-prep.js": "interview-prep.mjs",
   "interview-answers.mjs": "interview-answers.mjs",
+  "interview-contract.mjs": "interview-contract.mjs",
   "ats-checker.js": "ats-checker.mjs",
   "ats-rules.js": "ats-rules.mjs",
   "resume-pdf.js": "resume-pdf.mjs",
