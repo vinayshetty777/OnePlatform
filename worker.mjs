@@ -29,10 +29,10 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g,c => ({
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
 })[c]);
 
-function html(body, status = 200) {
+function html(body, status = 200, allowPortraits = false) {
   return new Response(body,{status,headers:{
     ...headers,"Content-Type":"text/html; charset=utf-8",
-    "Content-Security-Policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+    "Content-Security-Policy":(allowPortraits ? "img-src 'self' data:; " : "") + "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
   }});
 }
 
@@ -2260,10 +2260,10 @@ export default {
         return html(PAGE);
       }
       if (req.method === "GET" && path === "/enhance-cv") {
-        return account ? html(RESUME_BUILDER_PAGE) : navigation(url,"/",path + url.search);
+        return account ? html(RESUME_BUILDER_PAGE,200,true) : navigation(url,"/",path + url.search);
       }
       if (req.method === "GET" && path === "/resume-builder") {
-        return account ? html(RESUME_BUILDER_PAGE) : navigation(url,"/",path + url.search);
+        return account ? html(RESUME_BUILDER_PAGE,200,true) : navigation(url,"/",path + url.search);
       }
       // Public: the Copilot extension's privacy policy (linked from the browser stores).
       if (req.method === "GET" && path === "/copilot/privacy") return html(COPILOT_PRIVACY_PAGE);
@@ -2275,7 +2275,7 @@ export default {
         return account ? html(INTERVIEW_PREP_PAGE) : navigation(url,"/",path + url.search);
       }
       if (req.method === "GET" && path === "/cover-letter") {
-        return account ? html(COVER_LETTER_PAGE) : navigation(url,"/",path + url.search);
+        return account ? html(COVER_LETTER_PAGE,200,true) : navigation(url,"/",path + url.search);
       }
       if (!user.id) return json({error:"Sign in to continue."}, 401);
       if (!account) return json({error:"Create your account before continuing."}, 403);
