@@ -355,6 +355,9 @@ function scaleSheet(wrap) {
   const pane = wrap.closest("[data-page-preview]");
   if (pane) {
     const zoom = pane.querySelector("#preview-size").value;
+    if (zoom === "auto" && (sheet.classList.contains("no-print") || sheet.id === "sample-letter")) {
+      scale = Math.min(scale, 220 / sheet.offsetWidth, innerHeight * 0.38 / sheet.offsetHeight);
+    }
     if (zoom === "actual") scale = 1;
     if (zoom === "page") {
       const nav = document.querySelector(".op-header")?.offsetHeight || 0;
@@ -392,7 +395,18 @@ if (typeof ResizeObserver === "function" && typeof document !== "undefined") {
   const pane = document.querySelector("[data-page-preview]");
   if (pane) {
     const resize = () => pane.querySelectorAll(".sheet-wrap").forEach(scaleSheet);
-    pane.querySelector("#preview-size").addEventListener("change", resize);
+    const picker=pane.querySelector("#preview-size");
+    const phone=matchMedia("(max-width:640px)");
+    const phoneOption=new Option("Auto · compact sample","auto");
+    const setDefault=()=>{
+      if(phone.matches){picker.prepend(phoneOption);picker.value="auto";}
+      else {phoneOption.remove();picker.value="actual";}
+      resize();
+    };
+    setDefault();
+    phone.addEventListener("change",setDefault);
+    picker.addEventListener("change", resize);
+    new MutationObserver(resize).observe(pane.querySelector("#sheet"),{attributes:true,attributeFilter:["class"]});
     window.addEventListener("resize", resize);
     const controls = new ResizeObserver(resize);
     for (const el of [document.querySelector(".op-header"), ...pane.querySelectorAll(".toolbar, #page-meta, #sample-panel > summary")]) {

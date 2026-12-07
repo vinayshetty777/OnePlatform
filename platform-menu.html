@@ -33,7 +33,11 @@ html:has(.op-header){scroll-padding-top:var(--op-header-offset,80px);scrollbar-g
 @media(max-width:480px){.op-header{padding:9px 10px}.op-header .op-user{gap:5px}.op-header .op-profile span{max-width:9ch}.op-header .op-user button{padding:6px}.op-header .op-wordmark{font-size:23px}}
 @media screen and (max-width:640px){
   html:has(.op-header){scrollbar-gutter:auto}
-  .op-header{padding:8px 16px;max-height:85dvh;overflow-y:auto}
+  .op-header{padding:2px 12px;gap:0 10px;max-height:85dvh;overflow-y:auto}
+  .op-header .op-brand{min-height:44px}
+  .op-header .op-brand .op-symbol{width:27px;height:30px}
+  .op-header .op-brand .op-wordmark{font-size:21px}
+  .op-header .op-wordmark small{font-size:9px;margin:0}
   .op-header .op-menu-toggle:not([hidden]){display:inline-flex;align-items:center;gap:8px;justify-self:end;min-height:44px;padding:0 12px;border:1px solid #76968a;border-radius:10px;background:transparent;color:inherit;font:inherit}
   .op-header:has(.op-menu-toggle:not([hidden])[aria-expanded=false]) :is(.op-tools,.op-user){display:none}
   .op-header:has(.op-menu-toggle[aria-expanded=true]) .op-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-top:6px;border-top:1px solid #477064}
