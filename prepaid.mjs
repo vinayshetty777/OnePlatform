@@ -1,6 +1,6 @@
 export const markets = {
   IN:{currency:"INR", rates:{1:39900,4:34900,8:31900,12:29900}},
-  DE:{currency:"EUR", rates:{1:1999,4:1799,6:1499,12:1299}}
+  DE:{currency:"EUR", rates:{1:2299,4:1799,6:1499,12:1299}}
 };
 export function offer(country,months){
   const m=Object.hasOwn(markets,country) && markets[country];

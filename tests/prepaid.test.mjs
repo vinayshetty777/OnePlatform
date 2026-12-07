@@ -8,7 +8,7 @@ import {offer,accessEnd} from "../prepaid.mjs";
 
 test("upfront catalog and calendar terms",()=>{
   assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[39900,139600,255200,358800]);
-  assert.deepEqual([1,4,6,12].map(m=>offer("DE",m).amount),[1999,7196,8994,15588]);
+  assert.deepEqual([1,4,6,12].map(m=>offer("DE",m).amount),[2299,7196,8994,15588]);
   assert.equal(offer("IN",6),null);
   assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
 });

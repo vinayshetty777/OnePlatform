@@ -8,7 +8,7 @@ A signed-in Free account receives three lifetime ATS score checks. A successful 
 | India | 4 months | INR 349 | INR 1,396 |
 | India | 8 months | INR 319 | INR 2,552 |
 | India | 12 months | INR 299 | INR 3,588 |
-| Germany | 1 month | EUR 19.99 | EUR 19.99 |
+| Germany | 1 month | EUR 22.99 | EUR 22.99 |
 | Germany | 4 months | EUR 17.99 | EUR 71.96 |
 | Germany | 6 months | EUR 14.99 | EUR 89.94 |
 | Germany | 12 months | EUR 12.99 | EUR 155.88 |
