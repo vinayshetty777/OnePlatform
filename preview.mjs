@@ -16,14 +16,14 @@ try {
 } catch { /* No .env.local: keys come from the environment only. */ }
 const env = {
   ...Object.fromEntries(["USAJOBS_EMAIL","USAJOBS_API_KEY","ADZUNA_APP_ID","ADZUNA_APP_KEY","JSEARCH_API_KEY","JSEARCH_MAX_PAGES","THEIRSTACK_API_KEY",
-    "SEARCHAPI_API_KEY","SEARCHAPI_DAILY_LIMIT","SEARCHAPI_MAX_PAGES","NAUKRI_MAX_PAGES","JOOBLE_DE_KEY","JOOBLE_US_KEY","JOOBLE_IN_KEY","STRIPE_SECRET_KEY","STRIPE_PRICE_ID",
+    "SEARCHAPI_API_KEY","SEARCHAPI_DAILY_LIMIT","SEARCHAPI_MAX_PAGES","NAUKRI_MAX_PAGES","JOOBLE_DE_KEY","JOOBLE_US_KEY","JOOBLE_IN_KEY","STRIPE_SECRET_KEY","STRIPE_PRICE_ID","STRIPE_WEBHOOK_SECRET","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET",
     "RESEND_API_KEY","APPLY_FROM_EMAIL","APPLY_DAILY_LIMIT","FREE_AUTO_APPLY_LIMIT","FREE_PROJECT_LIMIT",
     "DRAFT_PROVIDER","MODEL_API_BASE_URL","MODEL_API_KEY","MODEL_API_MODEL","COPILOT_CHROME_URL","COPILOT_EDGE_URL"].filter(key => process.env[key]).map(key => [key,process.env[key]])),
   ...localAccounts(),
   ...(cv ? {
   LOCAL_CV_PREVIEW:true, OLLAMA_BASE_URL:"http://127.0.0.1:11434",
-  // --free-plan turns on the free-plan limits, for testing them locally.
-  PREVIEW_FREE_PLAN:process.argv.includes("--free-plan"),
+  // Normal preview enforces purchased access. --pro-preview is a local development fixture.
+  PREVIEW_FREE_PLAN:!process.argv.includes("--pro-preview"),
   // --mail-sink logs application emails instead of sending them, for testing auto-apply.
   PREVIEW_MAIL_SINK:process.argv.includes("--mail-sink"),
   // --fake-jobs=<file.json> gives the daily auto-apply run a fixed list of jobs instead of the live sources, for tests.
@@ -47,7 +47,7 @@ createServer(async (req, res) => {
     const fromCopilot = url.pathname.startsWith("/api/copilot/") && url.pathname !== "/api/copilot/connect" &&
       /^(?:chrome|moz)-extension:\/\//.test(req.headers.origin || "");
     if (url.origin !== origin || req.headers.host !== new URL(origin).host ||
-        (write && req.headers.origin !== origin && !fromCopilot)) {
+        (write && req.headers.origin !== origin && !fromCopilot && !["/api/webhooks/stripe","/api/webhooks/razorpay"].includes(url.pathname))) {
       res.writeHead(403).end(); return;
     }
     const chunks = [];

@@ -9,7 +9,7 @@ const workerSource = (await readFile(new URL("worker.mjs", root), "utf8"))
   .replace(/^import .* from "\.\/job-geo\.mjs";/m, () => geography.replace(/^export \{.*\};$/m,""));
 // The shared résumé code also runs in the Worker (for the daily auto-apply run), wrapped so its names stay private.
 const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8")).replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
-const coreExports = ["withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
+const coreExports = ["atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
 // Stop the build if the Worker calls a shared function that is not in the list above (it would fail at run time).
 const notBundled = [...new Set([...workerSource.matchAll(/StudioCore\.([A-Za-z_$][\w$]*)/g)].map(m => m[1]))].filter(name => !coreExports.includes(name));
 if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions missing from coreExports in build.mjs: " + notBundled.join(", "));
@@ -23,6 +23,7 @@ async function toolPage(file) {
 }
 const page = await toolPage("index.html");
 const profile = await toolPage("profile.html");
+const freeAts=await toolPage("ats-free.html"), plans=await toolPage("plans.html");
 const home = await toolPage("home.html");
 const landing = (await readFile(new URL("landing.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
 const welcome = await readFile(new URL("welcome.html", root), "utf8");
@@ -60,8 +61,9 @@ cvAssets["cv.js"] = "const CV_PRESETS = " + JSON.stringify(cvPresets) + ";\n" + 
 const assetTags = Object.fromEntries(Object.entries(cvAssets).map(([name,content]) =>
   [name, '"' + createHash("sha256").update(content).digest("hex") + '"']));
 await mkdir(new URL("dist/server/", root), { recursive: true });
+await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/index.js", root),
-  source + "\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
+  source + "\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
   ";\nconst CV_PAGE = " + JSON.stringify(cv) + ";\nconst RESUME_BUILDER_PAGE = " + JSON.stringify(resumeBuilderPage) +
   ";\nconst COVER_LETTER_PAGE = " + JSON.stringify(coverLetterPage) + ";\nconst INTERVIEW_PREP_PAGE = " + JSON.stringify(interviewPrepPage) + ";\nconst ATS_CHECKER_PAGE = " + JSON.stringify(atsCheckerPage) +
   ";\nconst COPILOT_PRIVACY_PAGE = " + JSON.stringify(copilotPrivacyPage) +

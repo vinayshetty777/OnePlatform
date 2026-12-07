@@ -11,7 +11,7 @@ export function localAccounts() {
   const dir = join(process.env.LOCALAPPDATA || homedir(),"DataRoleDesk","preview");
   mkdirSync(dir,{recursive:true});
   const db = new DatabaseSync(join(dir,"accounts.sqlite"));
-  for (const [file,table] of [["0000_accounts","accounts"],["0002_email_sessions","email_sessions"],["0003_studio_documents","studio_documents"],["0004_account_contacts","account_contacts"],["0005_resume_projects","resume_projects"],["0006_application_sends","application_sends"],["0007_auto_apply_settings","auto_apply_settings"],["0008_resume_versions","resume_versions"],["0009_copilot_tokens","copilot_tokens"],["0010_job_profiles","job_profiles"]]) {
+  for (const [file,table] of [["0000_accounts","accounts"],["0002_email_sessions","email_sessions"],["0003_studio_documents","studio_documents"],["0004_account_contacts","account_contacts"],["0005_resume_projects","resume_projects"],["0006_application_sends","application_sends"],["0007_auto_apply_settings","auto_apply_settings"],["0008_resume_versions","resume_versions"],["0009_copilot_tokens","copilot_tokens"],["0010_job_profiles","job_profiles"],["0011_prepaid_orders","prepaid_orders"]]) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) {
       db.exec(readFileSync(new URL("./drizzle/"+file+".sql",import.meta.url),"utf8"));
     }

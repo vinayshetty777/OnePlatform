@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ATS score | One Platform</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#173b33;font:16px/1.5 system-ui}main{max-width:700px;margin:2rem auto;padding:24px}h1{font:normal 44px/1.1 Georgia,serif}label{display:block;margin:16px 0}textarea,input{display:block;width:100%;padding:8px;font:inherit}button{background:#205443;color:white;border:0;border-radius:8px;padding:12px 20px;font:inherit}a{color:#175443}output{display:block;font-size:1.5rem;margin-top:16px}
+</style></head><body>__PLATFORM_MENU__<main><h1>Check your ATS score</h1><p id="balance">Three free score checks per account.</p><form><label>Your résumé (PDF, DOCX or TXT)<input type="file" required accept=".pdf,.docx,.txt"></label><label>Job description (optional)<textarea rows="4" maxlength="12000"></textarea></label><button>Check my score</button></form><output role="status"></output><p><a href="/plans">Generate an ATS-friendly résumé with Pro</a></p></main>
+<script type="module">
+import {extractCvText} from "/cv-assets/studio-ui.js";
+const form=document.querySelector("form"),btn=form.querySelector("button"),result=document.querySelector("output");
+let attempt=crypto.randomUUID();
+form.oninput=()=>{attempt=crypto.randomUUID();result.textContent="";};
+function balance(n){document.querySelector("#balance").textContent=n+" of 3 free checks remaining.";btn.disabled=n===0;}
+const initial=await fetch("/api/ats-score");if(initial.ok)balance((await initial.json()).remaining);
+form.onsubmit=async e=>{e.preventDefault();btn.disabled=true;const id=attempt;try{
+ const file=form.querySelector("input").files[0],job=form.querySelector("textarea").value;
+ result.textContent="Reading résumé…";const resume=await extractCvText(file);
+ const r=await fetch("/api/ats-score",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,resume,job})});
+ const data=await r.json();if(!r.ok)throw Error(data.error);
+ result.textContent="ATS score: "+data.score+" / 100";balance(data.remaining);attempt=crypto.randomUUID();
+ }catch(err){result.textContent=err.message;btn.disabled=false;}};
+</script></body></html>

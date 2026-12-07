@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One Platform Pro</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#173b33;font:16px/1.5 system-ui}main{max-width:980px;margin:3rem auto;padding:0 20px}h1{font:normal clamp(38px,6vw,66px)/1 Georgia,serif}fieldset{border:0;padding:0}select,button{padding:.75rem;font:inherit;border:1px solid #718578;border-radius:8px}button{background:#1c5141;color:white;cursor:pointer}#offers{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;margin:20px 0}article{background:white;border:1px solid #cbd6cc;border-radius:14px;padding:16px}article strong{display:block;font-size:1.55rem}article button{width:100%}a{color:#175443}
+</style></head><body>__PLATFORM_MENU__<main><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically.</p>
+<label>Billing country <select id="market"><option value="IN">India</option><option value="DE">Germany</option></select></label><p role="status" id="status"></p><div id="offers"></div><a href="/ats-checker">Open ATS checker</a></main>
+<script type="module">
+const market=document.querySelector("#market"),status=document.querySelector("#status"),offers=document.querySelector("#offers");
+const arg=new URLSearchParams(location.search).get("order");
+const response=await fetch("/api/offers"+(arg?"?order="+encodeURIComponent(arg):""));
+if(!response.ok){status.textContent="Unable to load plans. Refresh to try again.";}else{
+ const data=await response.json();
+ if(data.active)status.textContent=data.until?"Pro access through "+new Date(data.until).toLocaleDateString()+".":"Your Pro plan is active.";
+ else if(arg)status.textContent="Payment confirmation is pending. Refresh to check again.";
+ market.value=data.market;
+ function render(){offers.replaceChildren();for(const plan of data.offers.filter(o=>o.market===market.value)){
+ const money=n=>new Intl.NumberFormat(plan.market==="IN"?"en-IN":"de-DE",{style:"currency",currency:plan.currency}).format(n/100);
+ const card=document.createElement("article");
+ for(const [tag,value] of [["h2",plan.months+" month"+(plan.months===1?"":"s")],["strong",money(plan.amount)],["p",money(plan.amount/plan.months)+" per month equivalent"]]){
+ const node=document.createElement(tag);node.textContent=value;card.append(node);}
+ const btn=document.createElement("button");btn.textContent=data.active?"Pro active":plan.available?"Pay "+money(plan.amount):"Checkout unavailable";btn.disabled=data.active || !plan.available;
+ let attempt=crypto.randomUUID();
+ btn.onclick=async()=>{btn.disabled=true;try{const r=await fetch("/api/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({market:plan.market,months:plan.months,id:attempt})});const result=await r.json();if(!r.ok)throw Error(result.error);location.assign(result.url);}catch(e){status.textContent=e.message;btn.disabled=false;}};
+ card.append(btn);offers.append(card);}}
+ market.onchange=render;render();
+}
+</script></body></html>

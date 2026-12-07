@@ -612,7 +612,7 @@ function renderAccount() {
     $("billing-status").textContent = data.message;
     if (!data.action) return;
     const b = $("billing-action"); b.hidden = false; b.textContent = data.action === "portal" ? "Manage payment details" : "Choose a plan";
-    b.onclick = async () => { b.disabled = true; try { const r = await fetch("/api/" + data.action, {method: "POST", headers: {"X-Data-Role-Desk": "session"}}); if (!r.ok) throw 0; location.assign((await r.json()).url); }
+    b.onclick = async () => { if(data.action==="checkout"){location.assign("/plans");return;} b.disabled = true; try { const r = await fetch("/api/" + data.action, {method: "POST", headers: {"X-Data-Role-Desk": "session"}}); if (!r.ok) throw 0; location.assign((await r.json()).url); }
       catch { $("billing-status").textContent = "Could not open Stripe. Try again."; b.disabled = false; } };
   }).catch(() => { $("billing-status").textContent = "Billing details are unavailable right now."; });
   const dialog = $("delete-dialog"), confirmBox = $("delete-confirm"), go = $("delete-go");

@@ -1,0 +1,67 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import {createHash,createHmac,randomUUID} from "node:crypto";
+import worker from "../dist/server/index.js";
+import {offer,accessEnd} from "../prepaid.mjs";
+
+test("upfront catalog and calendar terms",()=>{
+  assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[39900,139600,255200,358800]);
+  assert.deepEqual([1,4,6,12].map(m=>offer("DE",m).amount),[1999,7196,8994,15588]);
+  assert.equal(offer("IN",6),null);
+  assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
+});
+function setup(){
+  const db=new DatabaseSync(":memory:"), token="f".repeat(64);
+  for(const name of ["0000_accounts","0002_email_sessions","0011_prepaid_orders"])
+    db.exec(readFileSync(new URL("../drizzle/"+name+".sql",import.meta.url),"utf8"));
+  db.prepare("INSERT INTO accounts(user_id,display_name,country) VALUES(?,?,?)").run("u","Example","india");
+  db.prepare("INSERT INTO email_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").run(createHash("sha256").update(token).digest("hex"),"u",2e9);
+  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),run:()=>db.prepare(q).run(...args)})})},
+    STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_WEBHOOK_SECRET:"stripe_fixture",RAZORPAY_KEY_ID:"rzp_test_fixture",RAZORPAY_KEY_SECRET:"fixture",RAZORPAY_WEBHOOK_SECRET:"rz_fixture"};
+  const request=(path,body,headers={})=>worker.fetch(new Request("https://local.example"+path,{method:body?"POST":"GET",headers:{cookie:"__Host-role-desk-session="+token,origin:"https://local.example",...headers},body:typeof body==="string"?body:JSON.stringify(body)}),env);
+  return {request,db,env};
+}
+test("Free only scores three times, including simultaneous requests",async()=>{
+  const {request}=setup();
+  assert.equal((await request("/resume-builder")).headers.get("location"),"https://local.example/plans");
+  assert.equal((await request("/api/jobs")).status,402);
+  const input={id:randomUUID(),resume:"Experience: Created monthly sales reports and validated financial records for the finance team.",job:""};
+  assert.equal((await request("/api/ats-score",{...input,resume:""})).status,400);
+  const first=await (await request("/api/ats-score",input)).json();
+  assert.equal(first.remaining,2);assert.equal(typeof first.score,"number");
+  assert.deepEqual(await (await request("/api/ats-score",input)).json(),first);
+  const tries=await Promise.all(Array.from({length:3},()=>request("/api/ats-score",{...input,id:randomUUID()})));
+  assert.deepEqual(tries.map(r=>r.status).sort(),[200,200,402]);
+});
+for(const market of ["DE","IN"])test(market+" one-time checkout and verified access",async t=>{
+  const {db,request,env}=setup(),id=randomUUID(),india=market==="IN",amount=india?139600:7196;
+  let payment=false;
+  const obj=()=>india?{id:"plink_1",reference_id:id,short_url:"https://example.com/pay",status:payment?"paid":"created",amount_paid:payment?amount:0,currency:"INR"}:{id:"cs_1",client_reference_id:id,url:"https://example.com/pay",mode:"payment",payment_status:payment?"paid":"unpaid",amount_total:amount,currency:"eur"};
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url.includes("?reference_id"))return Response.json({payment_links:[]});
+    if(opts.method==="POST"){
+      if(india){const p=JSON.parse(opts.body);assert.equal(p.amount,amount);assert.equal(p.accept_partial,false);assert.equal(p.options.checkout.method.emi,false);}
+      else{assert.equal(opts.body.get("mode"),"payment");assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),String(amount));}
+    }
+    return Response.json(obj());
+  });
+  assert.equal((await request("/api/checkout",{market,months:4,id,amount:1})).status,200);
+  assert.equal((await (await request("/api/offers?order="+id)).json()).active,false);
+  payment=true;
+  const event=JSON.stringify(india?{event:"payment_link.paid",payload:{payment_link:{entity:obj()}}}:{type:"checkout.session.completed",data:{object:obj()}});
+  const time=Math.floor(Date.now()/1000);
+  const signature=createHmac("sha256",india?env.RAZORPAY_WEBHOOK_SECRET:env.STRIPE_WEBHOOK_SECRET).update(india?event:time+"."+event).digest("hex");
+  const hook="/api/webhooks/"+(india?"razorpay":"stripe");
+  assert.equal((await request(hook,event)).status,400);
+  const signed=india?{"x-razorpay-signature":signature}:{"stripe-signature":"t="+time+",v1="+signature};
+  assert.equal((await request(hook,event,signed)).status,200);
+  const before=await (await request("/api/offers?order="+id)).json();
+  assert.equal(before.active,true);
+  assert.equal((await request(hook,event,signed)).status,200);
+  assert.equal((await (await request("/api/offers")).json()).until,before.until);
+  assert.equal((await request("/resume-builder")).status,200);
+  db.prepare("UPDATE prepaid_orders SET paid=1").run();
+  assert.equal((await request("/api/jobs")).status,402);
+});

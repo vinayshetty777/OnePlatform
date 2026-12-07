@@ -1,3 +1,4 @@
+import * as Prepaid from "./prepaid.mjs";
 import * as InterviewContract from "./interview-contract.mjs";
 import {countryCodes, place, freeformPlaces, countryOf, locationWords, statesOf, matchedPlaces, worldCountries, deepMarkets, worldPlaceCountry, matchedWorldPlaces} from "./job-geo.mjs";
 function titleWords(value) {
@@ -253,6 +254,8 @@ async function profileExport(env, user, account) {
   ]);
   const parse = rows => rows.map(r => { const out = {...r}; for (const f of ["body", "settings", "document"]) if (typeof out[f] === "string") { try { out[f] = JSON.parse(out[f]); } catch {} } return out; });
   const body = JSON.stringify({exportedAt: new Date().toISOString(), account: {displayName: account.display_name, country: account.country, ...contact},
+    prepaidOrders:await all("SELECT market,months,amount,currency,created,paid FROM prepaid_orders WHERE account_key=?"),
+    atsChecks:await all("SELECT score FROM ats_free_checks WHERE account_key=?"),
     profile: profile.profile, documents: parse(documents), applications: parse(projects), versions: parse(versions), autoApply: parse(settings)}, null, 2);
   return new Response(body, {headers: {...headers, "Content-Type": "application/json; charset=utf-8",
     "Content-Disposition": `attachment; filename="one-platform-data-${new Date().toISOString().slice(0, 10)}.json"`, "Cache-Control": "no-store"}});
@@ -267,7 +270,7 @@ async function profileDelete(req, env, user) {
   if (input?.confirm !== "DELETE") return json({error: "Type DELETE to confirm."}, 400);
   if (await subscription(env, user)) return json({error: "Cancel your subscription in Payment details first, then delete the account."}, 409);
   const key = await accountKey(user);
-  const byKey = ["job_profiles", "studio_documents", "resume_projects", "resume_versions", "application_sends", "auto_apply_settings", "copilot_tokens"];
+  const byKey = ["ats_free_checks","prepaid_orders","job_profiles", "studio_documents", "resume_projects", "resume_versions", "application_sends", "auto_apply_settings", "copilot_tokens"];
   await env.DB.batch([...byKey.map(t => env.DB.prepare(`DELETE FROM ${t} WHERE account_key=?`).bind(key)),
     env.DB.prepare("DELETE FROM email_sessions WHERE user_id=?").bind(user.id),
     env.DB.prepare("DELETE FROM account_contacts WHERE user_id=?").bind(user.id),
@@ -1077,6 +1080,39 @@ async function subscription(env, user) {
     s.items?.data.some(item => item.price?.id === env.STRIPE_PRICE_ID)) ?? null;
 }
 
+async function prepaidCheckout(req,env,user,url){
+  const body=await req.text();
+  if(!body || body==="{}")return json({url:"/plans"});
+  let input;
+  try{input=JSON.parse(body);}catch{return json({error:"Invalid plan."},400);}
+  const o=Prepaid.offer(input?.market,input?.months);
+  if(!o || !validAttempt(input.id))return json({error:"Choose a listed plan."},400);
+  if(!Prepaid.enabled(env,o.market))return json({error:"Checkout is unavailable in this market."},503);
+  if((await planFor(req,env,user)).plan==="pro")return json({error:"Pro access is already active."},409);
+  return json({url:await Prepaid.checkout(env,await accountKey(user),o,input.id,url.origin)});
+}
+function validAttempt(id){return typeof id==="string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);}
+async function freeScore(req,env,user,url){
+  const key=await accountKey(user);
+  const used=async()=>Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ats_free_checks WHERE account_key=?").bind(key).first()).n);
+  if(req.method==="GET")return json({remaining:Math.max(0,3-await used())});
+  if(req.method!=="POST" || req.headers.get("Origin")!==url.origin)return json({error:"Invalid request."},403);
+  const raw=await req.text();
+  if(raw.length>90000)return json({error:"File text is too long."},413);
+  let input;try{input=JSON.parse(raw);}catch{return json({error:"Invalid score request."},400);}
+  if(!validAttempt(input?.id) || typeof input.resume!=="string" || input.resume.trim().length<40 ||
+    typeof input.job!=="string" || input.job.length>12000)return json({error:"Upload a readable résumé and try again."},400);
+  if((await planFor(req,env,user)).plan==="pro"){
+    const score=StudioCore.atsReport(StudioCore.parseCv(input.resume),input.job,{sourceCv:input.resume}).score;
+    return json({score,remaining:3-await used()});
+  }
+  const previous=await env.DB.prepare("SELECT score FROM ats_free_checks WHERE account_key=? AND request_id=?").bind(key,input.id).first();
+  if(previous)return json({score:previous.score,remaining:3-await used()});
+  const score=StudioCore.atsReport(StudioCore.parseCv(input.resume),input.job,{sourceCv:input.resume}).score;
+  await env.DB.prepare("INSERT OR IGNORE INTO ats_free_checks SELECT ?,?,? WHERE (SELECT COUNT(*) FROM ats_free_checks WHERE account_key=?)<3").bind(key,input.id,score,key).run();
+  const saved=await env.DB.prepare("SELECT score FROM ats_free_checks WHERE account_key=? AND request_id=?").bind(key,input.id).first();
+  return saved?json({score:saved.score,remaining:3-await used()}):json({error:"All three free checks have been used. Choose Pro to continue."},402);
+}
 async function billing(req, env, user, action) {
   if (!configured(env)) return json({error: "Billing is not configured for this pilot."}, 503);
   const existing = await subscription(env, user);
@@ -1086,24 +1122,11 @@ async function billing(req, env, user, action) {
     const session = await stripe(env, "billing_portal/sessions", {customer: existing.customer, return_url: origin + "/"});
     return json({url: session.url});
   }
-  if (existing) return json({error: "Your subscription is already active."}, 409);
-  const price = await stripe(env, "prices/" + encodeURIComponent(env.STRIPE_PRICE_ID));
-  if (!price.active || !price.currency || price.recurring?.interval !== "month" || price.recurring?.interval_count !== 1) {
-    return json({error: "Configure an active monthly Stripe price first."}, 503);
-  }
-  const key = await accountKey(user);
-  const fields = {
-    mode: "subscription", success_url: origin + "/?billing=success", cancel_url: origin + "/",
-    client_reference_id: key, "line_items[0][price]": env.STRIPE_PRICE_ID, "line_items[0][quantity]": "1",
-    "subscription_data[metadata][account_key]": key,
-  };
-  if (user.email) fields.customer_email = user.email;
-  const session = await stripe(env, "checkout/sessions", fields, `data-role-desk-${key}-${Math.floor(Date.now()/86400000)}`);
-  return json({url: session.url});
+  return json({url:"/plans"});
 }
 
 async function draft(req, env, user) {
-  if (!isLocalCvPreview(req, env) && !await subscription(env, user)) return json({error: "Drafting requires an active subscription."}, 402);
+  if ((await planFor(req,env,user)).plan!=="pro") return json({error: "Drafting requires an active subscription."}, 402);
   const size = Number(req.headers.get("Content-Length") || 0);
   if (size > 70000) return json({error: "Application input is too long."}, 413);
   const raw = await req.text();
@@ -1620,7 +1643,7 @@ async function copilotApi(req, env, url) {
 
 // ---------- Plans ----------
 // Free: résumé builder, Enhance CV, ATS check and up to FREE_PROJECT_LIMIT saved résumé projects (default 3).
-// Pro (an active Stripe subscription): unlimited projects and AI drafting. The local preview is unlimited unless it
+// Pro grants access to the paid career tools. The local preview can opt into a Pro fixture when it
 // runs with --free-plan, which turns the free-plan limits on for testing.
 function freeProjectLimit(env) {
   const value = Number(env.FREE_PROJECT_LIMIT);
@@ -1632,6 +1655,7 @@ function freeAutoApplyLimit(env) {
 }
 async function planFor(req, env, user) {
   if (isLocalCvPreview(req, env) && env.PREVIEW_FREE_PLAN !== true) return {plan: "pro", local: true};
+  if (await Prepaid.paidThrough(env.DB,await accountKey(user))>Date.now()) return {plan:"pro"};
   if (configured(env) && await subscription(env, user)) return {plan: "pro"};
   return {plan: "free", projectLimit: freeProjectLimit(env)};
 }
@@ -1639,7 +1663,7 @@ async function planResponse(req, env, user) {
   const plan = await planFor(req, env, user);
   const key = await accountKey(user);
   const row = await env.DB.prepare("SELECT COUNT(*) AS used FROM resume_projects WHERE account_key=? AND json_extract(body,'$.autoApply') IS NULL").bind(key).first();
-  return json({...plan, projectsUsed: Number(row?.used || 0), checkoutAvailable: configured(env)});
+  return json({...plan, projectsUsed: Number(row?.used || 0), checkoutAvailable: Prepaid.enabled(env,"IN") || Prepaid.enabled(env,"DE")});
 }
 
 async function resumeProjects(req,env,user,url) {
@@ -2169,6 +2193,7 @@ export default {
       return new Response(matches ? null : CV_ASSETS[name], {status:matches ? 304 : 200,headers:assetHeaders});
     }
     try {
+      if(req.method==="POST" && ["/api/webhooks/stripe","/api/webhooks/razorpay"].includes(path))return await Prepaid.webhook(req,env,path.endsWith("razorpay"));
       const user = await currentUser(req,env);
       const country = path.slice(1);
       // /germany, /us and /india, and /gb, /ca, /ae … for the other countries (their ISO code in lower case).
@@ -2176,6 +2201,11 @@ export default {
       const countryPage = Object.hasOwn(countryCodes,country) || worldPage;
       const next = safeSearchPath(url.searchParams.get("next"),url.origin);
       const account = await profileFor(env,user);
+      if(path==="/plans")return account?html(PLANS_PAGE):navigation(url,"/login","/plans");
+      const paidPage=countryPage || ["/jobs","/resume-builder","/enhance-cv","/cover-letter","/interview-prep"].includes(path);
+      const paidApi=["/api/jobs","/api/job-detail","/api/job-text","/api/draft","/api/resume-projects"].includes(path) || path.startsWith("/api/studio/");
+      if(account && (paidPage || paidApi) && (await planFor(req,env,user)).plan!=="pro")
+        return paidApi?json({error:"This tool requires Pro.",url:"/plans"},402):navigation(url,"/plans");
       if (req.method === "POST" && ["/login","/register"].includes(path)) {
         return account ? navigation(url,"/home","",303) :
           await emailAuthForm(req,env,url,user,path.slice(1));
@@ -2206,7 +2236,7 @@ export default {
       // Public: the Copilot extension's privacy policy (linked from the browser stores).
       if (req.method === "GET" && path === "/copilot/privacy") return html(COPILOT_PRIVACY_PAGE);
       if (req.method === "GET" && path === "/ats-checker") {
-        return account ? html(ATS_CHECKER_PAGE) : navigation(url,"/",path);
+        return account ? html((await planFor(req,env,user)).plan==="pro"?ATS_CHECKER_PAGE:FREE_ATS_PAGE) : navigation(url,"/",path);
       }
       if (req.method === "GET" && path === "/auto-apply") return navigation(url,"/interview-prep");
       if (req.method === "GET" && path === "/interview-prep") {
@@ -2219,8 +2249,20 @@ export default {
       if (!account) return json({error:"Create your account before continuing."}, 403);
       const expectedAccount = req.headers.get("X-Workspace-Account");
       if (expectedAccount && expectedAccount !== await accountKey(user)) return json({error:"Your signed-in account changed. Reload this page."},409);
+      if(path==="/api/ats-score")return await freeScore(req,env,user,url);
+      if(path==="/api/offers" && req.method==="GET"){
+        const key=await accountKey(user), id=url.searchParams.get("order");
+        if(id){
+          const row=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE id=? AND account_key=?").bind(id,key).first();
+          if(row)await Prepaid.confirmOrder(env,row);
+        }
+        const offers=Object.entries(Prepaid.markets).flatMap(([market,m])=>Object.keys(m.rates).map(n=>({...Prepaid.offer(market,Number(n)),available:Prepaid.enabled(env,market)})));
+        return json({offers,market:account.country==="germany"?"DE":"IN",active:(await planFor(req,env,user)).plan==="pro",until:await Prepaid.paidThrough(env.DB,key)});
+      }
       if (req.method === "GET" && path === "/api/profile/billing") {
-        if (!configured(env)) return json({message:"Payments are not enabled in this environment."});
+        const until=await Prepaid.paidThrough(env.DB,await accountKey(user));
+        if(until>Date.now())return json({message:"Pro paid upfront through "+new Date(until).toISOString().slice(0,10)+". No automatic renewal."});
+        if (!configured(env)) return json({message:"Free plan. Choose a prepaid Pro term.",action:"checkout"});
         const sub = await subscription(env,user);
         if (!sub) return json({message:"No active subscription.",action:"checkout"});
         const customer = await stripe(env,"customers/"+encodeURIComponent(sub.customer)+"?expand[]=invoice_settings.default_payment_method");
@@ -2236,9 +2278,9 @@ export default {
       if (req.method === "GET" && path === "/api/profile/export") return await profileExport(env,user,account);
       if (req.method === "POST" && path === "/api/profile/delete") return await profileDelete(req,env,user);
       if (req.method === "GET" && path === "/api/account") {
-        const active = Boolean(await subscription(env,user));
+        const active = (await planFor(req,env,user)).plan==="pro";
         return json({displayName:account.display_name,storageKey:await accountKey(user),active,
-          billing:configured(env),drafting:Boolean(draftingProvider(env))});
+          billing:Prepaid.enabled(env,"IN") || Prepaid.enabled(env,"DE") || configured(env),drafting:Boolean(draftingProvider(env))});
       }
       if (req.method === "GET" && path === "/api/jobs") return await jobSearchResponse(req,env,ctx,url);
       if (path === "/api/resume-projects") return await resumeProjects(req,env,user,url);
@@ -2247,7 +2289,8 @@ export default {
       if (path.startsWith("/api/studio/")) return await studioDocument(req, env, user, url, path.slice("/api/studio/".length));
       if (req.method === "POST") {
         if (req.headers.get("Origin") !== url.origin) return json({error:"Invalid request origin."}, 403);
-        if (path === "/api/checkout" || path === "/api/portal") return await billing(req, env, user, path);
+        if(path==="/api/checkout")return await prepaidCheckout(req,env,user,url);
+        if (path === "/api/portal") return await billing(req, env, user, path);
         if (path === "/api/draft") return await draft(req, env, user);
         if (path === "/api/job-text") return await jobFromLink(req);
       }
