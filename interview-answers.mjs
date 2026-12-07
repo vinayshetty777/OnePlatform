@@ -1,6 +1,6 @@
 import {parseCv, postingTerms} from "./studio-core.mjs";
 
-const action = /^(built|led|developed|implemented|designed|reduced|increased|created|improved|managed|analyzed|analysed|validated|tested|coordinated|delivered|automated|resolved|reconciled|identified|introduced|migrated|launched|negotiated|trained|supported|reviewed|partnered|collaborated|worked|maintained|found|fixed|engineered|modelled|modeled|orchestrated|ingested)\b/i;
+const action = /^(built|led|developed|implemented|designed|reduced|increased|created|improved|managed|analyzed|analysed|validated|tested|coordinated|delivered|automated|resolved|reconciled|identified|introduced|migrated|launched|negotiated|trained|supported|reviewed|partnered|collaborated|worked|maintained|found|fixed|engineered|modelled|modeled|orchestrated|ingested|discovered|noticed|traced|investigated|debugged|owned|negotiated|presented|aligned|paired|proposed|documented|verified|checked|audited|streamlined|processed|handled|prepared)\b/i;
 const noise = /@|https?:\/\/|cookie policy|equal opportunity|privacy policy|apply now|competitive salary|we offer|our benefits/i;
 const generic = new Set("role team teams experience skills work working company position candidate responsibilities ability years strong excellent required would project projects".split(" "));
 function terms(text) {
@@ -13,10 +13,10 @@ function passages(text) {
 }
 export function sources(resume,job){
   const facts=[],seen=new Set();
-  function add(text,context){
+  function add(text,context,background=""){
     for(const line of passages(text)){
       if(seen.has(line))continue;
-      seen.add(line);facts.push({line,context,terms:terms(line),contextTerms:terms(context)});
+      seen.add(line);facts.push({line,context,background,terms:terms(line),contextTerms:terms(context)});
     }
   }
   if(resume){
@@ -25,7 +25,8 @@ export function sources(resume,job){
       if(!["experience","projects","education"].includes(section.type))continue;
       for(const item of section.items || []){
         const context=[item.name || item.title || item.degree,item.company || item.school].filter(Boolean).join(" · ");
-        add(item.description,context);add(item.bullets,context);add(item.details,context);
+        const background=section.type==="projects" ? passages(item.description)[0] || "" : "";
+        add(item.description,context);add(item.bullets,context,background);add(item.details,context,background);
       }
     }
     for(const line of passages(resume))if(action.test(line) || /^I (?:built|worked|led|developed|used|designed|created)\b/i.test(line))add(line,"");
@@ -45,20 +46,26 @@ const starTopics={
 export function starAnswer(question,fact){
   const topic=starTopics[question[0]];
   if(!Array.isArray(topic)) return null;
-  const supplied=question[5];
-  const evidence=supplied ? {...supplied} : {};
-  if(!supplied && fact){
-    if(fact.context) evidence.Situation=fact.context;
-    // Keep an outcome with its action unless the résumé explicitly separates the two.
-    const parts=fact.line.split(/(?:;\s*|,?\s+(?:and|which)\s+)(?=(?:reduced|increased|improved|corrected|prevented|saved|cut)\b)/i);
-    if(action.test(parts[0]) || /^I\s/i.test(parts[0])) {
-      evidence.Action=parts[0];
-      if(parts.length>1) evidence.Result=parts.slice(1).join(" and ");
-    }
+  if(!fact)return [];
+  const evidence={};
+  const line=fact.line;
+  const background=fact.background || "";
+  // Only accept model excerpts inside this accomplishment. Its project description
+  // can supply background, but another bullet cannot supply its outcome.
+  for(const [label,quote] of Object.entries(question[5] || {})){
+    if(typeof quote!=="string" || quote.trim().split(/\s+/).length<3)continue;
+    if(line.includes(quote) || (label==="Situation" && background.includes(quote))) evidence[label]=quote;
   }
-  const prompts={Situation:"Where did this happen, and what was at stake?",Task:topic[0],Action:topic[1],
-    Result:"What changed, and how did you check? A concrete observation is enough."};
-  return Object.entries(prompts).map(([label,prompt])=>({label,text:evidence[label] || "",prompt}));
+  if(!evidence.Situation && background && background!==line)evidence.Situation=background;
+  const problem=line.match(/^(?:I )?(?:found|identified|discovered|noticed) (.+?)[:,;]\s*(.+)$/i);
+  const event=problem?problem[2]:line;
+  if(problem && !evidence.Situation)evidence.Situation=problem[1];
+  const parts=event.split(/(?:;\s*|,\s*|\s+(?:and|which)\s+)(?=(?:reduced|increased|improved|corrected|prevented|saved|cut|reconciled|eliminated|restored)\b)/i);
+  if(!evidence.Action)evidence.Action=parts[0];
+  if(!evidence.Result && parts.length>1)evidence.Result=event.slice(event.indexOf(parts[1]));
+  const objective=line.match(/\b(?:in order to|to) ((?:flag|detect|ensure|reduce|prevent|deliver|enable|improve|identify|measure|verify)\b[^.;]*)/i);
+  if(!evidence.Task && objective)evidence.Task=objective[1];
+  return ["Situation","Task","Action","Result"].filter(label=>evidence[label]).map(label=>({label,text:evidence[label]}));
 }
 const practical={
  SQL:"I would first write down what one row represents in each table. I’d count repeated keys on both sides, compare totals before and after the join, and inspect one inflated order. Once the join matches the intended grain, I’d add a reconciliation test.",
@@ -82,7 +89,15 @@ export function answerFor(question,source,role){
     return {...f,score,focus,match};
   }).filter(f=>stories[round]?stories[round].test(f.line):technical?f.focus>0:round==="Role fit" && requirement?f.match>0:true)
     .sort((a,b)=>b.score-a.score);
-  const fact=round==="Your questions"?null:ranked[0];
+  let fact=round==="Your questions"?null:ranked[0];
+  if(Object.hasOwn(starTopics,round)){
+    const modelAction=question[5]?.Action;
+    const candidates=ranked.filter(f=>action.test(f.line.replace(/^I /i,"")) &&
+      f.line.split(/\s+/).length>=4);
+    const anchored=typeof modelAction==="string" && modelAction.trim().split(/\s+/).length>=3 &&
+      candidates.find(f=>f.line.includes(modelAction));
+    fact=anchored || candidates.find(f=>question[5] ? f.focus : f.focus || f.match || !source.requirements.length);
+  }
   let spoken="",tip="";
   const shared=fact && requirement ? postingTerms(requirement.line).filter(t=>fact.terms.has([...terms(t)][0])).slice(0,2) : [];
   const example = fact && (action.test(fact.line) ? "I "+fact.line.charAt(0).toLowerCase()+fact.line.slice(1).replace(/[.!?]$/,"")+"." :

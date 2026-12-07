@@ -129,23 +129,22 @@ function question(){
   $("cue").textContent=cue;$("follow").textContent="Follow-up: "+follow;
   const answer=answerFor(guide.questions[index],guide.source,guide.role);
   const star=starAnswer(guide.questions[index],answer.fact);
-  const startingNotes=star ? star.map(s=>s.label+": "+(s.text || "["+s.prompt+"]")).join("\n\n") : answer.spoken;
-  $("sample-heading").textContent=star?"Your STAR answer":"Answer to rehearse";
+  const startingNotes=star ? star.map(s=>s.label+": "+s.text).join("\n\n") : answer.spoken;
+  $("sample-heading").textContent=star ? (star.length===4?"Your STAR answer":star.length?"Your rehearsal notes":"Choose an incident") : "Answer to rehearse";
   $("star").replaceChildren();
   for(const part of star || []){
     const term=document.createElement("dt"),detail=document.createElement("dd");
     term.textContent=part.label;
-    detail.textContent=part.text || "Add your detail: "+part.prompt;
-    if(!part.text)detail.className="muted";
+    detail.textContent=part.text;
     $("star").append(term,detail);
   }
   $("star").hidden=!star;
   $("spoken").hidden=Boolean(star);
   $("spoken").textContent=answer.spoken || "Your résumé doesn’t yet give a specific example for this question.";
-  $("coach").textContent=star?"Use one incident throughout. Rehearse the résumé excerpts in your own words and complete any missing details before practicing aloud.":answer.tip;
+  $("coach").textContent=star && !star.length ? "Add an example to your experience notes about this question, including what you did and what happened. Then rebuild your guide." : star ? "" : answer.tip;
   $("job-source").textContent=answer.requirement ? "Posting: “"+answer.requirement+"”" : "No posting excerpt available.";
   $("resume-source").textContent=answer.fact ? "Résumé"+(answer.fact.context?" · "+answer.fact.context:"")+": “"+answer.fact.line+"”" : "No supporting résumé example selected.";
-  if(star && guide.questions[index][5]) $("resume-source").textContent=star.filter(s=>s.text).map(s=>s.label+": “"+s.text+"”").join(" · ") || "Add a real incident from your experience.";
+  if(star?.length && guide.questions[index][5]) $("resume-source").textContent=star.filter(s=>s.text).map(s=>s.label+": “"+s.text+"”").join(" · ") || "Add a real incident from your experience.";
   $("use-answer").hidden=!startingNotes;
   $("use-answer").disabled=Boolean(notes().answer.trim());
   $("use-answer").onclick=()=>{if(notes().answer.trim())return;$("answer").value=startingNotes;$("answer").dispatchEvent(new Event("input"));$("answer").focus();};

@@ -95,10 +95,11 @@ with sync_playwright() as pw:
     expect(page.locator("#prompt")).to_contain_text("ledger")
     assert len(calls)==1
     page.locator("#question-index").select_option(label=page.locator("#question-index option").filter(has_text="Evidence").inner_text())
-    expect(page.locator("#sample-heading")).to_have_text("Your STAR answer")
-    assert page.locator("#star dt").all_text_contents()==["Situation","Task","Action","Result"]
+    expect(page.locator("#sample-heading")).to_have_text("Your rehearsal notes")
+    assert "Action" in page.locator("#star dt").all_text_contents()
+    assert "Add your detail" not in page.locator("#star").inner_text()
     page.locator("#use-answer").click()
-    expect(page.locator("#answer")).to_have_value(re.compile(r"Situation:.*Task:.*Action:.*Result:",re.S))
+    expect(page.locator("#answer")).to_have_value(re.compile(r"Action:.*(?:Kafka|ledger)",re.S))
     assert not errors,errors
     browser.close()
 print("INTERVIEW PREP TEST PASSED")
