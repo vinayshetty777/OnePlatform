@@ -16,6 +16,8 @@ export function localAccounts() {
       db.exec(readFileSync(new URL("./drizzle/"+file+".sql",import.meta.url),"utf8"));
     }
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('ats_free_checks') WHERE name='platforms'").get())
+    db.exec(readFileSync(new URL("./drizzle/0012_ats_platform_scores.sql",import.meta.url),"utf8"));
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");
   db.exec("CREATE TABLE IF NOT EXISTS local_auth_attempts (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL)");
   db.exec("INSERT INTO account_contacts(user_id,email) SELECT a.user_id,c.email FROM accounts a JOIN local_credentials c ON a.user_id='email:'||c.id WHERE true ON CONFLICT(user_id) DO UPDATE SET email=excluded.email WHERE account_contacts.email<>excluded.email");

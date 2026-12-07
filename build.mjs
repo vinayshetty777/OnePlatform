@@ -49,6 +49,8 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "interview-prep.js": "interview-prep.mjs",
   "interview-answers.mjs": "interview-answers.mjs",
   "interview-contract.mjs": "interview-contract.mjs",
+  "ats-upload.js":"ats-upload.mjs",
+  "ats-free.js":"ats-free.mjs",
   "ats-checker.js": "ats-checker.mjs",
   "ats-rules.js": "ats-rules.mjs",
   "resume-pdf.js": "resume-pdf.mjs",
@@ -61,6 +63,7 @@ cvAssets["cv.js"] = "const CV_PRESETS = " + JSON.stringify(cvPresets) + ";\n" + 
 const assetTags = Object.fromEntries(Object.entries(cvAssets).map(([name,content]) =>
   [name, '"' + createHash("sha256").update(content).digest("hex") + '"']));
 await mkdir(new URL("dist/server/", root), { recursive: true });
+await writeFile(new URL("dist/server/ats-rules.mjs",root),await readFile(new URL("ats-rules.mjs",root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/index.js", root),
   source + "\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +

@@ -129,6 +129,9 @@ button.chip.added{background:var(--lime);color:var(--ink);border-style:solid;bor
   .board button{grid-template-columns:1fr 60px;gap:6px 12px}.board .bar{grid-column:1/-1;grid-row:2}.board .tag{grid-column:1/-1}
 }
 @media (prefers-reduced-motion:reduce){.loading i{animation:none}}
+#run{min-height:48px;padding-inline:24px;border-radius:12px;background:#154c40;color:#fff;box-shadow:0 3px 8px #18453925}
+#run:not(:disabled)::after{content:"\2192";display:inline-grid;place-items:center;margin-left:12px;border-radius:50%;width:26px;height:26px;background:#c9eb96;color:#183d30}
+#run:enabled:hover{background:#0b382e}@media(max-width:600px){#run{width:100%}}
 </style></head><body>__PLATFORM_MENU__
 <div class="mast"><div class="wrap">
   <p class="kicker">ATS checker</p>

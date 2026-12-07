@@ -14,7 +14,7 @@ test("upfront catalog and calendar terms",()=>{
 });
 function setup(){
   const db=new DatabaseSync(":memory:"), token="f".repeat(64);
-  for(const name of ["0000_accounts","0002_email_sessions","0011_prepaid_orders"])
+  for(const name of ["0000_accounts","0002_email_sessions","0011_prepaid_orders","0012_ats_platform_scores"])
     db.exec(readFileSync(new URL("../drizzle/"+name+".sql",import.meta.url),"utf8"));
   db.prepare("INSERT INTO accounts(user_id,display_name,country) VALUES(?,?,?)").run("u","Example","india");
   db.prepare("INSERT INTO email_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").run(createHash("sha256").update(token).digest("hex"),"u",2e9);
@@ -30,6 +30,8 @@ test("Free only scores three times, including simultaneous requests",async()=>{
   const input={id:randomUUID(),resume:"Experience: Created monthly sales reports and validated financial records for the finance team.",job:""};
   assert.equal((await request("/api/ats-score",{...input,resume:""})).status,400);
   const first=await (await request("/api/ats-score",input)).json();
+  assert.equal(first.platforms.length,10);
+  assert.ok(first.platforms.some(p=>p.name==="SmartRecruiters" && Number.isInteger(p.score)));
   assert.equal(first.remaining,2);assert.equal(typeof first.score,"number");
   assert.deepEqual(await (await request("/api/ats-score",input)).json(),first);
   const tries=await Promise.all(Array.from({length:3},()=>request("/api/ats-score",{...input,id:randomUUID()})));

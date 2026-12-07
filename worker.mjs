@@ -1,3 +1,4 @@
+import {ATS_SYSTEMS,cvChecks,systemReport} from "./ats-rules.mjs";
 import * as Prepaid from "./prepaid.mjs";
 import * as InterviewContract from "./interview-contract.mjs";
 import {countryCodes, place, freeformPlaces, countryOf, locationWords, statesOf, matchedPlaces, worldCountries, deepMarkets, worldPlaceCountry, matchedWorldPlaces} from "./job-geo.mjs";
@@ -1102,16 +1103,23 @@ async function freeScore(req,env,user,url){
   let input;try{input=JSON.parse(raw);}catch{return json({error:"Invalid score request."},400);}
   if(!validAttempt(input?.id) || typeof input.resume!=="string" || input.resume.trim().length<40 ||
     typeof input.job!=="string" || input.job.length>12000)return json({error:"Upload a readable résumé and try again."},400);
-  if((await planFor(req,env,user)).plan==="pro"){
-    const score=StudioCore.atsReport(StudioCore.parseCv(input.resume),input.job,{sourceCv:input.resume}).score;
-    return json({score,remaining:3-await used()});
-  }
-  const previous=await env.DB.prepare("SELECT score FROM ats_free_checks WHERE account_key=? AND request_id=?").bind(key,input.id).first();
-  if(previous)return json({score:previous.score,remaining:3-await used()});
-  const score=StudioCore.atsReport(StudioCore.parseCv(input.resume),input.job,{sourceCv:input.resume}).score;
-  await env.DB.prepare("INSERT OR IGNORE INTO ats_free_checks SELECT ?,?,? WHERE (SELECT COUNT(*) FROM ats_free_checks WHERE account_key=?)<3").bind(key,input.id,score,key).run();
-  const saved=await env.DB.prepare("SELECT score FROM ats_free_checks WHERE account_key=? AND request_id=?").bind(key,input.id).first();
-  return saved?json({score:saved.score,remaining:3-await used()}):json({error:"All three free checks have been used. Choose Pro to continue."},402);
+  const lookup=()=>env.DB.prepare("SELECT score,platforms FROM ats_free_checks WHERE account_key=? AND request_id=?").bind(key,input.id).first();
+  const reply=async row=>json({score:row.score,platforms:JSON.parse(row.platforms || "[]"),remaining:3-await used()});
+  const previous=await lookup();
+  if(previous)return reply(previous);
+  const resume=StudioCore.parseCv(input.resume), report=StudioCore.atsReport(resume,input.job,{sourceCv:input.resume});
+  const facts={...input.facts,chars:input.resume.replace(/\s/g,"").length};
+  if(!["docx","pdf","txt"].includes(facts.type))facts.type="txt";
+  const checks=cvChecks({facts,text:input.resume,resume,report});
+  const platforms=ATS_SYSTEMS.map(system=>{
+    const {id,name,score}=systemReport(system,checks,facts);
+    return {id,name,score};
+  });
+  const result={score:report.score,platforms:JSON.stringify(platforms)};
+  if((await planFor(req,env,user)).plan==="pro")return reply(result);
+  await env.DB.prepare("INSERT OR IGNORE INTO ats_free_checks(account_key,request_id,score,platforms) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM ats_free_checks WHERE account_key=?)<3").bind(key,input.id,result.score,result.platforms,key).run();
+  const saved=await lookup();
+  return saved?reply(saved):json({error:"All three free checks have been used. Choose Pro to continue."},402);
 }
 async function billing(req, env, user, action) {
   if (!configured(env)) return json({error: "Billing is not configured for this pilot."}, 503);
@@ -2292,7 +2300,7 @@ export default {
         if(path==="/api/checkout")return await prepaidCheckout(req,env,user,url);
         if (path === "/api/portal") return await billing(req, env, user, path);
         if (path === "/api/draft") return await draft(req, env, user);
-        if (path === "/api/job-text") return await jobFromLink(req);
+        if (path === "/api/job-text" || path === "/api/ats-job-text") return await jobFromLink(req);
       }
       return json({error:"Page not found."}, 404);
     } catch (error) {
