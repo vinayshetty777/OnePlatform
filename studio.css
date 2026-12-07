@@ -329,6 +329,12 @@ details.pane-section summary{font-weight:700;cursor:pointer;font-size:.95rem}
 
 /* ---------- Small screens (screen only: a printed A4 page is also under 900px wide) ---------- */
 .mobile-jump{display:none}
+@media screen and (max-width:640px){
+  .studio .editor-pane,.studio .preview-pane{min-width:0}
+  .studio .editor-pane :is(button,select,summary,input:not([type=checkbox],[type=radio],[type=hidden])){min-height:44px}
+  .studio .editor-pane :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:16px;max-width:100%}
+  body .mobile-jump{bottom:calc(12px + env(safe-area-inset-bottom));right:calc(12px + env(safe-area-inset-right));min-height:44px}
+}
 @media screen and (max-width:900px){
   .mobile-jump{display:block;position:fixed;right:14px;bottom:14px;z-index:50;padding:.65rem 1rem;border-radius:999px;border:0;
     background:#174f3b;color:#fff;font-weight:600;box-shadow:0 6px 18px rgba(16,24,40,.25)}

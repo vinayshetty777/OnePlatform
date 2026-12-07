@@ -12,11 +12,18 @@
 @media(max-width:510px){.tool-grid,.search form{grid-template-columns:1fr}.tool{padding:15px}.workspace{padding-inline:12px}}
 @media(prefers-reduced-motion:reduce){.tool{transition:none}.tool:hover,.tool:focus-visible{transform:none}}
 </style></head><body>__PLATFORM_MENU__
+<style>
+.phone-tools-link{display:none}
+@media screen and (max-width:640px){
+  .phone-tools-link{display:inline-flex;align-items:center;min-height:44px;margin-inline-start:8px;color:inherit;text-underline-offset:3px}
+  .workspace .switcher button{min-height:44px}.workspace .tool{align-items:center}
+}
+</style>
 <main class="workspace" aria-label="Your workspace">
 <section class="feature" aria-label="Explore application tools">
 <div class="intro"><div class="switcher" role="group" aria-label="Choose a tool preview"><button type="button" aria-pressed="true" data-view="review">Review</button><button type="button" aria-pressed="false" data-view="tailor">Tailor</button><button type="button" aria-pressed="false" data-view="write">Write</button></div>
 <div aria-live="polite"><h1 id="feature-title">See what a hiring system reads.</h1><p id="feature-copy">Check how your résumé comes through when an employer scans it. Find the details worth fixing before you send it.</p></div>
-<a class="action" id="feature-link" href="/ats-checker"><span>Open ATS Checker</span><span aria-hidden="true">→</span></a></div>
+<a class="action" id="feature-link" href="/ats-checker"><span>Open ATS Checker</span><span aria-hidden="true">→</span></a><a class="phone-tools-link" href="#tools-title">All tools</a></div>
 <div class="stage"><div class="paper" id="paper-review"><small>Example · Parsed résumé</small><h2>Alex Morgan</h2>Product Analyst<hr><p><strong>Experience</strong><br>Northbridge Market · Product Analyst</p><p><strong>Skills found</strong><br><mark>SQL</mark> &nbsp; <mark>Experiment design</mark></p></div>
 <div class="paper" id="paper-tailor" hidden><small>Example · Tailored experience</small><h2>Product Analyst</h2>Alex Morgan<hr><p><strong>From the posting</strong><br>Investigate checkout drop-off.</p><p><strong>From the résumé</strong><br>Joined support tickets with <mark>checkout events</mark> to find where shoppers left.</p></div>
 <div class="paper" id="paper-write" hidden><small>Example · Cover letter</small><h2>Dear hiring team,</h2><hr><p>When shoppers left at checkout, I wanted to understand what they saw. I traced the purchase journey and found where delivery fees first appeared.</p><p>Kind regards,<br><strong>Alex Morgan</strong></p></div></div></section>

@@ -1,5 +1,6 @@
 <header class="op-header no-print">
   <a class="op-brand" href="/home" aria-label="One Platform home">__BRAND_MARK__<span class="op-wordmark"><span>One Platform</span><small>for job application</small></span></a>
+  <button class="op-menu-toggle" type="button" aria-expanded="false" aria-controls="op-main-menu op-account-menu" hidden>Menu <span aria-hidden="true">☰</span></button>
   <nav id="op-main-menu" class="op-tools" aria-label="Main navigation">
     <a href="/ats-checker">ATS Checker</a>
     <a href="/enhance-cv">Enhance CV</a>
@@ -8,7 +9,7 @@
     <a href="/jobs">Job Search</a>
     <a href="/interview-prep">Interview Prep</a>
   </nav>
-  <div class="op-user"><a class="op-profile" href="/profile" title="View or edit your profile"><span id="account"></span> · Profile</a><button type="button" id="signout">Sign out</button></div>
+  <div id="op-account-menu" class="op-user"><a class="op-profile" href="/profile" title="View or edit your profile"><span id="account"></span> · Profile</a><button type="button" id="signout">Sign out</button></div>
   <span id="op-status" role="status"></span>
 </header>
 <style>
@@ -30,11 +31,29 @@ html:has(.op-header){scroll-padding-top:var(--op-header-offset,80px);scrollbar-g
 @media(prefers-reduced-motion:no-preference){body:has(.op-header) :where(main button,main input,main select,main textarea){transition-property:background-color,border-color,box-shadow;transition-duration:.14s}}
 @media(max-width:1180px){.op-header{grid-template-columns:auto minmax(0,1fr)}.op-header .op-tools{grid-row:2;grid-column:1/-1}.op-header .op-user{margin:0}}
 @media(max-width:480px){.op-header{padding:9px 10px}.op-header .op-user{gap:5px}.op-header .op-profile span{max-width:9ch}.op-header .op-user button{padding:6px}.op-header .op-wordmark{font-size:23px}}
+@media screen and (max-width:640px){
+  html:has(.op-header){scrollbar-gutter:auto}
+  .op-header{padding:8px 16px;max-height:85dvh;overflow-y:auto}
+  .op-header .op-menu-toggle:not([hidden]){display:inline-flex;align-items:center;gap:8px;justify-self:end;min-height:44px;padding:0 12px;border:1px solid #76968a;border-radius:10px;background:transparent;color:inherit;font:inherit}
+  .op-header:has(.op-menu-toggle:not([hidden])[aria-expanded=false]) :is(.op-tools,.op-user){display:none}
+  .op-header:has(.op-menu-toggle[aria-expanded=true]) .op-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-top:6px;border-top:1px solid #477064}
+  .op-header .op-tools a{display:flex;align-items:center;min-height:44px;white-space:normal}
+  .op-header:has(.op-menu-toggle[aria-expanded=true]) .op-user{grid-column:1/-1;grid-row:3;justify-self:stretch;justify-content:space-between;border-top:1px solid #477064;padding-top:6px}
+  .op-profile,.op-user button{min-height:44px}
+  main :where(input:not([type=checkbox],[type=radio]),select,textarea):not([type=hidden]){font-size:max(16px,1em)}
+}
 @media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}html:has(.op-header){view-transition-name:none}.op-tools a[aria-current=page]{view-transition-name:active-tool}::view-transition-group(active-tool){animation-duration:.16s}}
 .op-wordmark{font:600 clamp(25px,3vw,30px)/1 Georgia,serif;letter-spacing:-.045em;display:inline-flex;flex-direction:column;align-items:stretch;text-align:left;line-height:1}.op-wordmark small{margin:1px 0 0;padding:0;font:500 10px/1.2 "Segoe UI",sans-serif;letter-spacing:.075em}</style>
 <script>
 (()=>{
  const menu=document.currentScript.previousElementSibling.previousElementSibling;
+ const toggle=menu.querySelector(".op-menu-toggle"), phone=matchMedia("(max-width:640px)");
+ const closeMenu=()=>toggle.setAttribute("aria-expanded","false");
+ const syncMenu=()=>{toggle.hidden=!phone.matches;closeMenu();};
+ syncMenu();phone.addEventListener("change",syncMenu);window.addEventListener("pageshow",syncMenu);
+ toggle.onclick=()=>toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
+ document.addEventListener("keydown",event=>{if(event.key==="Escape" && toggle.getAttribute("aria-expanded")==="true"){closeMenu();toggle.focus();}});
+ document.addEventListener("click",event=>{if(!menu.contains(event.target))closeMenu();});
  new ResizeObserver(()=>document.documentElement.style.setProperty("--op-header-offset",(menu.offsetHeight+8)+"px")).observe(menu);
  const path=location.pathname.toLowerCase().replace(/\/+$/,"");
  const active=["/germany","/us","/india"].includes(path) || /^\/[a-z]{2}$/.test(path)?"/jobs":path;

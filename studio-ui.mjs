@@ -413,7 +413,7 @@ if (typeof ResizeObserver === "function" && typeof document !== "undefined") {
     };
     button.onclick = () => {
       const toPreview = preview.getBoundingClientRect().top >= innerHeight * 0.5;
-      (toPreview ? preview : editor).scrollIntoView({behavior: "smooth", block: "start"});
+      (toPreview ? preview : editor).scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start"});
     };
     addEventListener("scroll", label, {passive: true});
     label();
