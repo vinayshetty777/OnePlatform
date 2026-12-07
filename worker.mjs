@@ -1199,7 +1199,7 @@ async function draft(req, env, user) {
     redirect: "error", headers: {"Content-Type": "application/json", ...(claude ? {"x-api-key":provider.token,"anthropic-version":"2023-06-01"} : provider.token && {Authorization:"Bearer " + provider.token})},
     body: JSON.stringify(claude ? {model:provider.model,max_tokens:maxTokens,system:messages[0].content,messages:messages.slice(1),
       tools:[{name:"practice_guide",description:"Return tailored interview questions",input_schema:schema}],tool_choice:{type:"tool",name:"practice_guide"}}
-      : {model:provider.model, stream:false, messages, ...settings}),
+      : {model:provider.model, stream:false, messages, ...provider.chatOptions, ...settings}),
   });
   const documents = claude ? response.content?.find(block=>block.type==="tool_use" && block.name==="practice_guide")?.input
     : JSON.parse(provider.type === "api" ? response.choices?.[0]?.message?.content : response.message?.content);
@@ -1947,7 +1947,7 @@ async function rewriteBullet(provider, original, terms) {
   try {
     const response = await requestJson(provider.url, {method: "POST", signal: AbortSignal.timeout(30000),
       redirect: "error", headers: {"Content-Type": "application/json", ...(provider.token && {Authorization: "Bearer " + provider.token})},
-      body: JSON.stringify({model: provider.model, stream: false, messages, ...settings}),
+      body: JSON.stringify({model: provider.model, stream: false, messages, ...provider.chatOptions, ...settings}),
     });
     const payload = provider.type === "api" ? response.choices?.[0]?.message?.content : response.message?.content;
     return JSON.parse(payload)?.bullet?.trim() || null;
@@ -2157,7 +2157,8 @@ function draftingProvider(env) {
     const url = new URL(base);
     if ((!local && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) return null;
     url.pathname = type === "api" ? url.pathname.replace(/\/$/, "") + "/chat/completions" : "/api/chat";
-    return {type, token, model, openai, url:url.href};
+    const chatOptions = openai && model === "gpt-6-luna" ? {reasoning_effort:"none"} : {};
+    return {type, token, model, openai, url:url.href, chatOptions};
   } catch {
     return null;
   }
