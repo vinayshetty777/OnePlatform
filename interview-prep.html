@@ -13,6 +13,10 @@ main{max-width:1020px}.grid{display:block}.grid>[hidden],main>[hidden]{display:n
 .question{margin:0;background:#e8f1e4;padding:clamp(16px,3vw,30px)}.question h3{font-size:clamp(23px,3vw,32px)}
 #meter{width:100%;height:8px;accent-color:#33745a}.practice-layout select{max-width:100%}
 @media(max-width:700px){main{padding:12px 10px 40px}.practice-layout{display:block}.practice-layout aside{margin-bottom:16px}.practice-layout aside h2{display:none}.practice-layout aside details{padding:6px 0}.card{padding:18px 14px}.practice-head h1{font-size:30px}}
+
+.practice-step{margin:8px 0}.card details.practice-step{border:1px solid #ccd6c8;border-radius:10px;padding:0;background:#fff}
+.practice-step>summary{padding:11px 14px}.step-body{padding:0 14px 14px}.step-body p:last-child{margin-bottom:0}
+#prompt{margin-bottom:0;scroll-margin-top:100px}#posting-excerpt{margin-bottom:0}.step-body p:empty{display:none}
 </style></head>
 <body>__PLATFORM_MENU__<main><header id="setup-banner" class="mast"><h1>Interview Prep</h1><p>Turn the role requirements and your own experience into answers you can rehearse.</p></header>
 <div class="grid"><section class="card" id="materials"><h2 id="materials-heading" tabindex="-1">Your materials</h2>
@@ -30,7 +34,10 @@ main{max-width:1020px}.grid{display:block}.grid>[hidden],main>[hidden]{display:n
 <details><summary>Role briefing and evidence</summary><div id="brief"></div></details>
 <details><summary>Interview checklist</summary><ol id="plan"></ol></details>
 </aside><div>
-<div class="question"><small id="round"></small><h3 id="prompt"></h3><p id="cue"></p><p id="follow"></p></div>
-<section aria-labelledby="sample-heading"><h3 id="sample-heading">Answer to rehearse</h3><p id="spoken"></p><dl id="star" hidden></dl><p id="coach" class="muted"></p><details><summary>Sources for this answer</summary><p id="job-source"></p><p id="resume-source"></p></details><div class="row"><button id="use-answer" class="secondary">Use as my starting notes</button></div></section><label for="answer">Your answer notes</label><textarea id="answer" rows="5" maxlength="4000" placeholder="Write the points you want to say aloud."></textarea>
-<h3>Self-review</h3><div id="checks"></div><progress id="meter" aria-labelledby="progress"></progress><p id="progress" role="status" class="muted"></p><div class="row"><button id="prev" class="secondary">Previous</button><button id="next">Next question</button></div>
+<div class="question"><small id="round"></small><h3 id="prompt" tabindex="-1"></h3><blockquote id="posting-excerpt" hidden></blockquote></div>
+<details class="practice-step" id="guidance"><summary>How to answer</summary><div class="step-body"><p id="cue"></p><p id="coach" class="muted"></p><p id="follow"></p></div></details>
+<details class="practice-step" id="example"><summary id="sample-heading">Sample answer</summary><div class="step-body"><p id="spoken"></p><dl id="star" hidden></dl><details id="citations"><summary>See supporting excerpts</summary><p id="job-source"></p><p id="resume-source"></p></details><div class="row"><button id="use-answer" class="secondary">Copy to my notes</button></div></div></details>
+<label for="answer">My practice notes</label><textarea id="answer" rows="3" maxlength="4000" placeholder="Jot down what you want to say aloud."></textarea>
+<details class="practice-step" id="self-review"><summary>Review my answer</summary><div class="step-body" id="checks"></div></details>
+<progress id="meter" aria-labelledby="progress"></progress><p id="progress" role="status" class="muted"></p><div class="row"><button id="prev" class="secondary">Previous</button><button id="next">Next question</button></div>
 <p id="saved" class="status" role="status"></p><button class="secondary" id="clear-practice" type="button">Clear saved practice</button></div></div></div></section></div></main><script type="module" src="/cv-assets/interview-prep.js"></script></body></html>

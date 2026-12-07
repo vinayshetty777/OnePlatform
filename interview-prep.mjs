@@ -126,11 +126,16 @@ function progress(){
 function question(){
   const [round,prompt,cue,follow,evidence]=guide.questions[index];
   $("question-index").value=String(index);$("round").textContent=`Question ${index+1} of ${guide.questions.length} · ${round}`;$("prompt").textContent=prompt;
-  $("cue").textContent=cue;$("follow").textContent="Follow-up: "+follow;
+  for(const id of ["guidance","example","citations","self-review"]) $(id).open=false;
+  const quotesPosting=round==="Role fit" && guide.requirements.includes(cue);
+  $("posting-excerpt").hidden=!quotesPosting;
+  $("posting-excerpt").textContent=quotesPosting ? cue : "";
+  $("cue").textContent=quotesPosting ? "Describe your first step and a similar problem you have worked on." : cue;$("follow").textContent="Follow-up: "+follow;
   const answer=answerFor(guide.questions[index],guide.source,guide.role);
   const star=starAnswer(guide.questions[index],answer.fact);
   const startingNotes=star ? star.map(s=>s.label+": "+s.text).join("\n\n") : answer.spoken;
-  $("sample-heading").textContent=star ? (star.length===4?"Your STAR answer":star.length?"Your rehearsal notes":"Choose an incident") : "Answer to rehearse";
+  $("sample-heading").textContent=star?.length ? "Sample STAR answer" : "Sample answer";
+  $("example").hidden=!startingNotes;
   $("star").replaceChildren();
   for(const part of star || []){
     const term=document.createElement("dt"),detail=document.createElement("dd");
@@ -218,7 +223,7 @@ $("build-guide").onclick=()=>act(async()=>{
   }
   render();save();status("");$("practice-status").textContent=message;location.hash="practice";
 });
-function go(i){index=i;draft.index=i;question();save();}
+function go(i){index=i;draft.index=i;question();save();$("prompt").focus();}
 $("question-index").onchange=e=>go(Number(e.target.value));
 $("prev").onclick=()=>go(index-1);$("next").onclick=()=>go(index+1);
 $("answer").oninput=e=>{notes().answer=e.target.value;$("use-answer").disabled=Boolean(e.target.value.trim());progress();save();};
