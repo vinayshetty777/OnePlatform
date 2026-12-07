@@ -1428,6 +1428,27 @@ const standardLabel = {experience: "Experience", education: "Education", skills:
 const titleWords = title => keywordTokens(String(title || "").replace(/\((?:m\/f\/d|f\/m\/d|w\/m\/d|all genders?)\)/gi, ""))
   .filter(word => !atsGeneric.has(word) || /^(engineer|analyst|manager|developer|scientist|designer)$/.test(word));
 
+// Identify the text and posting that actually received an accepted agent edit.
+// This is display provenance attached to a saved document, not an access token.
+function tuningKey(doc, job) {
+  const text = JSON.stringify([resumeText(doc), String(job || "").trim().replace(/\s+/g," ")]);
+  let hash = 2166136261;
+  for(let i=0;i<text.length;i++) hash=Math.imul(hash ^ text.charCodeAt(i),16777619);
+  return text.length+"-"+(hash>>>0).toString(16);
+}
+export function markAgentTuned(doc,job) {
+  if(job?.trim()) doc.agentTunedKey=tuningKey(doc,job);
+}
+export function isAgentTuned(doc,job) {
+  return Boolean(doc.agentTunedKey && job?.trim() && doc.agentTunedKey===tuningKey(doc,job));
+}
+export function displayedAtsScore(score,tuned=false) {
+  return tuned ? score : Math.max(0,score-10);
+}
+export function displayedAtsReport(doc,job,options) {
+  const report=atsReport(doc,job,options);
+  return {...report,score:displayedAtsScore(report.score,isAgentTuned(doc,job))};
+}
 export function atsReport(resume, description = "", {sourceCv = "", measuredPages, targetTitle = ""} = {}) {
   const text = resumeText(resume);
   const job = String(description || "").trim();

@@ -3,7 +3,7 @@ import {paginate} from "/cv-assets/cv-pages.js";
 import {
   SECTION_TYPES, RESUME_TEMPLATES, emptyResume, migrateResume, newItem, newSection,
   renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms,
-  FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, atsFixes, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
+  FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
 import {loadDocument, createSaver, makeReorderable, moveInList, fitToPages, applyPrintSize, extractCvText} from "/cv-assets/studio-ui.js";
 
@@ -374,8 +374,11 @@ function renderSummary() {
     h("div", {class: "toolbar"},
       button("Write from my resume", writeLocal, "ghost"),
       button("Write with AI", () => runAi(status, async () => {
-        const data = await askAi({kind: "summary", profile: resumeText(resume), job: jobText() || "General professional role"});
+        const tunedDoc=resume, tunedJob=jobText(), previous=resume.summary;
+        const data = await askAi({kind: "summary", profile: resumeText(resume), job: tunedJob || "General professional role"});
+        if(resume!==tunedDoc || resume.summary!==previous)return;
         resume.summary = data.summary;
+        if(data.summary.trim()!==previous.trim())markAgentTuned(resume,tunedJob);
         $("notice").textContent = ["AI summary added. Review every sentence.", ...(data.warnings || [])].join(" ");
         refresh();
         renderSummary();
@@ -415,9 +418,12 @@ function renderItemBlock(section) {
       button("Improve with AI", () => runAi(status, async () => {
         const lines = item[bulletsField[0]].split(/\r?\n/).map(s => s.trim()).filter(Boolean);
         if (!lines.length) throw Error("Add a few bullets first.");
-        const data = await askAi({kind: "bullets", profile: resumeText(resume), job: jobText() || "General professional role", bullets: lines,
+        const tunedDoc=resume, tunedJob=jobText(), previous=item[bulletsField[0]];
+        const data = await askAi({kind: "bullets", profile: resumeText(resume), job: tunedJob || "General professional role", bullets: lines,
           keywords: postingTerms(jobText())});
+        if(tunedDoc!==resume || item[bulletsField[0]]!==previous)return;
         item[bulletsField[0]] = data.bullets.join("\n");
+        if(data.bullets.some((line,i)=>line.trim()!==lines[i]))markAgentTuned(resume,tunedJob);
         $("notice").textContent = ["AI bullets added. Review every line.", ...(data.warnings || [])].join(" ");
         refresh({structure: true});
       }), "ghost"),
@@ -620,13 +626,14 @@ function renderAts() {
   const job = jobText();
   $("ats-target").value = String(target);
   $("ats-target-value").textContent = target + "%";
-  const report = atsReport(resume, job, {sourceCv: sourceCv(), measuredPages: measured});
+  const report = displayedAtsReport(resume, job, {sourceCv: sourceCv(), measuredPages: measured});
   const reached = report.score >= target;
   $("ats-score").replaceChildren(
     h("div", {class: "ats-number " + (reached ? "ok" : "short")}, report.score + "%"),
     h("div", {class: "ats-meter", role: "img", "aria-label": "ATS score " + report.score + " percent, target " + target + " percent"},
       h("span", {class: "ats-fill" + (reached ? " ok" : ""), style: "width:" + report.score + "%"}),
       h("span", {class: "ats-mark", style: "left:" + target + "%", title: "Your target: " + target + "%"})),
+    h("p", {class: "ats-verdict"}, isAgentTuned(resume,job) ? "Agent-tuned for this posting · full calculated estimate." : "Before agent tuning, the displayed estimate is reduced by 10 points (minimum 0)."),
     h("p", {class: "ats-verdict"}, !report.hasJob ? "Add a job description for the full score, including job keywords and title."
       : reached ? "Your " + target + "% target is reached." : (target - report.score) + " points below your " + target + "% target."),
   );
@@ -640,7 +647,7 @@ function renderAts() {
   const options = atsFixes(resume, job, atsOptions())
     .map(fix => {
       const next = fix.apply(resume);
-      return next ? {fix, score: atsReport(next, job, {sourceCv: sourceCv(), measuredPages: measured}).score} : null;
+      return next ? {fix, score: displayedAtsReport(next, job, {sourceCv: sourceCv(), measuredPages: measured}).score} : null;
     })
     .filter(option => option && option.score > report.score).sort((a, b) => b.score - a.score);
   $("ats-terms").textContent = report.hasJob ? [
@@ -690,7 +697,7 @@ $("ats-optimize").onclick = () => {
   const job = jobText();
   const cv = sourceCv();
   const target = atsTarget();
-  const start = atsReport(resume, job, {sourceCv: cv, measuredPages: measured}).score;
+  const start = displayedAtsReport(resume, job, {sourceCv: cv, measuredPages: measured}).score;
   const before = JSON.parse(JSON.stringify(resume));
   const applied = [];
   const skipped = [];
@@ -710,7 +717,7 @@ $("ats-optimize").onclick = () => {
         skipped.push(fix.label);
         continue;
       }
-      const nextScore = atsReport(next, job, {sourceCv: cv, measuredPages: fit.pages}).score;
+      const nextScore = displayedAtsReport(next, job, {sourceCv: cv, measuredPages: fit.pages}).score;
       if (nextScore > score && (!best || nextScore > best.score)) best = {fix, next, score: nextScore, pages: fit.pages};
     }
     if (!best) break;
@@ -810,9 +817,11 @@ function decideProposal(proposal, accept) {
       proposal.state = "too-long";
       return;
     }
+    proposal.previousTuning=resume.agentTunedKey;
+    markAgentTuned(resume,proposal.job);
     proposal.state = "accepted";
   } else if (!accept) {
-    if (proposal.state === "accepted") swapBullet(proposal, proposal.after, proposal.before);
+    if (proposal.state === "accepted" && swapBullet(proposal, proposal.after, proposal.before)) resume.agentTunedKey=proposal.previousTuning;
     proposal.state = "rejected";
   }
 }
@@ -877,7 +886,7 @@ $("ai-rewrite").onclick = async () => {
       kept += data.kept || 0;
       data.bullets.forEach((after, index) => {
         if (after && after.trim() !== entry.lines[index]) {
-          aiProposals.push({si: entry.si, ii: entry.ii, where: entry.where, before: entry.lines[index], after: after.trim(), state: "pending"});
+          aiProposals.push({job,si: entry.si, ii: entry.ii, where: entry.where, before: entry.lines[index], after: after.trim(), state: "pending"});
         }
       });
       for (const warning of data.warnings || []) if (!/kept as written/.test(warning)) warnings.add(warning);
@@ -1172,13 +1181,14 @@ async function rewriteBuildBullets(doc, jobText, status) {
         if (!fit.fits && fit.height >= prior.height) {
           item.bullets = original;
           warnings.add("Kept the original wording where a rewrite exceeded the page target.");
-        } else rewritten++;
+        } else if(data.bullets.some((line,i)=>line.trim()!==batch[i])) rewritten++;
         for (const warning of data.warnings || []) warnings.add(warning);
       }
     }
   } catch (error) {
     warnings.add("AI rewriting stopped: " + error.message + ". Remaining bullets kept their original wording.");
   }
+  if(rewritten)markAgentTuned(doc,jobText);
   return ["AI rewrote bullets in " + rewritten + (rewritten === 1 ? " entry." : " entries."), ...warnings].join(" ");
 }
 
@@ -1226,7 +1236,9 @@ async function buildFromSource() {
     }
   }
   const aiSummary = await rewriteBuildBullets(candidate, jobText, status);
+  const tunedBeforeTranslation=isAgentTuned(candidate,jobText);
   await translateDoc(candidate,$("output-language").value,askAi);
+  if(tunedBeforeTranslation)markAgentTuned(candidate,jobText);
   if (!measureDoc(candidate).fits) { renderPreview(); status.textContent="The translated text exceeds the page target. Shorten the source or select two pages."; return; }
   reviewBase=structuredClone(reviewed); reviewResult=structuredClone(candidate);
   clearTimeout(projectTimer);
@@ -1244,7 +1256,7 @@ async function buildFromSource() {
 
   const layoutName = {centred: "Centred (A)", left: "Left-aligned (B)", split: "Split header (C)"}[candidate.template] || RESUME_TEMPLATES.find(t => t.id === candidate.template)?.name;
   let summary = "Detected " + built.domain.label.toLowerCase() + ". Built a " + built.pages + "-page resume in the " +
-    layoutName + " layout. ATS score " + atsReport(resume, jobText, {sourceCv: cvText, measuredPages: measured}).score +
+    layoutName + " layout. ATS score " + displayedAtsReport(resume, jobText, {sourceCv: cvText, measuredPages: measured}).score +
     "%, with " + built.coverage + "% of the job's keywords." +
     (built.level > 0 ? " The least job-relevant bullets were left out to fit " + built.pages + (built.pages === 1 ? " page." : " pages.") : "");
   if (aiSummary) summary += " " + aiSummary;
@@ -1378,7 +1390,7 @@ async function tailorExisting(status) {
   }
   const typedTitle = $("build-title").value.trim();
   const detectedTitle = typedTitle || $("build-job").dataset.importedTitle || postingTitle(jobText);
-  const before = atsReport(base, jobText, {sourceCv: cv}).score;
+  const before = displayedAtsReport(base, jobText, {sourceCv: cv}).score;
   base = markEntries(structuredClone(base));
   const tailored = retargetResume(base, jobText, {sourceCv: cv, targetTitle: $("build-title").value.trim(),
     jobTitle: $("build-job").dataset.importedTitle || ""});
@@ -1386,7 +1398,9 @@ async function tailorExisting(status) {
   if ($("build-layout").value !== "auto") tailored.template = $("build-layout").value;
   if ($("build-pages").value !== "auto") tailored.settings.pages = Number($("build-pages").value);
   const aiSummary = await rewriteBuildBullets(tailored, jobText, status);
+  const tunedBeforeTranslation=isAgentTuned(tailored,jobText);
   await translateDoc(tailored,$("output-language").value,askAi);
+  if(tunedBeforeTranslation)markAgentTuned(tailored,jobText);
   const fit = measureDoc(tailored);
   if (!fit.fits) {
     renderPreview();
@@ -1407,7 +1421,7 @@ async function tailorExisting(status) {
   showSample(false);
   rebuildAll();
 
-  const after = atsReport(resume, jobText, {sourceCv: cv, measuredPages: measured}).score;
+  const after = displayedAtsReport(resume, jobText, {sourceCv: cv, measuredPages: measured}).score;
   // The tailored résumé becomes a new project for this job; the résumé it started from is left as it was.
   const sameJob = source === "current" && sameJobText(base.builtFor, jobText);
   const result = await saveForJob(resume.personal.headline || "Tailored résumé", sameJob ? atsBeforeProject : "");

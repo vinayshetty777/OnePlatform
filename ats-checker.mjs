@@ -2,7 +2,7 @@
 // boxes, headers, images, icon fonts, scanned pages), parses it the way the résumé builder does, and scores it for
 // each applicant tracking system with the rules in ats-rules.js. "Make an ATS-ready version" rebuilds it as a clean
 // DOCX with the fixes the CV itself supports.
-import {parseCv, postingTitle, atsReport, atsFixes, atsManualSuggestions, resumeDocxCentred, centredBlocks, resumeText, estimatePages, migrateResume, newSection, SECTION_TYPES} from "/cv-assets/studio-core.js";
+import {isAgentTuned,displayedAtsScore,parseCv, postingTitle, atsReport, atsFixes, atsManualSuggestions, resumeDocxCentred, centredBlocks, resumeText, estimatePages, migrateResume, newSection, SECTION_TYPES} from "/cv-assets/studio-core.js";
 import {resumePdf} from "/cv-assets/resume-pdf.js";
 import {readFile} from "/cv-assets/ats-upload.js";
 import {ATS_SYSTEMS, cvChecks, systemReport, scoreLabel, parsePreview} from "/cv-assets/ats-rules.js";
@@ -66,6 +66,10 @@ $("use-current").onclick = async () => {
     if(version!==sourceVersion)return;
     if (!data.document) throw Error("No résumé saved in the builder yet. Upload your CV instead.");
     const doc = migrateResume(data.document);
+    if(!$("job").value.trim() && (doc.atsJob || doc.builtFor)){
+      $("job").value=doc.atsJob || doc.builtFor;
+      updatePosting(postingTitle($("job").value));
+    }
     const text = resumeText(doc);
     const name = (doc.personal.name || "Resume").trim().replace(/\s+/g, "-") + "-CV.docx";
     source = {doc, name, text, facts: {type: "docx", name, sizeKB: 0, chars: text.replace(/\s+/g, "").length, pages: estimatePages(doc), tables: 0, textBoxes: 0, images: 0,
@@ -109,7 +113,11 @@ function analyse(text, facts, job, doc = null) {
   const resume = doc || parseCv(text);
   const report = atsReport(resume, job, {sourceCv: text,targetTitle:$("target-title").value});
   const checks = cvChecks({facts, text, resume, report});
-  const systems = ATS_SYSTEMS.map(s => systemReport(s, checks, facts));
+  const tuned=isAgentTuned(resume,job);
+  const systems = ATS_SYSTEMS.map(s => {
+    const system=systemReport(s,checks,facts);
+    return {...system,score:displayedAtsScore(system.score,tuned)};
+  });
   return {resume, report, checks, systems};
 }
 
@@ -134,6 +142,7 @@ $("start").addEventListener("submit", e => {
 
 function renderResults() {
   const {systems, report} = current;
+  $("score-basis").textContent=isAgentTuned(current.resume,current.job) ? "Agent-tuned for this posting · full calculated estimates." : "Before agent tuning, each displayed estimate is reduced by 10 points (minimum 0).";
   const sorted = [...systems].sort((a, b) => b.score - a.score);
   const best = sorted[0], worst = sorted.at(-1);
   $("summary").textContent = best.score - worst.score <= 5
@@ -320,7 +329,7 @@ function remember() {
   try {
     const list = JSON.parse(localStorage.getItem(historyKey) || "[]");
     const scores = Object.fromEntries(current.systems.map(s => [s.id, s.score]));
-    list.unshift({at: Date.now(), name: source.name, scores, job: current.report.jobTitle || ""});
+    list.unshift({displayVersion:2,at: Date.now(), name: source.name, scores, job: current.report.jobTitle || ""});
     localStorage.setItem(historyKey, JSON.stringify(list.slice(0, 6)));
   } catch { /* storage full or blocked */ }
   showHistory();
@@ -330,7 +339,7 @@ function showHistory() {
   try { list = JSON.parse(localStorage.getItem(historyKey) || "[]"); } catch {}
   $("history").hidden = !list.length;
   $("history-list").replaceChildren(...list.map(h => {
-    const values = Object.values(h.scores);
+    const values = Object.values(h.scores).map(score=>h.displayVersion===2?score:displayedAtsScore(score));
     return el("li", {}, el("div", {}, h.name + (h.job ? " · " + h.job : ""), el("br"), el("span", {textContent: new Date(h.at).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})})),
       el("b", {className: "num", textContent: Math.min(...values) + "–" + Math.max(...values)}));
   }));
