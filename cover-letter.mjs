@@ -366,21 +366,27 @@ $("generate").onclick = async () => {
   try {
     const resume = parseCv(profile);
     const reference = coverReference(cover.settings.lengthMode);
+    const originalRole=cover.job.role, originalCompany=cover.recipient.company;
     const target = {...cover, job:{role:cover.job.role || postingTitle(job)}, recipient:{...cover.recipient,company:cover.recipient.company || postingCompany(job)}};
     let paragraphs, fallback = false;
     const requestDraft = async (targetWords) => {
       const response = await fetch("/api/draft", {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({kind:"cover_letter",targetWords,profile,job:[cover.job.role,cover.recipient.company,job].filter(Boolean).join("\n"),language:"en",lengthMode:cover.settings.lengthMode || "full",format:cover.template}),
+        body:JSON.stringify({kind:"cover_letter",targetWords,profile,job,role:target.job.role,company:target.recipient.company,language:"en",lengthMode:cover.settings.lengthMode || "full",format:cover.template}),
       });
-      if (!response.ok) throw Error();
       const data = await response.json();
+      if (!response.ok || data.validated!==true) {
+        const error=Error(data.error || "The letter did not pass source validation.");
+        error.validation=response.status===422 || response.ok;
+        throw error;
+      }
       return data.cover_letter.trim().split(/\n+/).map(p => p.trim().replace(/\bi\b/g,"I")).filter(Boolean);
     };
     try {
       paragraphs = await requestDraft(reference.words);
       if (!paragraphs.length) throw Error();
-    } catch {
+    } catch(error) {
+      if(error.validation)return draftStatus(error.message);
       fallback = true;
       paragraphs = localCoverLetter(target,resume,job);
     }
@@ -409,12 +415,7 @@ $("generate").onclick = async () => {
         }
       } catch { /* Continue with evidence from the uploaded résumé. */ }
     }
-    if (candidate.paragraphs.length < 3 && !fallback) {
-      const local = localCoverLetter(target,resume,job);
-      candidate.paragraphs = [...candidate.paragraphs, ...local.slice(1)];
-      fit = fitLetter(candidate);
-    }
-    if (fit.fits && !fit.onTarget) {
+    if (fallback && fit.fits && !fit.onTarget) {
       const evidence = localCoverLetter(target,resume,job,32).slice(1,-1);
       for (const paragraph of evidence) {
         if (fit.onTarget) break;
@@ -437,7 +438,7 @@ $("generate").onclick = async () => {
       const sentences = candidate.paragraphs.map(p => p.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) || [p]);
       const longest = sentences.reduce((best,parts,i) => parts.length > 1 &&
         (best < 0 || candidate.paragraphs[i].length > candidate.paragraphs[best].length) ? i : best,-1);
-      if (longest >= 0) candidate.paragraphs[longest] = sentences[longest].slice(0,-1).join("").trim();
+      if (fallback && longest >= 0) candidate.paragraphs[longest] = sentences[longest].slice(0,-1).join("").trim();
       else if (candidate.paragraphs.length > 2) candidate.paragraphs.splice(-2,1);
       else {
         renderPreview();
@@ -448,12 +449,12 @@ $("generate").onclick = async () => {
     if (!fit.onTarget || candidate.paragraphs.length !== reference.blocks) {
       // Compose complete sentences into the same number of blocks as the selected PDF.
       // Measure each version at the selected type size. A longer letter needs more evidence.
-      const source = [...candidate.paragraphs.slice(0,-1),...completeDraft.slice(0,-1),...localCoverLetter(target,resume,job,80).slice(1,-1)];
+      const source = fallback ? [...candidate.paragraphs.slice(0,-1),...completeDraft.slice(0,-1),...localCoverLetter(target,resume,job,80).slice(1,-1)] : candidate.paragraphs.slice(0,-1);
       const segmenter = new Intl.Segmenter("en", {granularity:"sentence"});
       const closing = candidate.paragraphs.at(-1);
       const sentences = [...new Set(source.flatMap(p => [...segmenter.segment(p)].map(s => s.segment.trim())).filter(Boolean))];
       let best = null;
-      for (let count = reference.blocks - 1; count <= sentences.length; count++) {
+      for (let count = fallback ? reference.blocks - 1 : Math.max(reference.blocks - 1,sentences.length); count <= sentences.length; count++) {
         const used = sentences.slice(0,count);
         const blocks = [];
         for (let left = reference.blocks - 1; left > 0; left--) {
@@ -472,10 +473,13 @@ $("generate").onclick = async () => {
       renderPreview();
       return draftStatus("The generated text did not fill the selected reference format. Your previous letter is preserved. Add more experience or project details, or choose a shorter letter.");
     }
+    if($("cv-text").value.trim()!==profile || jobText()!==job || cover.job.role!==originalRole || cover.recipient.company!==originalCompany){
+      renderPreview();return draftStatus("Your inputs changed. Generate again using the updated details.");
+    }
     cover = candidate;
     $("sample-panel").open = false;
     rebuildAll();
-    draftStatus(!coverFit.onTarget ? "Draft saved below the selected length. Add more relevant résumé details or edit the paragraphs." : fallback ? "Draft ready using local résumé matching." : "Your letter is ready.");
+    draftStatus(!coverFit.onTarget ? "Draft saved below the selected length. Add more relevant résumé details or edit the paragraphs." : fallback ? "Draft ready using local résumé matching." : "Your letter was checked against your résumé and the posting.");
   } finally {
     $("generate").disabled = $("cv-file").disabled = false;
   }

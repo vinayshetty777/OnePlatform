@@ -72,3 +72,41 @@ for(const market of ["DE","IN"])test(market+" one-time checkout and verified acc
   db.prepare("UPDATE prepaid_orders SET paid=1").run();
   assert.equal((await request("/api/jobs")).status,402);
 });
+test("OpenAI cover drafting checks quotes and separately reviews the candidate claims before releasing a letter",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const profile="I reconciled SQL ledger totals and reviewed discrepancies with Finance. I documented the checks and traced duplicate transactions to their source.";
+  const job="Reporting Analyst at Example Co. Investigate reporting discrepancies and maintain financial controls.";
+  const blocks=[
+    {text:"I am applying for the Reporting Analyst role at Example Co.",resumeQuote:"",jobQuote:"Reporting Analyst at Example Co"},
+    {text:"I reconciled SQL ledger totals and would bring the same discipline to investigating reporting discrepancies.",resumeQuote:"I reconciled SQL ledger totals",jobQuote:"Investigate reporting discrepancies"},
+    {text:"I would welcome the opportunity to discuss how I approach financial controls.",resumeQuote:"",jobQuote:"maintain financial controls"}
+  ];
+  let veto=false,calls=0;
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const payload=JSON.parse(options.body), schema=payload.response_format.json_schema;
+    const source=JSON.parse(payload.messages[1].content);
+    assert.equal(source.profile,profile);assert.equal(source.job,job);
+    let doc={paragraphs:blocks};
+    if(schema.name==="cover_review"){
+      calls++;
+      assert.ok(source.letter.includes("SQL ledger"));
+      doc=Object.fromEntries(schema.schema.required.map(k=>[k,true]));
+      doc.candidateClaimsSupported=!veto;
+    }
+    return Response.json({choices:[{message:{content:JSON.stringify(doc)}}]});
+  });
+  const generate=()=>request("/api/draft",{kind:"cover_letter",profile,job,role:"Reporting Analyst",company:"Example Co",language:"en"});
+  const approved=await (await generate()).json();
+  assert.equal(approved.validated,true);assert.equal(approved.cover_letter,blocks.map(p=>p.text).join("\n\n"));
+  veto=true;
+  const rejected=await generate();assert.equal(rejected.status,422);assert.equal((await rejected.json()).cover_letter,undefined);
+  veto=false;
+  blocks[1].text="I reconciled SQL ledger totals for 500 accounts.";
+  assert.equal((await generate()).status,422);
+  blocks[1].text="I reconciled SQL ledger totals.";blocks[1].resumeQuote="Investigate reporting discrepancies";
+  assert.equal((await generate()).status,422);
+  assert.equal(calls,2);
+});
