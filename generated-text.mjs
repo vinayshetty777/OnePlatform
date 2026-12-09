@@ -16,11 +16,15 @@ export function generatedText(text) {
 // Only touch the generated copy's printable fields. Keep sourceCv, posting text,
 // links, portrait data, IDs and the original document available for verification.
 export function cleanResumeProse(doc) {
+  const printable=text=>generatedText(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b\ufeff\ufffd\p{Co}]/gu,"")
+    .replace(/\*\*([^*\n]+)\*\*/g,"$1").replace(/^\s*(?:[:;,|•·]\s*){2,}(?=\p{L})/gmu,"")
+    .replace(/^[\t ]*[\p{Extended_Pictographic}\uFE0F]+[\t ]+(?=\p{L})/gmu,"")
+    .replace(/^[\t ]*[:;,|•·*]+[\t ]*$/gm,"");
   const clean=(object,keys)=>{
-    for (const key of keys) if (typeof object?.[key]==="string") object[key]=generatedText(object[key]);
+    for (const key of keys) if (typeof object?.[key]==="string") object[key]=printable(object[key]);
   };
   clean(doc,["summary"]);
-  clean(doc.personal,["headline"]);
+  clean(doc.personal,["name","headline","location"]);
   for(const section of doc.sections){
     clean(section,["title","text"]);
     for(const entry of section.items||[])clean(entry,["title","company","location","start","end","bullets","school","degree",

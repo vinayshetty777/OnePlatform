@@ -1,7 +1,7 @@
 import {documentLanguage,bindLanguagePicker} from "./document-language.mjs";
 import {
   coverReference, postingTitle, coverPageFraction, COVER_TEMPLATES, emptyCover, migrateCover, migrateResume, parseCv, renderCoverHtml,
-  resumeText, keywordMatch, postingCompany,
+  resumeText, keywordMatch, postingCompany, postingAddress,
 } from "/cv-assets/studio-core.js";
 import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, readLocal, extractCvDocument, applyPrintSize} from "/cv-assets/studio-ui.js";
 
@@ -55,12 +55,13 @@ $("edit-letter").onclick=()=>{
 
 // ---------- Startup: local cache and account copy ----------
 
-let sourcePortrait;
+let sourcePortrait, linkedResumeRevision="";
 let storageKey = "";
 try {
   const account = await document.querySelector(".op-header")?.accountReady;
   if (account) storageKey = account.storageKey || "";
 } catch {}
+const linkedFromResume=new URLSearchParams(location.search).get("from")==="resume" && Boolean(applicationProject);
 const localKey = storageKey && "studio:cover:" + storageKey+(applicationProject?"|"+applicationProject:"");
 const resumeLocalKey = storageKey && "studio:resume:" + storageKey;
 let coverFit = {fits: true};
@@ -345,7 +346,7 @@ function bindStyle() {
 
 // ---------- Details ----------
 
-let rolePosting="", companyPosting="";
+let rolePosting="", companyPosting="", manualAddressJob=cover.recipient.addressManual?cover.sourceJob:"",linkedProfile;
 function renderDetails() {
   const field = (label, value, onChange, type = "text") => h("label", {}, label, input(value, onChange, {type}));
   $("details").replaceChildren(
@@ -357,7 +358,7 @@ function renderDetails() {
     field("Date", cover.date, v => { cover.date = v; refresh(); }, "date"),
     field("Hiring manager or team (optional)", cover.recipient.name, v => { cover.recipient.name = v; refresh(); }),
     field("Company", cover.recipient.company, v => { cover.recipient.company = v; companyPosting=jobText(); refresh(); }),
-    field("Company address (optional)", cover.recipient.address, v => { cover.recipient.address = v; refresh(); }),
+    field("Company address (optional)", cover.recipient.address, v => { cover.recipient.address = v; cover.recipient.addressManual=true; manualAddressJob=jobText(); refresh(); }),
     field("Job title you are applying for", cover.job.role, v => { cover.job.role = v; rolePosting=jobText(); refresh(); }),
     field("Subject line (optional)", cover.subject, v => { cover.subject = v; refresh(); }),
     field("Greeting", cover.greeting, v => { cover.greeting = v; refresh(); }),
@@ -415,7 +416,8 @@ $("use-saved").onclick = () => {
   const resume = savedResume();
   if (!resume) return draftStatus("No saved résumé found. Upload a file or paste the text.");
   sourcePortrait=resume.settings.portrait || "";renderGallery();
-  $("cv-text").value = resume.sourceCv || resumeText(resume);
+  $("cv-text").value = resumeText(resume).trim() || resume.sourceCv || "";
+  linkedProfile={text:$("cv-text").value,personal:resume.personal};
   draftStatus("Saved résumé loaded.");
 };
 
@@ -457,6 +459,9 @@ async function readPosting(link) {
     }
     cover.job.role = postingTitle(result.text,result.title);
     cover.recipient.company = result.company || postingCompany(result.text);
+    manualAddressJob="";
+    cover.recipient.addressManual=false;
+    cover.recipient.address=postingAddress(result.text,cover.recipient.company);
     $("job").value = result.text.trim().slice(0,POSTING_LIMIT);
     companyPosting=rolePosting=jobText();
     importedUrl = link;
@@ -494,6 +499,7 @@ $("generate").onclick = async () => {
   draftStatus("Writing your letter…");
   try {
     const resume = parseCv(profile);
+    if(linkedProfile?.text===profile)resume.personal={...linkedProfile.personal};
     const mode=cover.settings.lengthMode || "full", requested=letterLanguage.read();
     const template=cover.template, reference=coverReference(mode);
     const originalRole=cover.job.role, originalCompany=cover.recipient.company;
@@ -524,6 +530,9 @@ $("generate").onclick = async () => {
       greeting:sameTarget && sameLanguage && cover.greeting && !["Dear Hiring Manager,","Sehr geehrte Damen und Herren,"].includes(cover.greeting)?cover.greeting:draft.frame.greeting || (de?"Sehr geehrte Damen und Herren,":"Dear Hiring Manager,"),
       closing:sameLanguage && cover.closing && !["Kind regards,","Mit freundlichen Grüßen"].includes(cover.closing)?cover.closing:draft.frame.closing || (de?"Mit freundlichen Grüßen":"Kind regards,"),
       sender:{...cover.sender}};
+    if(linkedResumeRevision)candidate.resumeRevision=linkedResumeRevision;
+    candidate.recipient.addressManual=manualAddressJob===job && originalCompany===company;
+    candidate.recipient.address=candidate.recipient.addressManual ? cover.recipient.address : postingAddress(job,company);
     const sameSender=resume.personal.name && resume.personal.name===cover.sender.name;
     for(const key of ["name","email","phone","location","links"])candidate.sender[key]=resume.personal[key] || (sameSender?cover.sender[key]:"") || "";
     let fit=fitLetter(candidate);
@@ -663,10 +672,16 @@ async function loadProject(name) {
     const posting=projectPosting(project);
     const doc = migrateResume(project.document);
     const saved=restoredWorkspaceCover && name===applicationProject ? cover : null;
-    $("job-url").value = saved?.postingUrl || posting.url;
+    const builtText=resumeText(doc).trim(), builtJob=doc.builtFor || project.job || posting.description;
+    const revision=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([builtText,builtJob])));
+    linkedResumeRevision=Array.from(new Uint8Array(revision),b=>b.toString(16).padStart(2,"0")).join("");
+    const useLatest=linkedFromResume && saved?.resumeRevision!==linkedResumeRevision;
+    $("job-url").value = (!useLatest && saved?.postingUrl) || posting.url;
     $("job-link-status").textContent = "";
-    $("cv-text").value = saved?.sourceCv || project.cv || doc.sourceCv || resumeText(doc);
-    $("job").value = saved?.sourceJob || (fromJobSearch?posting.description:project.job || posting.description);
+    const useBuilt=Boolean(builtText && (linkedFromResume || doc.builtFor && !fromJobSearch));
+    $("cv-text").value = (useLatest && builtText) || saved?.sourceCv || (useBuilt && builtText) || project.cv || doc.sourceCv || builtText;
+    if(useBuilt && $("cv-text").value===builtText)linkedProfile={text:builtText,personal:doc.personal};
+    $("job").value = (useLatest && builtJob) || saved?.sourceJob || (fromJobSearch?posting.description:project.job || posting.description);
     importedUrl=$("job").value ? $("job-url").value : "";
     companyPosting=rolePosting=jobText();
     if(applicationProject){
@@ -678,16 +693,20 @@ async function loadProject(name) {
       }
       if(!$("job").value && $("job-url").value)await readPosting($("job-url").value);
     }
-    if(saved?.paragraphs?.some(p=>p.trim())){renderDetails();renderChecks();return true;}
+    if(saved?.paragraphs?.some(p=>p.trim()) && (!linkedFromResume || (saved.sourceCv===$("cv-text").value && saved.sourceJob===jobText()))){
+      renderDetails();renderChecks();return true;
+    }
     sourcePortrait=doc.settings.portrait || "";renderGallery();
     // The role is the résumé's headline, which is the posting's title for a tailored résumé.
-    cover.job.role = posting.title || postingTitle($("job").value) || doc.personal.headline;
-    const company = posting.company || postingCompany($("job").value);
+    cover.job.role = (linkedFromResume && doc.personal.headline) || posting.title || postingTitle($("job").value) || doc.personal.headline;
+    const company = postingCompany(jobText()) || posting.company;
     if (cover.recipient.company !== company) {
       cover.recipient = {...emptyCover().recipient,company};
       cover.greeting = emptyCover().greeting;
     }
-    cover.subject = cover.job.role ? "Application: " + cover.job.role : "";
+    cover.recipient.address=postingAddress(jobText(),company);
+    cover.recipient.addressManual=false; manualAddressJob="";
+    if(!saved?.paragraphs?.some(p=>p.trim()))cover.subject = cover.job.role ? "Application: " + cover.job.role : "";
     renderDetails();
     refresh();
     renderChecks();

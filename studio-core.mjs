@@ -493,6 +493,7 @@ function renderFormatHtml(resume, overrides = {}, continuation = false) {
 }
 
 export function renderResumeHtml(resume, overrides = {}) {
+  resume=cleanResumeProse(cloneResume(resume));
   const cut = resume.settings.pages === 2 && resume.pageBreakBefore
     ? resume.sections.findIndex(section => section.id === resume.pageBreakBefore && section.visible) : -1;
   if (cut >= 0) {
@@ -990,7 +991,8 @@ const levelRe = /\b(A1|A2|B1|B2|C1|C2|native|fluent|basic|intermediate|advanced|
 
 // Keep candidate content and meaningful punctuation (C++, .NET, version numbers and links).
 export function cleanCvText(text) {
-  const source=String(text || "").replace(/\u00a0/g," ");
+  const source=String(text || "").replace(/\u00a0/g," ").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b\ufeff\ufffd\p{Co}]/gu,"")
+    .replace(/^[\t ]*(?:[:;,|•·][\t ]*){2,}(?=\p{L})/gmu,"");
   const targets=new Set(Array.from(source.matchAll(/^Link target:\s*(https?:\/\/\S+)[ \t]*$/gim),m=>m[1]));
   const rows = source.replace(/((?:https?:\/\/|www\.)[^\s<>|]+)[ \t]*\r?\n[ \t]*([A-Za-z0-9._~%/?#&=+-]+)(?=\s|$)/gi,
     (original,left,right)=>targets.has(left+right) || (/[-/]$/.test(left) && /^[a-z0-9][\w%-]*[-\d][\w%-]*\/$/.test(right)) ? left+right : original).split(/\r?\n/);
@@ -1078,7 +1080,11 @@ function unwrapRows(rows, type) {
   return out;
 }
 
-export function parseCv(text) {
+const negatedSkill=/\b(?:no experience|never used|not familiar|without experience|have not|would like to|interested in learning|keine erfahrung|nicht verwendet)\b/i;
+export function importLines(text){
+  return cvRows(cleanCvText(text).replace(/^Link target: (https?:\/\/[^\s]+)[ \t]*$/gim,"")).map(row=>row.line);
+}
+export function parseCv(text, plan) {
   const targets = [];
   const content = cleanCvText(text).replace(/^Link target: (https?:\/\/[^\s]+)[ \t]*$/gim,(_,url) => {
     targets.push(url);
@@ -1086,9 +1092,22 @@ export function parseCv(text) {
   });
   const rows = cvRows(content);
   const lines = rows.map(r => r.line);
+  const starts=new Map();
+  for(const entry of Array.isArray(plan?.blocks)?plan.blocks:[]){
+    if(!entry || !Number.isInteger(entry.line) || !lines[entry.line] ||
+       !(entry.type==="summary" || Object.hasOwn(SECTION_TYPES,entry.type)))continue;
+    const line=lines[entry.line];
+    if(bulletRe.test(line) || line.includes("@") || /^https?:/i.test(line))continue;
+    if(entry.type==="custom" && (line.length>64 || line.split(/\s+/).length>7 || /[.!?]$/.test(line)))continue;
+    if(/^(?:key highlights|tech used|technologies|responsibilities|tech stack)\s*:?$/i.test(line))continue;
+    starts.set(entry.line,{type:entry.type,heading:entry.type==="custom" || (entry.heading===true && line.length<=64 &&
+      line.split(/\s+/).length<=7 && !/[.!?\d|@]/.test(line))});
+  }
+  const excerpt=ref=>ref && Number.isInteger(ref.line) && typeof ref.text==="string" && ref.text.trim() &&
+    lines[ref.line]?.includes(ref.text.trim()) ? ref.text.trim() : "";
   const doc = emptyResume();
   if (!lines.length) return doc;
-  const firstHeading = rows.findIndex((row,index) => headingKey(row.line) || customHeading(row,rows[index+1]) || isProjectKindLine(row) || isDatedRole(row.line) ||
+  const firstHeading = rows.findIndex((row,index) => starts.has(index) || headingKey(row.line) || customHeading(row,rows[index+1]) || isProjectKindLine(row) || isDatedRole(row.line) ||
     (companyAndRole(row.line) && standaloneDates(rows[index+1]?.line)) || looksLikeOrphanProject(rows,index) || startsUnlabelledEducation(row,rows[index+1]) ||
     isCompanyBeforeRole(row.line,rows[index + 1]?.line));
   // When the CV starts directly with a heading there is no header block (no name or contact lines).
@@ -1126,6 +1145,12 @@ export function parseCv(text) {
     }
   }
   doc.personal.email = contactLine?.match(mailbox)?.[0] || "";
+  for(const field of ["name","headline"]){
+    const value=excerpt(plan?.[field]);
+    const index=plan?.[field]?.line, emailRow=candidateLines.indexOf(contactLine);
+    if(value && index<candidateLines.length && (index<header.length || (emailRow>=0 && Math.abs(index-emailRow)<=2)) &&
+       value.length<=100 && !/@|https?:/i.test(value) && !label(value))doc.personal[field]=value;
+  }
   const phoneCells=[...rows.slice(0,header.length).flatMap(r=>r.parts),
     ...candidateLines.filter(l=>/^(?:\+|(?:tel|phone|mobile|mobil)\b)/i.test(l))];
   for (const cell of phoneCells) {
@@ -1160,6 +1185,13 @@ export function parseCv(text) {
     if (misplacedHeader.has(line)) continue;
     const key = headingKey(line);
     if (key) { current = {key, title: line.replace(/:$/, ""), rows: []}; blocks.push(current); continue; }
+    const assigned=starts.get(lines.length-contentRows.length+index);
+    if(assigned){
+      current={key:assigned.type,title:assigned.heading?line.replace(/:$/,""):SECTION_TYPES[assigned.type]?.label||"Summary",rows:[]};
+      blocks.push(current);
+      if(!assigned.heading)current.rows.push(row);
+      continue;
+    }
     // Sample layouts sometimes omit the section label entirely. Their metadata starts a Projects block.
     const following=contentRows[index+1];
     if(current?.key!=="education" && startsUnlabelledEducation(row,following)){
@@ -1227,8 +1259,8 @@ export function parseCv(text) {
         }
       }
       sections.push({...newSection("certifications"), items});
-    } else if (block.key === "custom") {
-      sections.push({...newSection("custom", block.title), text: plain.join("\n")});
+    } else if (block.key === "custom" || block.key==="achievements") {
+      sections.push({...newSection(block.key, block.title), text: plain.join("\n")});
     } else if (block.key === "projects") {
       sections.push({...newSection("projects"),items:parseProjects(body)});
     } else if (block.key === "experience" || block.key === "education") {
@@ -1364,6 +1396,43 @@ export function parseCv(text) {
   });
   if(extra.length)doc.sections.push({...newSection("custom","Additional details"),text:extra.join("\n")});
   doc.summary = doc.summary.trim();
+  const professionalEvidence=doc.sections.filter(s=>["experience","projects","achievements","education","skills"].includes(s.type))
+    .flatMap(s=>s.items?s.items.flatMap(i=>[i.bullets,i.description,i.details,i.link]):[s.text]).filter(Boolean).join("\n");
+  const supported=ref=>{
+    const quote=excerpt(ref);
+    const line=lines[ref?.line]||"";
+    if(!quote || !professionalEvidence.includes(quote.replace(bulletRe,"")) ||
+      negatedSkill.test(line))return "";
+    return quote;
+  };
+  const summaryQuote=supported(plan?.summary).replace(bulletRe,"");
+  if(!doc.summary && summaryQuote && summaryQuote===lines[plan.summary.line]?.replace(bulletRe,""))doc.summary=summaryQuote;
+  if(!doc.sections.some(s=>s.type==="skills") && Array.isArray(plan?.skills)){
+    const terms=[...new Set(plan.skills.map(supported).filter(term=>term && term.length<=60 && term.split(/\s+/).length<=6))];
+    if(terms.length)doc.sections.push({...newSection("skills"),text:terms.join(", ")});
+  }
+  const supplemental={
+    achievements:[null,/(?:\d\s*%|\b(?:awarded|won|reduced|increased|saved|erreicht|reduziert)\b)/i],
+    languages:["name",levelRe],
+    certifications:["name",/\b(?:certified|certification|zertifikat|zertifiziert)\b/i],
+    projects:["name",projectKindRe],
+    education:["degree",degreeRe],
+    experience:["title",yearRange]
+  };
+  const existingTypes=new Set(doc.sections.map(s=>s.type));
+  for(const entry of Array.isArray(plan?.additional)?plan.additional:[]){
+    if(!entry || !Object.hasOwn(supplemental,entry.type) || existingTypes.has(entry.type))continue;
+    const ref=entry.evidence,quote=excerpt(ref).replace(bulletRe,"");
+    const [field,marker]=supplemental[entry.type];
+    if(!quote || quote!==lines[ref.line]?.replace(bulletRe,"") || quote.length>320 || negatedSkill.test(quote) ||
+       !marker.test(quote) || (referenceAt>=0 && ref.line>=referenceAt) ||
+       (entry.type==="experience" && !employmentRoleRe.test(quote)))continue;
+    let section=doc.sections.find(s=>s.type===entry.type);
+    if(!section){section=newSection(entry.type);section.suggested=true;doc.sections.push(section);}
+    if(field){
+      if(!section.items.some(item=>item[field]===quote))section.items.push({...newItem(entry.type),[field]:quote});
+    }else if(!section.text.split("\n").includes(quote))section.text=[section.text,quote].filter(Boolean).join("\n");
+  }
   return doc;
 }
 
@@ -1660,7 +1729,24 @@ export function buildResume({cvText, jobText, targetTitle = "", jobTitle = "", p
     .sort((a, b) => a.index - b.index)
     .map(({sentence}) => /[.!?]$/.test(sentence) ? sentence : sentence + ".");
   // One point per line, so the sample layouts show each as a bullet.
-  tailored.summary = preserveAll && parsed.summary.trim() ? parsed.summary : [opening, ...kept].join("\n");
+  if(preserveAll){
+    const evidence=tailored.sections.filter(s=>s.visible && ["experience","projects","achievements"].includes(s.type))
+      .flatMap(s=>s.items?s.items.flatMap(i=>[i.description,i.bullets]):[s.text]).filter(Boolean)
+      .flatMap(value=>value.split("\n")).filter(line=>line.trim().length>=20);
+    const relevance=line=>terms.filter(t=>atsHas(line,t)).length;
+    evidence.sort((a,b)=>relevance(b)-relevance(a));
+    tailored.summary=parsed.summary.trim() || evidence[0] || "";
+    const detail=evidence.find(line=>terms.some(t=>atsHas(line,t) && !atsHas(tailored.summary,t)) && !tailored.summary.includes(line));
+    if(detail && parsed.summary.trim() && tailored.summary.split(/\s+/).length+detail.split(/\s+/).length<=65)tailored.summary+="\n"+detail;
+    const projectEvidence=tailored.sections.filter(s=>s.visible && s.type==="projects")
+      .flatMap(s=>s.items.map(i=>[i.link,i.description,i.bullets].join(" "))).join("\n");
+    const matchedSkills=[...new Set(skillList(parsed))].filter(skill=>skill.length<=40 && !negatedSkill.test(skill) &&
+      atsHas(jobText,skill) && !atsHas(tailored.summary,skill) && !atsHas(projectEvidence,skill)).slice(0,3);
+    if(matchedSkills.length && tailored.summary.split(/\s+/).length<58){
+      const heading=parsed.sections.find(s=>s.visible && s.type==="skills")?.title;
+      tailored.summary=[tailored.summary,(heading?heading+": ":"")+matchedSkills.join(", ")].filter(Boolean).join("\n");
+    }
+  }else tailored.summary=[opening,...kept].join("\n");
   const match = keywordCoverage(resumeText(tailored), jobText, {resume: tailored, sourceCv: cvText});
   // Job-matched technical terms (written with a capital, digit or symbol in the CV) are bolded in the sample layouts.
   // Only whole skills and acronyms (SQL, CDC, ETL) are added, so fragments such as "structured" are not bolded.
@@ -1897,14 +1983,17 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
       identity(resume.personal[key]) !== identity(source.personal[key]))) sourceCv = "";
   const report = atsReport(resume, description, {sourceCv});
   const fixes = [];
-  const evidence = report.missing.filter(k => k.inSource && looksLikeTool(k.term, sourceCv));
+  const sourceLines=(source?.sections||[]).filter(s=>["experience","projects","skills","education"].includes(s.type))
+    .flatMap(s=>s.items?s.items.flatMap(i=>[i.bullets,i.description,i.link,i.details]):[s.text]).filter(Boolean)
+    .flatMap(value=>value.split("\n")).filter(line=>!negatedSkill.test(line));
+  const evidence = report.missing.filter(k => k.inSource && looksLikeTool(k.term, sourceCv) && sourceLines.some(line=>atsHas(line,k.term)));
   const skillSections=resume.sections.filter(s=>s.type==="skills" || (s.type==="custom" && /skill/i.test(s.title)));
   const groups = skillSections.length && !skillSections.some(s=>s.visible) ? [] :
     individualSkills ? evidence.map(k=>[k]) : evidence.length ? [evidence] : [];
   for (const group of groups) {
     const names=group.map(k=>originalCase(k.term,sourceCv));
     fixes.push({id: individualSkills ? "skill-"+group[0].term : "skills-from-cv",
-      label: "Add to Skills from your CV: "+names.join(", "), apply(doc) {
+      label: "Restore in Summary and Skills from your CV: "+names.join(", "), apply(doc) {
       const current = resumeText(doc);
       const terms = names.filter(term=>!atsHas(current,term));
       if (!terms.length) return null;
@@ -1916,6 +2005,9 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
       }
       skills.visible = true;
       skills.text = [skills.text.trim(), terms.join(", ")].filter(Boolean).join(skills.text.includes("\n") ? "\n" : ", ");
+      const line=sourceLines.find(line=>terms.some(term=>atsHas(line,term)) && line.split(/\s+/).length>=5 &&
+        line.split(/\s+/).length<=32 && !/[,|].*[,|]/.test(line));
+      next.summary=[next.summary,line,terms.filter(t=>!line || !atsHas(line,t)).join(", ")].filter(Boolean).join("\n");
       return next;
     }});
   }
@@ -2017,7 +2109,7 @@ export const atsTargetDistance=(score,target)=>score>=target ? score-target : 10
 // Only retain reversible ATS wording. Contacts, restored achievements and
 // independently reviewed agent edits always remain in the résumé.
 function atsWording(doc) {
-  const fields=new Map([["headline",{owner:doc.personal,key:"headline"}]]);
+  const fields=new Map([["headline",{owner:doc.personal,key:"headline"}],["summary",{owner:doc,key:"summary"}]]);
   for (const section of doc.sections.filter(s=>s.visible)) {
     if (section.type==="skills" || (section.type==="custom" && /skill/i.test(section.title)))
       fields.set("skills/"+section.id,{owner:section,key:"text"});
@@ -2282,6 +2374,25 @@ export function postingCompany(description) {
     const value = clean(match?.[1]);
     const first = value.split(/\s+/)[0];
     if (value && value.length <= 60 && !notCompany.test(first) && !/^(?:We|You|Our|They|It|This|The)$/.test(value)) return value;
+  }
+  return "";
+}
+
+// Only accept a postal address attributed to the employer in the posting.
+export function postingAddress(description,company=postingCompany(description)){
+  const rows=String(description||"").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const label=/^(?:employer(?:'s)? address|company address|office address|postal address|registered office|firmenanschrift|unternehmensanschrift|anschrift des (?:unternehmens|arbeitgebers))\s*[:：]\s*(.*)$/i;
+  const addressLine=line=>line && line.length<=160 && !/https?:|@|[?!]|\b(?:experience|bewerben|apply|remote|salary|send your)\b/i.test(line);
+  const street=line=>addressLine(line) && /\d/u.test(line) && /(?:\b(?:street|st\.?|road|rd\.?|lane|ln\.?|avenue|ave\.?|boulevard|blvd|drive|rue|platz|rue de|calle)\b|(?:straße|strasse|str\.|platz|weg|allee)\s*\d)/iu.test(line);
+  const postal=line=>addressLine(line) && line.length<=75 && /^(?:\d{4,6}(?:-\d{4})?\s+[\p{L}][\p{L} .,’'-]*|[\p{L}][\p{L} .,’'-]+(?:\d{4,6}(?:-\d{4})?|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}))(?:,\s*[\p{L} .'-]+)?$/iu.test(line);
+  for(let i=0;i<rows.length;i++){
+    const labeled=rows[i].match(label);
+    const employer=company && rows[i].replace(/^(?:company|employer|unternehmen|firma)\s*:\s*/i,"").toLowerCase()===company.trim().toLowerCase();
+    if(!labeled && !employer)continue;
+    const inline=labeled?.[1], first=inline || rows[i+1];
+    if(!addressLine(first) || /:/.test(first) || !(street(first) || (labeled && /\d/.test(first) && /\p{L}/u.test(first))))continue;
+    const second=rows[i+(inline?1:2)];
+    return [first,postal(second)?second:""].filter(Boolean).join(", ");
   }
   return "";
 }

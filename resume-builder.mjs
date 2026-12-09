@@ -5,7 +5,7 @@ import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,section
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
-  SECTION_TYPES, RESUME_TEMPLATES, emptyResume, migrateResume, newItem, newSection,
+  SECTION_TYPES, RESUME_TEMPLATES, emptyResume, migrateResume, newItem, newSection, importLines,
   renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms,
   CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, planAtsTarget, atsTargetDistance, rememberAtsWording, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
@@ -87,7 +87,7 @@ function showSample(visible) {
   if (!visible) $("resume-example").open = false;
 }
 
-let imported, reviewBase, reviewResult, uploadPortrait;
+let imported, reviewBase, reviewResult, uploadPortrait, pendingUpload;
 function displayExample() {
   const own = !$("resume-example").hidden && $("cv-text").value.trim().length >= 80 && $("build-source").value === "cv" && imported;
   const source = own ? imported.get() : exampleResume;
@@ -147,7 +147,7 @@ const button = (label, onClick, className = "ghost", extra = {}) =>
   h("button", {type: "button", class: className, onclick: onClick, ...extra}, label);
 const handle = title => h("span", {class: "handle", title: title + " (drag to reorder)", "aria-hidden": "true"}, "⋮⋮");
 
-imported = importReview({$,h,button,input,area,onChange:displayExample});
+imported = importReview({$,h,button,input,area,onChange:()=>{displayExample();showDetectedTitle();}});
 function markEntries(doc) {
   for (const section of doc.sections) for (const item of section.items || []) item.reviewId ||= crypto.randomUUID();
   return doc;
@@ -418,7 +418,7 @@ function sectionSnapshot(type,section,focus,entry,onlyField){
   const refs=sectionUnits(type,items).filter(row=>!onlyField || row.field===onlyField);
   const units=refs.map(({field,source,context},id)=>({id,field,source,context}));
   const layout=RESUME_TEMPLATES.find(t=>t.id===resume.template);
-  const placement=resume.template==="sidebar" && ["skills","languages"].includes(type)?"side column":"main column";
+  const placement=resume.template==="sidebar" && ["skills","languages","certifications"].includes(type)?"side column":"main column";
   const payload={kind:"section",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
     alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:sectionJobContext(jobText()),focus,
     documentContext:[resume.personal.headline,...resume.sections.filter(s=>s.visible!==false).map(s=>s.title)].filter(Boolean).join(" | ").slice(0,800),units};
@@ -751,8 +751,7 @@ function renderSections() {
 
 // ---------- Job match ----------
 
-// Uses the same keywords as the ATS score. Terms the original CV supports are offered as automatic fixes in the ATS
-// panel, so only terms missing from the CV are listed here, for the user to add if they are true.
+// The user chooses where each confirmed keyword belongs, including for a résumé without a posting.
 function renderMatch() {
   const description = jobText();
   const report = description ? atsReport(resume, description, {sourceCv: sourceCv()}) : null;
@@ -760,25 +759,28 @@ function renderMatch() {
     h("section",{},h("strong",{},term),h("blockquote",{},line))));
   if (!report || !report.keywords.length) {
     $("match").textContent = description ? "No usable keywords found in this posting." : "Paste a job description to see which keywords your résumé already covers.";
-    $("missing").replaceChildren();
-    return;
+  }else{
+    const found = report.keywords.filter(k => k.inResume).map(k => k.term);
+    $("match").textContent = "Job keywords in your résumé: " + found.length + " of " + report.keywords.length +
+      (found.length ? " (" + found.join(", ") + ")." : ".");
   }
-  const found = report.keywords.filter(k => k.inResume).map(k => k.term);
-  $("match").textContent = "Job keywords in your résumé: " + found.length + " of " + report.keywords.length +
-    (found.length ? " (" + found.join(", ") + ")." : ".");
-  const missing = report.missing.filter(k => !k.inSource).map(k => k.term).slice(0, 12);
-  $("missing").replaceChildren(...missing.map(term => button("+ " + term, () => {
-    const skills = resume.sections.find(s => s.type === "skills");
-    if (!skills) {
-      const section = newSection("skills");
-      section.text = term;
-      resume.sections.push(section);
-    } else {
-      skills.text = skills.text.trim() ? skills.text.trim() + ", " + term : term;
-    }
-    refresh({structure: true});
-  }, "ghost")));
-  if (missing.length) $("missing").prepend(h("span", {class: "hint"}, "Not in your CV. Add one to Skills only if it is true for you: "));
+  const missing = (report?.missing || []).slice(0,12).map(k=>k.term);
+  const projects=resume.sections.filter(s=>s.visible && s.type==="projects").flatMap(s=>s.items).filter(i=>i.name);
+  const destination=h("select",{"aria-label":"Keyword destination"},new Option("Summary","summary"),
+    ...projects.map((item,index)=>new Option(item.name,String(index))));
+  const entry=h("input",{maxlength:220,placeholder:"Keyword or a short sentence","aria-label":"Keyword or supporting sentence"});
+  const add=term=>{
+    term=term.trim();
+    if(!term)return;
+    const project=projects[Number(destination.value)];
+    const target=project || resume, field=project?"description":"summary";
+    if(!(target[field]||"").toLocaleLowerCase().includes(term.toLocaleLowerCase()))
+      target[field]=[target[field]?.trim(),term].filter(Boolean).join("\n");
+    refresh({structure:true});
+  };
+  $("missing").replaceChildren(h("label",{},"Add to ",destination),
+    h("span",{class:"hint"},"Choose a project only if you used the skill there. Add a sentence in your own words or select a keyword."),
+    entry,button("Add to résumé",()=>add(entry.value)),...missing.map(term=>button("+ "+term,()=>add(term))));
 }
 
 // ---------- Checks ----------
@@ -1260,7 +1262,7 @@ $("reset").onclick = $("new-project").onclick = () => {
   $("app-status").value = $("app-date").value = "";
   resume = emptyResume();
   resume.sampleSeen = true;
-  for (const id of ["project-name","cv-text","build-title","build-job","job-url","job","notice","build-status","project-status","job-link-status"]) {
+  for (const id of ["project-name","cv-text","build-name","build-title","build-job","job-url","job","notice","build-status","project-status","job-link-status"]) {
     const field = $(id);
     if ("value" in field) field.value = ""; else field.textContent = "";
   }
@@ -1320,7 +1322,8 @@ $("preview-pages").onclick=openPagePreview;
 $("preview-print").onclick=()=>$("preview-frame").contentWindow.print();
 $("preview-close").onclick=()=>$("page-dialog").close();
 $("page-dialog").onclose=()=>{previewGeneration++;};
-$("cv-file").onchange = async event => {
+$("cv-file").onchange = event => {pendingUpload=readCvFile(event).finally(()=>{pendingUpload=null;});};
+async function readCvFile(event) {
   const input = event.target, file = input.files[0];
   if (!file) return;
   const status = $("build-status");
@@ -1332,16 +1335,28 @@ $("cv-file").onchange = async event => {
     if (!text) throw Error("No selectable text found. Paste your CV text instead.");
     uploadPortrait=document.portrait;
     $("cv-text").value = text;
+    $("build-name").value="";
     imported.reset(true);syncLayoutControls(); showSample(true); displayExample();
-    showSourceMatch();
+    showSourceMatch();showDetectedTitle();
+    let mapping="";
+    if($("build-ai").checked && text.length<=24000){
+      status.textContent="Matching the uploaded lines to résumé sections…";
+      const before=JSON.stringify(imported.get());
+      try{
+        const {plan}=await askAi({kind:"resume_import",lines:importLines(text),template:$("build-layout").value==="auto"?resume.template:$("build-layout").value});
+        if(imported.applyPlan(text,plan,before))mapping=" Source sections mapped.";
+      }catch{mapping=" Local section detection was used.";}
+    }
+    if($("cv-text").value.trim()!==text)return;
     status.textContent = text.length > 24000 ? "Full CV imported. Trim the text below to 24,000 characters before building." : (uploadPortrait?"CV and profile photo imported. ":"CV imported. ")+"Check the text, then add the job description.";
+    status.textContent+=mapping;
   } catch (error) {
     status.textContent = error.message || "Could not read that file. Paste your CV text instead.";
   } finally {
     input.value = "";
     input.disabled = false;
   }
-};
+}
 
 function showSourceMatch() {
   const cv = $("cv-text").value.trim(), jd = $("build-job").value.trim();
@@ -1355,9 +1370,10 @@ $("cv-text").addEventListener("paste",e=>{
   if(field.selectionStart===0 && field.selectionEnd===field.value.length)uploadPortrait="";
 });
 $("cv-text").addEventListener("input",()=>{
+  $("build-name").value="";
   if(!$("cv-text").value.trim())uploadPortrait="";
   imported.reset();
-  showSourceMatch();
+  showSourceMatch();showDetectedTitle();
   if ($("cv-text").value.trim().length>=80) showSample(true);
   displayExample();
 });
@@ -1368,6 +1384,12 @@ function showDetectedTitle() {
   const job = $("build-job").value.trim();
   const typed = $("build-title").value.trim();
   const found = $("build-job").dataset.importedTitle || postingTitle(job);
+  const cv=$("cv-text").value.trim()?imported?.get():null;
+  const name=cv?.personal.name || "";
+  $("build-name").placeholder=name || "Enter the name to print";
+  $("import-names").replaceChildren(...(name?[new Option(name,name)]:[]));
+  const titles=new Set([found,cv?.personal.headline,...(cv?.sections||[]).filter(s=>s.type==="experience").flatMap(s=>s.items.map(i=>i.title))].filter(Boolean));
+  $("import-titles").replaceChildren(...Array.from(titles,t=>new Option(t,t)));
   box.hidden = job.length < 40;
   box.classList.toggle("missing", !typed && !found);
   box.replaceChildren();
@@ -1558,6 +1580,7 @@ $("build").onclick = async () => {
 async function buildFromSource() {
   const status = $("build-status");
   if ($("build-source").value !== "cv") return tailorExisting(status);
+  if(pendingUpload)await pendingUpload;
   const cvText = $("cv-text").value.trim();
   const jobText = $("build-job").value.trim();
   if (cvText.length > 24000) { status.textContent = "Your CV exceeds 24,000 characters. Remove " + (cvText.length - 24000).toLocaleString() + " characters from the CV text and build again."; return; }
@@ -1571,9 +1594,11 @@ async function buildFromSource() {
   const choice = $("build-pages").value;
   const reviewed = imported.get();
   const original=JSON.stringify(reviewed);
-  const built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle: $("build-title").value.trim(), jobTitle: $("build-job").dataset.importedTitle || "",
+  const selectedName=$("build-name").value.trim(),selectedTitle=$("build-title").value.trim(),selectedLayout=$("build-layout").value;
+  const built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle:selectedTitle, jobTitle: $("build-job").dataset.importedTitle || "",
       preserveAll:true, pages: choice === "auto" ? undefined : Number(choice)});
   let candidate = {...built.doc, settings: {...resume.settings, pages: built.pages, size: built.doc.settings.size, leading: built.doc.settings.leading}};
+  if(selectedName)candidate.personal.name=selectedName;
   if(uploadPortrait!==undefined)candidate.settings.portrait=uploadPortrait;
   candidate.layoutChoice = $("build-layout").value;
   if ($("build-layout").value !== "auto") candidate.template = $("build-layout").value;
@@ -1585,7 +1610,7 @@ async function buildFromSource() {
   const length = await fitBuildLength(candidate, jobText, choice);
   candidate = length.doc;
   if (tunedBeforeTranslation) markAgentTuned(candidate, jobText);
-  if (language !== $("output-language").value || choice !== $("build-pages").value || cvText !== $("cv-text").value.trim() || jobText !== $("build-job").value.trim() || JSON.stringify(imported.get()) !== original)
+  if (selectedName!==$("build-name").value.trim() || selectedTitle!==$("build-title").value.trim() || selectedLayout!==$("build-layout").value || language !== $("output-language").value || choice !== $("build-pages").value || cvText !== $("cv-text").value.trim() || jobText !== $("build-job").value.trim() || JSON.stringify(imported.get()) !== original)
     throw Error("Your inputs changed during generation. Build again to apply the new choices.");
   if (!$("output-language").value && !$("build-title").value.trim() && reviewed)
     rememberAtsWording(reviewed,candidate,jobText,cvText,{headlineOnly:true});
@@ -1896,6 +1921,10 @@ const sameJobText = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === St
 
 // Saves into an existing project for the same job when one is given, otherwise as a new project.
 async function saveForJob(base, existing) {
+  function remember(name){
+    if(name){resume.coverProjectName=name;saver(resume);}
+    return name;
+  }
   if(applicationProject && (atsBeforeProject===applicationProject || existing===applicationProject))existing=applicationProject;
   if (existing) {
     clearTimeout(projectTimer);
@@ -1905,13 +1934,13 @@ async function saveForJob(base, existing) {
       $("project-name").value = existing;
       await loadProjectList(existing);
       projectStatus("Updated project “" + existing + "”. Changes are saved to it automatically.");
-      return {name: existing, updated: true};
+      return {name: remember(existing), updated: true};
     } catch (error) {
       projectStatus("Could not update project “" + existing + "”: " + error.message);
       return {name: "", updated: false};
     }
   }
-  return {name: await saveNewProject(base), updated: false};
+  return {name: remember(await saveNewProject(base)), updated: false};
 }
 
 // Edits to the active project are saved to it a moment after the last change.
@@ -1966,7 +1995,7 @@ $("prep-from-resume").onclick = async () => {
   }
 };
 
-$("cover-from-project").onclick = async () => {
+async function openProjectCover(generate) {
   if (!jobText()) return projectStatus("Add the job description first, then write the cover letter.");
   let name = activeProject;
   clearTimeout(projectTimer);
@@ -1977,8 +2006,14 @@ $("cover-from-project").onclick = async () => {
     return projectStatus("Could not save the project first: " + error.message);
   }
   if (!name) return;
-  location.href = "/cover-letter?" + new URLSearchParams({project:name,workspace:"1",...(applicationProject?{}:{generate:"1"})});
-};
+  location.href = "/cover-letter?" + new URLSearchParams({project:name,workspace:"1",from:"resume",...(generate?{generate:"1"}:{})});
+}
+$("cover-from-project").onclick=()=>openProjectCover(!applicationProject);
+document.querySelector('.op-header a[href="/cover-letter"]')?.addEventListener("click",event=>{
+  if(event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !activeProject || !resume.builtFor)return;
+  event.preventDefault();
+  openProjectCover(false);
+});
 
 // ---------- Application tracker ----------
 // Each project is one application. Its status and applied-on date are saved with the project and shown in the list.
@@ -2029,6 +2064,7 @@ $("rename-project").onclick = async () => {
     await projectRequest(from, {method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(projectPayload())});
     const result=await fetch("/api/resume-projects?"+new URLSearchParams({name:from,rename:to}),{method:"PUT"});
     if(!result.ok) throw Error((await result.json()).error);
+    if(resume.coverProjectName===from){resume.coverProjectName=to;saver(resume);await saver.flush();}
     selectProject(to);
     await loadProjectList(to);
     projectStatus("Renamed “" + from + "” to “" + to + "”.");
@@ -2047,11 +2083,12 @@ $("open-project").onclick = async (event, skipConfirm = false, signal) => {
     projectExtras = Object.fromEntries(Object.entries(data).filter(([field]) => !builderFields.includes(field)));
     reviewBase=null; uploadPortrait=undefined; outputLanguage.set("");
     resume = migrateResume(data.document);
+    if(resume.builtFor)resume.coverProjectName=name;
     selectProject(name);
     $("app-status").value = appStatusLabels[data.status] ? data.status : "";
     $("app-date").value = /^\d{4}-\d{2}-\d{2}$/.test(data.appliedOn || "") ? data.appliedOn : "";
     $("project-name").value = name;
-    $("cv-text").value = data.cv; imported.reset();
+    $("cv-text").value = data.cv; $("build-name").value=resume.personal.name || ""; imported.reset();
     const posting=projectPosting(data);
     $("job-url").value=posting.url;
     $("build-title").value = fromJobSearch?posting.title:data.title || posting.title;

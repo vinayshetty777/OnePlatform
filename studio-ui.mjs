@@ -32,6 +32,19 @@ export function writeLocal(key, doc, updatedAt) {
 
 // Returns {document, updatedAt}, or null when the server cannot be reached (for example the local preview).
 const projectQuery=new URLSearchParams(location.search);
+if(location.pathname==="/cover-letter" && !location.search){
+  try{
+    const account=await document.querySelector(".op-header")?.accountReady;
+    if(account?.storageKey){
+      const response=await fetch("/api/studio/resume?coverProject=1",{headers:{"X-Workspace-Account":account.storageKey}});
+      const name=response.ok && (await response.json()).name;
+      if(name){
+        projectQuery.set("project",name);projectQuery.set("workspace","1");projectQuery.set("from","resume");
+        history.replaceState(history.state,"",location.pathname+"?"+projectQuery+location.hash);
+      }
+    }
+  }catch{ /* The standalone editor can still open when project sync is unavailable. */ }
+}
 export const applicationProject=projectQuery.get("workspace")==="1" ? projectQuery.get("project") || "" : "";
 export const fromJobSearch=Boolean(applicationProject && projectQuery.get("from")==="jobs");
 function documentUrl(kind){

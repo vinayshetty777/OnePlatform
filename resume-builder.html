@@ -49,6 +49,9 @@ __PLATFORM_MENU__
         <input id="cv-file" type="file" accept=".pdf,.docx,.txt">
         <label for="cv-text">Or paste your CV text</label>
         <textarea id="cv-text" rows="7" placeholder="Paste your CV here"></textarea>
+        <label for="build-name">Name to print on your résumé</label>
+        <input id="build-name" list="import-names" maxlength="120" placeholder="Use the name from your CV">
+        <datalist id="import-names"></datalist>
         <details id="import-review" class="cv-review" hidden>
           <summary>Review imported sections</summary>
           <div id="import-fields"></div>
@@ -57,7 +60,8 @@ __PLATFORM_MENU__
       <label for="output-language">Résumé language</label>
       <select id="output-language"><option value="">Keep current wording</option><option value="en">English</option><option value="de">Deutsch</option>__DOCUMENT_LANGUAGES__</select>
       <label for="build-title">Target job title (optional)</label>
-      <input id="build-title" type="text" placeholder="for example Junior Data Analyst">
+      <input id="build-title" type="text" list="import-titles" maxlength="160" placeholder="for example Junior Data Analyst">
+      <datalist id="import-titles"></datalist>
       <label for="job-url">Job link (optional)</label>
       <div class="toolbar"><input id="job-url" type="url" placeholder="https://…" style="flex:1"><button id="fetch-job" type="button" class="ghost">Get description</button></div>
       <p id="job-link-status" class="status" role="status"></p>

@@ -1371,7 +1371,7 @@ async function draft(req, env, user) {
   return generateDocuments(input,req,env);
 }
 async function generateDocuments(input,req,env){
-  const kinds = ["section","resume", "cover_letter", "bullets", "summary", "translate", "interview"];
+  const kinds = ["resume_import","section","resume", "cover_letter", "bullets", "summary", "translate", "interview"];
   if (input?.kind !== undefined && !kinds.includes(input.kind)) return json({error: "Unknown drafting request."}, 400);
   const kind = input?.kind ?? "legacy";
   const interview = kind === "interview";
@@ -1391,6 +1391,17 @@ async function generateDocuments(input,req,env){
       body:JSON.stringify({model:provider.model,messages,stream:false,...provider.chatOptions,...settings})});
     const content=provider.type==="api"?response.choices?.[0]?.message?.content:response.message?.content;
     try { return JSON.parse(content); } catch { return null; }
+  }
+  if(kind==="resume_import"){
+    const {lines,template}=input;
+    const layout=StudioCore.RESUME_TEMPLATES.find(t=>t.id===template);
+    if(!layout || !Array.isArray(lines) || !lines.length || lines.length>1500 ||
+      lines.some(line=>typeof line!=="string") || lines.join("\n").length>26000)return json({error:"Review the imported résumé text before mapping sections."},400);
+    const instructions=SectionAgent.importInstruction+" For an absent section, suggest an additional entry only when a whole source line explicitly identifies that kind of credential, language, work, project, degree or result. Quote the whole line including any qualifications. Use [] otherwise. Each section's fields describe its printable structure.";
+    const fields=Object.fromEntries(Object.entries(StudioCore.SECTION_TYPES).map(([type,s])=>[type,s.fields?.map(([key])=>key)||["text"]]));
+    const plan=await completion("resume_import",SectionAgent.importSchema,instructions,{template:layout,fields,lines:lines.map((text,line)=>({line,text}))},4200);
+    if(!Array.isArray(plan?.blocks))return json({error:"The section map was incomplete."},502);
+    return json({plan});
   }
   if(kind==="section"){
     if(!SectionAgent.validSection(input))return json({error:"Choose a populated résumé block with up to 80 lines."},400);
@@ -2131,6 +2142,12 @@ async function studioDocument(req, env, user, url, kind) {
   if (kind !== "resume" && kind !== "cover") return json({error:"Document not found."}, 404);
   const key = await accountKey(user);
   if (req.method === "GET") {
+    if(kind==="resume" && url.searchParams.get("coverProject")==="1"){
+      const project=await env.DB.prepare(`SELECT p.name FROM studio_documents d JOIN resume_projects p
+        ON p.account_key=d.account_key AND p.name=json_extract(d.body,'$.coverProjectName')
+        WHERE d.account_key=? AND d.kind='resume'`).bind(key).first();
+      return json({name:project?.name||""});
+    }
     const row = await env.DB.prepare("SELECT body, updated_at FROM studio_documents WHERE account_key = ? AND kind = ?")
       .bind(key, kind).first();
     return json({document: row ? JSON.parse(row.body) : null, updatedAt: row?.updated_at ?? 0});

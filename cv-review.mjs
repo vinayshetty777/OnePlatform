@@ -65,7 +65,9 @@ export function importReview({$, h, button, input, area, onChange}) {
         entries.push(h("details", {}, h("summary", {}, name), ...SECTION_TYPES[section.type].fields.map(([key,label,kind]) =>
           field(item,key,label,kind==="bullets" || kind==="text")), ...controls));
       }
-      blocks.push(h("section", {}, h("h4",{},section.title), ...(section.items ? entries : [field(section,"text",section.title,true)])));
+      const inclusion=section.type==="custom" || section.suggested?h("label",{},h("input",{type:"checkbox",checked:section.visible!==false,
+        onchange:e=>{section.visible=e.target.checked;onChange();}}),section.suggested?" Include this section built from existing résumé evidence":" Include this additional block in the selected template"):null;
+      blocks.push(h("section", {}, h("h4",{},section.title),inclusion, ...(section.items ? entries : [field(section,"text",section.title,true)])));
     }
     $("import-fields").replaceChildren(...blocks);
   }
@@ -78,7 +80,13 @@ export function importReview({$, h, button, input, area, onChange}) {
     if (present && open) draw();
   }
   $("import-review").ontoggle=()=>{ if ($("import-review").open) draw(); };
-  return {get,reset};
+  function applyPlan(text,plan,before){
+    if(!plan || $("cv-text").value.trim()!==text || JSON.stringify(get())!==before)return false;
+    doc=parseCv(text,plan);
+    for (const section of doc.sections) for (const item of section.items || []) item.reviewId=crypto.randomUUID();
+    draw();onChange();return true;
+  }
+  return {get,reset,applyPlan};
 }
 
 export {translateDoc} from "/cv-assets/studio-core.js";
