@@ -15,7 +15,7 @@ test("Supabase account templates use the same sender and preserve verification l
     const body=settings["mailer_templates_"+kind+"_content"];
     assert.ok(body.includes('lang="en"') && body.includes('lang="de"'));
     assert.ok(body.includes("mailto:support@oneplatformcareers.com"));
-    assert.ok(body.includes(kind==="reauthentication"?"{{ .Token }}":'href="{{ .ConfirmationURL }}"'));
+    assert.ok(body.includes(kind==="reauthentication"?"{{ .Token }}":kind==="confirmation"?'href="{{ .SiteURL }}/confirm-email#{{ .TokenHash }}"':'href="{{ .ConfirmationURL }}"'));
     assert.ok(settings["mailer_subjects_"+kind]);
   }
 });

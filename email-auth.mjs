@@ -45,6 +45,37 @@ function emailAuthProvider(env) {
   }
 }
 
+// Mail scanners can follow GET links before the recipient. Only an explicit
+// confirmation POST may redeem the one-time token held in the URL fragment.
+async function confirmSignup(req,env,url) {
+  const provider=emailAuthProvider(env);
+  if(!provider)return welcome('<h2>Email confirmation is unavailable</h2><p>Please try again shortly.</p>',503);
+  if(req.method==="GET"){
+    const csrf=randomToken(),nonce=randomToken();
+    const page=welcome(`<h2>Confirm your email</h2><p id="detail">Confirm your email address to finish registering with One Platform.</p>
+      <form method="post" action="/confirm-email"><input type="hidden" name="auth_form" value="${csrf}"><input type="hidden" id="proof" name="token_hash">
+      <button class="primary" id="confirm" disabled>Confirm my email</button></form><p><a href="/login">Already confirmed? Log in</a></p>
+      <script nonce="${nonce}">const proof=location.hash.slice(1);history.replaceState(null,"",location.pathname);
+      if(/^[A-Za-z0-9_-]{20,180}$/.test(proof)){document.getElementById("proof").value=proof;document.getElementById("confirm").disabled=false;}
+      else document.getElementById("detail").textContent="Open the confirmation link in your latest One Platform email.";</script>`);
+    page.headers.set("Cache-Control","no-store");
+    page.headers.set("Referrer-Policy","no-referrer");
+    page.headers.set("Content-Security-Policy","default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    return attachCookie(page,sessionCookie(FORM_COOKIE,csrf,signupVerificationMinutes*60));
+  }
+  if(req.method!=="POST")return json({error:"Method unavailable."},405);
+  if(req.headers.get("Origin")!==url.origin || !req.headers.get("Content-Type")?.startsWith("application/x-www-form-urlencoded"))return json({error:"Use the confirmation form."},403);
+  const raw=await req.text();
+  if(raw.length>1024)return json({error:"Invalid confirmation."},400);
+  const form=new URLSearchParams(raw),csrf=readCookie(req,FORM_COOKIE),proof=form.get("token_hash")||"";
+  if(!/^[a-f0-9]{64}$/.test(csrf) || csrf!==form.get("auth_form"))return json({error:"Reopen the email link and try again."},403);
+  if(!/^[A-Za-z0-9_-]{20,180}$/.test(proof))return welcome('<h2>Invalid confirmation link</h2><p>Open your latest One Platform email.</p>',400);
+  const verified=await emailAuthRequest(provider,"verify",{type:"signup",token_hash:proof});
+  if(!verified.ok && verified.status>=500)return welcome('<h2>Confirmation is temporarily unavailable</h2><p>Open your email link again in a moment.</p>',503);
+  if(!verified.ok)return welcome('<h2>This confirmation link has expired or was already used</h2><p><a href="/login">Log in if you already confirmed</a> or <a href="/register">register again</a> to request a new email.</p>',410);
+  return welcome('<h2>Email confirmed</h2><p>Your One Platform account is ready. Sign in with the password you chose.</p><a class="primary" href="/login">Log in</a>');
+}
+
 async function currentUser(req,env) {
   const token = readCookie(req,SESSION_COOKIE);
   if (!/^[a-f0-9]{64}$/.test(token) || !env.DB) return {id:null,email:null};

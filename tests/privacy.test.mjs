@@ -96,6 +96,34 @@ test("hosted repeat registration offers recovery and a verified reset closes exi
   assert.equal(db.prepare("SELECT COUNT(*) n FROM email_sessions WHERE user_id=?").get(user).n,0);
 });
 
+test("signup email previews cannot redeem a link before the recipient submits the confirmation form",async()=>{
+  const {env}=setup();
+  const origin="https://example.com",url=origin+"/confirm-email",proof="example-proof-".repeat(3);
+  const calls=[];
+  env.localAuth={request:async(path,body)=>{
+    calls.push({path,body});
+    return {ok:calls.length===1,status:calls.length===1?200:403};
+  }};
+  const page=await worker.fetch(new Request(url),env);
+  assert.equal(page.status,200);
+  assert.equal(page.headers.get("Cache-Control"),"no-store");
+  assert.equal(page.headers.get("Referrer-Policy"),"no-referrer");
+  const html=await page.text(),cookie=page.headers.get("Set-Cookie").split(";")[0];
+  const token=html.match(/name="auth_form" value="([a-f0-9]{64})"/)[1];
+  const submit=(site,csrf)=>worker.fetch(new Request(url,{method:"POST",
+    headers:{origin:site,cookie,"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({auth_form:csrf,token_hash:proof})}),env);
+  assert.equal((await submit("https://elsewhere.example",token)).status,403);
+  assert.equal((await submit(origin,"invalid")).status,403);
+  assert.equal(calls.length,0);
+  const confirmed=await submit(origin,token);
+  assert.equal(confirmed.status,200);
+  assert.match(await confirmed.text(),/Email confirmed/);
+  assert.equal(confirmed.headers.get("Set-Cookie"),null);
+  assert.deepEqual(calls,[{path:"verify",body:{type:"signup",token_hash:proof}}]);
+  assert.equal((await submit(origin,token)).status,410);
+});
+
 test("export isolates users and erasure revokes identity and sessions",async t=>{
   const {db,key,request,env,token}=setup();
   for(const k of [key,"other"]){

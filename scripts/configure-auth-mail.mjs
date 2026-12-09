@@ -35,7 +35,7 @@ export function authMailSettings(){
   const settings={mailer_autoconfirm:false,mailer_otp_exp:signupVerificationMinutes*60,smtp_admin_email:senderAddress,smtp_sender_name:"One Platform",smtp_host:"smtp.resend.com",smtp_port:"465",smtp_user:"resend"};
   for(const [type,translations] of Object.entries(actions)){
     const [en,de]=translations.map(([subject,paragraph,label],i)=>serviceMessage({subject,paragraphs:[paragraph],
-      language:i?"de":"en",action:label?{url:"{{ .ConfirmationURL }}",label}:undefined}));
+      language:i?"de":"en",action:label?{url:type==="confirmation"?"{{ .SiteURL }}/confirm-email#{{ .TokenHash }}":"{{ .ConfirmationURL }}",label}:undefined}));
     settings["mailer_subjects_"+type]=localized(en.subject,de.subject);
     settings["mailer_templates_"+type+"_content"]=localized(en.html,de.html);
   }

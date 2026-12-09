@@ -2655,6 +2655,7 @@ export default {
         if(result.status>=500)await alertOperator(env,"payment_webhook_failed");
         return result;
       }
+      if(path==="/confirm-email")return await confirmSignup(req,env,url);
       const user = await currentUser(req,env);
       const country = path.slice(1);
       // /germany, /us and /india, and /gb, /ca, /ae … for the other countries (their ISO code in lower case).
