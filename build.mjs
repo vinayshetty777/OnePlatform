@@ -97,6 +97,17 @@ cvAssets["cv.js"] = "const CV_PRESETS = " + JSON.stringify(cvPresets) + ";\n" + 
 const assetTags = Object.fromEntries(Object.entries(cvAssets).map(([name,content]) =>
   [name, '"' + createHash("sha256").update(content).digest("hex") + '"']));
 await mkdir(new URL("dist/server/", root), { recursive: true });
+const previewImages = {};
+for (const [path, file, type] of [
+  ["/media/one-platform-next-move.jpg", "one-platform-next-move.jpg", "image/jpeg"],
+  ["/favicon.ico", "favicon.ico", "image/x-icon"],
+]) {
+  const bytes = await readFile(new URL("public/" + file, root));
+  previewImages[path] = {type, size:bytes.length, data:bytes.toString("base64"),
+    etag:'"' + createHash("sha256").update(bytes).digest("hex") + '"'};
+}
+await writeFile(new URL("dist/server/preview-images.mjs",root),"export const previewImages = " + JSON.stringify(previewImages) + ";\n");
+await writeFile(new URL("dist/server/link-preview.mjs",root),await readFile(new URL("link-preview.mjs",root)));
 await writeFile(new URL("dist/server/countries.mjs",root),cvAssets["countries.mjs"]);
 await writeFile(new URL("dist/server/posting-context.mjs",root),cvAssets["posting-context.mjs"]);
 await writeFile(new URL("dist/server/generated-text.mjs",root),cvAssets["generated-text.mjs"]);
@@ -110,7 +121,13 @@ for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs"
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));
 await writeFile(new URL("dist/server/pricing-card.mjs",root),cvAssets["pricing-card.mjs"]);
-await writeFile(new URL("dist/server/index.js", root),
+await writeFile(new URL("dist/server/index.js",root),[
+  'import application from "./application.mjs";',
+  'import {withLinkPreviews} from "./link-preview.mjs";',
+  'export * from "./application.mjs";',
+  'export default withLinkPreviews(application);',
+].join("\n"));
+await writeFile(new URL("dist/server/application.mjs", root),
   source + "\nconst SUPPORT_PAGE="+JSON.stringify(await toolPage("support.html"))+";\nconst PRIVACY_DE="+JSON.stringify(await readFile(new URL("privacy-de.html",root),"utf8"))+";const PRIVACY_EN="+JSON.stringify(await readFile(new URL("privacy-en.html",root),"utf8"))+";\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
   ";\nconst TOOL_OVERVIEW_PAGE = " + JSON.stringify(toolOverview) + ";\nconst CV_PAGE = " + JSON.stringify(cv) + ";\nconst RESUME_BUILDER_PAGE = " + JSON.stringify(resumeBuilderPage) +
   ";\nconst COVER_LETTER_PAGE = " + JSON.stringify(coverLetterPage) + ";\nconst INTERVIEW_PREP_PAGE = " + JSON.stringify(interviewPrepPage) + ";\nconst ATS_CHECKER_PAGE = " + JSON.stringify(atsCheckerPage) +

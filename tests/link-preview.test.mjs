@@ -1,0 +1,41 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import worker from "../dist/server/index.js";
+
+test("public links advertise the branded preview in the initial HTML without sharing query strings", async () => {
+  for (const host of ["oneplatformcareers.com","app.oneplatformcareers.com"]) {
+    const origin = "https://" + host;
+    for (const path of ["/","/enhance-cv","/register"]) {
+      const request = new Request(origin + path + "?ref=private-test-value");
+      const page = await worker.fetch(request, {});
+      assert.equal(page.status, 200);
+      const head = (await page.text()).split("</head>")[0];
+      assert.ok(head.includes(`property="og:url" content="${origin}${path}"`));
+      assert.ok(head.includes(`property="og:image" content="${origin}/media/one-platform-next-move.jpg"`));
+      assert.match(head, /name="twitter:card" content="summary_large_image"/);
+      assert.equal(head.match(/property="og:image"/g).length, 1);
+      assert.ok(!head.includes("private-test-value"));
+    }
+  }
+});
+
+test("thumbnail and favicon serve the original bytes with public GET, HEAD and cache validation", async () => {
+  for (const [path,file,type] of [
+    ["/media/one-platform-next-move.jpg","one-platform-next-move.jpg","image/jpeg"],
+    ["/favicon.ico","favicon.ico","image/x-icon"],
+  ]) {
+    const url = "https://app.oneplatformcareers.com" + path;
+    const bytes = await readFile(new URL("../public/"+file,import.meta.url));
+    const get = await worker.fetch(new Request(url), {});
+    assert.equal(get.status, 200);
+    assert.equal(get.headers.get("Content-Type"), type);
+    assert.equal(Number(get.headers.get("Content-Length")), bytes.length);
+    assert.deepEqual(Buffer.from(await get.arrayBuffer()), bytes);
+    const head = await worker.fetch(new Request(url,{method:"HEAD"}), {});
+    assert.equal(head.status,200);
+    assert.equal(await head.text(),"");
+    const cached = await worker.fetch(new Request(url,{headers:{"If-None-Match":get.headers.get("etag")}}), {});
+    assert.equal(cached.status,304);
+  }
+});
