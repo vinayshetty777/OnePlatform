@@ -49,9 +49,9 @@ with sync_playwright() as p:
       src.dispatchEvent(new DragEvent('dragend', {bubbles: true, dataTransfer: dt}));
     }""")
     page.wait_for_timeout(300)
-    titles = page.locator("#sections > .card > .card-head > strong").all_inner_texts()
+    titles = page.locator("#sections > .card > details > summary .outline-caption strong").all_inner_texts()
     print("section order:", titles)
-    assert titles[0] == "Skills", "section drag did not reorder"
+    assert titles[0] == "Core Competencies", "section drag did not reorder"
 
     # Reordering sections should not reorder entries (group isolation): entries still Second, First
     page.wait_for_timeout(400)
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     page.reload()
     page.wait_for_selector("#sheet .doc")
-    assert page.locator("#sections > .card > .card-head > strong").first.inner_text() == "Skills", "order not persisted"
+    assert page.locator("#sections > .card > details > summary .outline-caption strong").first.inner_text() == "Core Competencies", "order not persisted"
 
     # Cover letter: elegant template and paragraph drag
     cover = fresh_context(browser, viewport={"width": 1400, "height": 900}).new_page()

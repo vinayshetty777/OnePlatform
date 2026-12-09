@@ -5,7 +5,7 @@ import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,section
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
-  SECTION_TYPES, RESUME_TEMPLATES, emptyResume, migrateResume, newItem, newSection, importLines, detectDomain,
+  SECTION_TYPES, RESUME_TEMPLATES, RESUME_FONTS, COMPETENCY_FORMATS, emptyResume, migrateResume, newItem, newSection, importLines, detectDomain,
   renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms,
   CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, planAtsTarget, atsTargetDistance, rememberAtsWording, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
@@ -92,7 +92,8 @@ function displayExample() {
   const own = !$("resume-example").hidden && $("cv-text").value.trim().length >= 80 && $("build-source").value === "cv" && imported;
   const source = own ? imported.get() : exampleResume;
   $("resume-example").querySelector("summary").textContent = own ? "Your CV in this template" : "Sample résumé";
-  $("example-sheet").innerHTML = renderResumeHtml({...source,template:$("example-layout").value,settings:{...source.settings,...(own && uploadPortrait!==undefined?{portrait:uploadPortrait}:{})}});
+  $("example-sheet").innerHTML = renderResumeHtml({...source,template:$("example-layout").value,settings:{...source.settings,font:resume.settings.font,
+    competencyFormat:resume.settings.competencyFormat,...(own && uploadPortrait!==undefined?{portrait:uploadPortrait}:{})}});
 }
 // The gallery, sample and build form all select the layout of the same draft.
 function syncLayoutControls() {
@@ -388,6 +389,10 @@ $("portrait-file").onchange = async e => {
   } catch(error) { $("portrait-status").textContent=error.message || "Choose another photo."; }
 };
 function bindStyle() {
+  const font = $("resume-font");
+  if (font.options.length === 1) for (const face of RESUME_FONTS) font.add(new Option(face,face));
+  font.value = resume.settings.font || "";
+  font.onchange = () => { resume.settings.font = font.value; displayExample(); refresh(); };
   $("accent").value = resume.settings.accent;
   $("paper").value = resume.settings.paper;
   $("size").value = String(resume.settings.size);
@@ -645,6 +650,19 @@ function openNewCard(model) {
 
 function renderSectionCard(section, index, count) {
   const def = SECTION_TYPES[section.type];
+  let formatControl;
+  if (section.type === "skills") {
+    const select = h("select", {"data-competency-format":true},
+      Object.entries(COMPETENCY_FORMATS).map(([value,label]) => h("option",{value},label)));
+    select.value = resume.settings.competencyFormat || "comma";
+    select.onchange = () => {
+      resume.settings.competencyFormat = select.value;
+      for (const other of document.querySelectorAll("select[data-competency-format]")) other.value = select.value;
+      displayExample();
+      refresh();
+    };
+    formatControl = h("label", {}, "Competency format", select);
+  }
   const body = def.mode === "items"
     ? renderItemBlock(section)
     : h("label", {}, def.hint, area(section.text, value => { section.text = value; refresh(); }, 4));
@@ -666,7 +684,7 @@ function renderSectionCard(section, index, count) {
         refresh({structure: true});
       }, "danger"),
     ),
-    body,sectionEditor(section.type,section),
+    formatControl,body,sectionEditor(section.type,section),
   );
   {
     foldCard(card,section,"sections",sectionHandle,()=>section.title || def.label,()=>{
@@ -1677,7 +1695,7 @@ function setupEditorNavigation() {
   const nav=$("enhance-editor-nav"), pane=nav.parentElement;
   const groups={
     setup:[
-      ["manual","Template and style","Layout, type size and page settings"],
+      ["manual","Template and style","Template, font, type size and page settings"],
       ["build-panel","CV and job posting","Upload your résumé and tailor it to a role"]
     ],
     edit:[
@@ -1841,6 +1859,8 @@ async function tailorExisting(status) {
   base = restoreLengthChanges(markEntries(structuredClone(base)));
   let tailored = retargetResume(base, jobText, {sourceCv: cv, targetTitle: $("build-title").value.trim(),
     jobTitle: $("build-job").dataset.importedTitle || ""});
+  tailored.settings.font = resume.settings.font;
+  tailored.settings.competencyFormat = resume.settings.competencyFormat;
   tailored.layoutChoice = $("build-layout").value;
   if ($("build-layout").value !== "auto") tailored.template = $("build-layout").value;
   if (choice !== "auto") tailored.settings.pages = Number(choice);

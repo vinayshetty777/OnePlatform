@@ -22,7 +22,7 @@ export const SECTION_TYPES = {
     ["name", "Certification"], ["issuer", "Issuer"], ["date", "Date"],
   ]},
   languages: {label: "Languages", mode: "items", fields: [["name", "Language"], ["level", "Level"]]},
-  skills: {label: "Skills", mode: "text", hint: "Separate with commas or new lines"},
+  skills: {label: "Core Competencies", mode: "text", hint: "Separate competencies with commas or new lines. Keep related items together with a label such as “Tools:”."},
   achievements: {label: "Achievements", mode: "text", hint: "One achievement per line"},
   custom: {label: "Custom section", mode: "text", hint: "Any text, one line per entry"},
 };
@@ -62,13 +62,71 @@ export const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
 
 const safeColor = value => /^#[0-9a-fA-F]{6}$/.test(value || "") ? value : "#1f5f5b";
 
+export const RESUME_FONTS = ["Arial", "Calibri", "Cambria", "Georgia", "Times New Roman", "Verdana"];
+export const COMPETENCY_FORMATS = {comma:"Comma-separated", bullets:"Bullet list", bars:"Vertical bars", lines:"One per line"};
+function resumeFontStyle(font) {
+  if (!RESUME_FONTS.includes(font)) return "";
+  const fallback = ["Georgia", "Cambria", "Times New Roman"].includes(font) ? "serif" : "sans-serif";
+  return `font-family:'${font}',${fallback};`;
+}
+
+function sectionHeading(type, title) {
+  return type === "skills" && /^skills?$/i.test(String(title || "").trim()) ? SECTION_TYPES.skills.label : title;
+}
+
+function plainLine(value) {
+  return String(value || "").trim().replace(/^(?:(?:[•●▪◦‣∙·]|[-*](?=\s))\s*)+/u, "").trim();
+}
+
+function plainParagraph(value) {
+  return String(value || "").split(/\r?\n/).map(plainLine).filter(Boolean).join(" ").replace(/\s+[•●▪◦‣∙]\s+/gu, " ");
+}
+
+function printFields(resume) {
+  const personal = {...resume.personal};
+  for (const key of ["name", "headline", "email", "phone", "location"]) personal[key] = plainParagraph(personal[key]);
+  personal.links = String(personal.links || "").split(/\r?\n/).map(plainLine).join("\n");
+  const summary = String(resume.summary || "").replace(/^[\t ]*\d{1,2}[.)][\t ]+/gm,"");
+  return {...resume, personal, summary:plainParagraph(summary), sections:resume.sections.map(section =>
+    ({...section, title:sectionHeading(section.type, plainLine(section.title))}))};
+}
+
+function competencyRows(text, format) {
+  const items = [];
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = plainLine(raw);
+    if (!line) continue;
+    // Keep source categories and punctuation inside terms such as "SQL (DDL, DML)".
+    if (/^[^:|]{1,60}:\s+\S/.test(line)) { items.push(line); continue; }
+    let start = 0, depth = 0;
+    for (let i = 0; i <= line.length; i++) {
+      const ch = line[i];
+      if (ch === "(" || ch === "[") depth++;
+      if (ch === ")" || ch === "]") depth = Math.max(0, depth-1);
+      if (i !== line.length && (depth || !",|•·".includes(ch) ||
+        (ch === "," && /\d/.test(line[i-1] || "") && /\d/.test(line[i+1] || "")))) continue;
+      const item = line.slice(start,i).trim();
+      if (item) items.push(item);
+      start = i+1;
+    }
+  }
+  if (!items.length || format === "lines" || format === "bullets") return items;
+  return [items.join(format === "bars" ? " | " : ", ")];
+}
+
+function competencyHtml(section, format, render = esc) {
+  const rows = competencyRows(section.text, format);
+  if (format === "bullets" && rows.length) return '<ul class="competency-list">' + rows.map(row => "<li>"+render(row)+"</li>").join("") + "</ul>";
+  return rows.map(row => "<p>"+render(row)+"</p>").join("");
+}
+
 export function newItem(type) {
   return Object.fromEntries(SECTION_TYPES[type].fields.map(([key]) => [key, ""]));
 }
 
 export function newSection(type, title) {
   const def = SECTION_TYPES[type];
-  const section = {id: uid(), type, title: title || def.label, visible: true};
+  const section = {id: uid(), type, title: sectionHeading(type,title) || def.label, visible: true};
   if (def.mode === "items") section.items = [];
   else section.text = "";
   return section;
@@ -78,7 +136,7 @@ export function emptyResume() {
   return {
     version: 1,
     template: "centred",
-    settings: {accent: "#1f5f5b", size: 9.6, leading: 1.3, paper: "a4", pages: 2},
+    settings: {accent: "#1f5f5b", size: 9.6, leading: 1.3, paper: "a4", pages: 2, font:"", competencyFormat:"comma"},
     personal: {name: "", headline: "", email: "", phone: "", location: "", links: ""},
     summary: "",
     sections: [newSection("experience"), newSection("education"), newSection("skills")],
@@ -109,6 +167,7 @@ export function migrateResume(input) {
     .filter(s => s && SECTION_TYPES[s.type])
     .map(s => {
       const section = {...newSection(s.type, s.title), ...s, id: s.id || uid(), visible: s.visible !== false};
+      section.title = sectionHeading(s.type, section.title) || SECTION_TYPES[s.type].label;
       if (SECTION_TYPES[s.type].mode === "items") {
         section.items = (Array.isArray(s.items) ? s.items : []).map(item => ({...newItem(s.type), ...item}));
       } else {
@@ -119,7 +178,8 @@ export function migrateResume(input) {
   return {
     ...base,
     ...input,
-    settings: {...base.settings, ...(input.settings || {})},
+    settings: {...base.settings, ...input.settings, font:RESUME_FONTS.includes(input.settings?.font) ? input.settings.font : "",
+      competencyFormat:Object.hasOwn(COMPETENCY_FORMATS,input.settings?.competencyFormat) ? input.settings.competencyFormat : "comma"},
     personal: {...base.personal, ...(input.personal || {})},
     template: RESUME_TEMPLATES.some(t => t.id === input.template) ? input.template : base.template,
     summary: typeof input.summary === "string" ? input.summary : "",
@@ -180,12 +240,13 @@ export async function translateDoc(doc, language, ask) {
   const builtIn=language==="en" || language==="de";
   const fields=[];
   const add=(obj,key)=>{if(obj[key]?.trim()) fields.push([obj,key]);};
-  const germanTitles = {experience:"Berufserfahrung",education:"Ausbildung",projects:"Projekte",skills:"Kenntnisse",
+  const germanTitles = {experience:"Berufserfahrung",education:"Ausbildung",projects:"Projekte",skills:"Kernkompetenzen",
     achievements:"Erfolge",certifications:"Zertifikate",languages:"Sprachen"};
   if (!builtIn) for (const key of Object.keys(labels)) add(labels,key);
   add(doc.personal,"headline"); add(doc,"summary");
   for (const section of doc.sections) {
     const standard=[SECTION_TYPES[section.type]?.label,germanTitles[section.type]].filter(Boolean);
+    if (section.type === "skills") standard.push("Skills","Kenntnisse");
     if (builtIn && germanTitles[section.type] && standard.some(title=>title.toLowerCase()===section.title.toLowerCase())) {
       replacements.push([section,"title",language==="de"?germanTitles[section.type]:standard[0]]);
     } else add(section,"title");
@@ -290,20 +351,13 @@ function entryHtml(section, item) {
   return "";
 }
 
-function sectionHtml(section) {
+function sectionHtml(section, format) {
   const def = SECTION_TYPES[section.type];
   let body;
-  if (def.mode === "text") {
-    // Skills written as "Label: a, b, c" lines render as labelled rows; a plain list renders as chips.
-    const labelled = section.type === "skills" && /^[^:\n]{1,40}:\s+\S/m.test(section.text);
-    const asChips = section.type === "skills" && !labelled;
-    const lines = asChips
-      ? section.text.split(/[,\n]/).map(s => s.trim()).filter(Boolean)
-      : section.text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    if (!lines.length) return "";
-    body = asChips
-      ? `<ul class="chips">${lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul>`
-      : lines.map(l => {
+  if (section.type === "skills") {
+    body = competencyHtml(section,format);
+  } else if (def.mode === "text") {
+    body = section.text.split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(l => {
         const label = l.match(/^([^:]{1,40}):\s+(.+)$/);
         return label ? `<p><strong>${esc(label[1])}:</strong> ${esc(label[2])}</p>` : `<p>${esc(l)}</p>`;
       }).join("");
@@ -430,7 +484,7 @@ function formatHeader(resume) {
     : `<header class="fh">${name}${headline}${block}</header><div class="frule"></div>`;
 }
 
-function formatSection(section, terms, labels) {
+function formatSection(section, terms, labels, format) {
   if (section.type === "experience") {
     return fmtSection(section.title, section.items.map(item => {
       const dates = [item.start, item.end].filter(Boolean).join(" - ");
@@ -474,10 +528,7 @@ function formatSection(section, terms, labels) {
     return fmtSection(section.title, `<ul class="fbul">${section.items.map(item =>
       `<li><strong>${esc(item.name)}</strong>${item.level ? " – " + esc(item.level) : ""}</li>`).join("")}</ul>`);
   }
-  if (section.type === "skills" || (section.type === "custom" && /skill/i.test(section.title))) {
-    const lines = fmtLines(section.text);
-    return fmtSection(section.title,lines.map(line=>"<p>"+leadOrEmphasis(line,terms)+"</p>").join(""));
-  }
+  if (section.type === "skills") return fmtSection(section.title, competencyHtml(section,format,line=>leadOrEmphasis(line,terms)));
   if (section.type === "achievements") return fmtSection(section.title, fmtBullets(fmtLines(section.text), terms));
   return fmtSection(section.title, fmtLines(section.text).map(line => `<p>${leadOrEmphasis(line, terms)}</p>`).join(""));
 }
@@ -485,15 +536,14 @@ function formatSection(section, terms, labels) {
 function renderFormatHtml(resume, overrides = {}, continuation = false) {
   const s = {...resume.settings, ...overrides};
   const terms = emphasisTerms(resume);
-  const summaryLines = resume.summary.includes("\n") ? fmtLines(resume.summary) : sentencesOf(resume.summary);
-  const body = fmtSection(resumeLabels(resume).summary, fmtBullets(summaryLines, terms)) +
-    resume.sections.filter(section => section.visible).map(section => formatSection(section, terms, resumeLabels(resume))).join("");
-  return `<div${languageAttributes(resume.language)} class="doc fmt fmt-${esc(resume.template)}${continuation ? " resume-continuation" : ""}" style="font-size:${Number(s.size) || 9.6}pt;line-height:${Number(s.leading) || 1.3}">` +
+  const body = fmtSection(resumeLabels(resume).summary, resume.summary && "<p>"+emphasize(resume.summary,terms)+"</p>") +
+    resume.sections.filter(section => section.visible).map(section => formatSection(section, terms, resumeLabels(resume),s.competencyFormat)).join("");
+  return `<div${languageAttributes(resume.language)} class="doc fmt fmt-${esc(resume.template)}${continuation ? " resume-continuation" : ""}" style="${resumeFontStyle(s.font)}font-size:${Number(s.size) || 9.6}pt;line-height:${Number(s.leading) || 1.3}">` +
     (continuation ? "" : portraitMasthead(formatHeader(resume),portraitTag(s),s)) + body + "</div>";
 }
 
 export function renderResumeHtml(resume, overrides = {}) {
-  resume=cleanResumeProse(cloneResume(resume));
+  resume=printFields(cleanResumeProse(cloneResume(resume)));
   const cut = resume.settings.pages === 2 && resume.pageBreakBefore
     ? resume.sections.findIndex(section => section.id === resume.pageBreakBefore && section.visible) : -1;
   if (cut >= 0) {
@@ -508,25 +558,22 @@ function renderResumePart(resume, overrides, continuation) {
   const p = resume.personal;
   const contact = contactItems(p).map(item => item.html);
   const visible = resume.sections.filter(s => s.visible);
-  // A summary written as several lines shows as bullets; a single paragraph stays a paragraph.
-  const summaryLines = resume.summary.split(/\r?\n/).map(s => s.replace(/^•\s*/, "").trim()).filter(Boolean);
-  const summaryBody = summaryLines.length > 1
-    ? `<ul>${summaryLines.map(line => `<li>${esc(line)}</li>`).join("")}</ul>` : `<p>${esc(resume.summary.trim())}</p>`;
-  const summary = summaryLines.length
-    ? `<section class="rsec" data-type="summary"><h2>${esc(resumeLabels(resume).summary)}</h2>${summaryBody}</section>` : "";
+  const s = {...resume.settings, ...overrides};
+  const renderSection = section => sectionHtml(section,s.competencyFormat);
+  const summary = resume.summary
+    ? `<section class="rsec" data-type="summary"><h2>${esc(resumeLabels(resume).summary)}</h2><p>${esc(resume.summary)}</p></section>` : "";
   let content;
   if (resume.template === "sidebar") {
-    const side = visible.filter(s => SIDE_TYPES.includes(s.type)).map(sectionHtml).join("");
-    const main = visible.filter(s => !SIDE_TYPES.includes(s.type)).map(sectionHtml).join("");
+    const side = visible.filter(s => SIDE_TYPES.includes(s.type)).map(renderSection).join("");
+    const main = visible.filter(s => !SIDE_TYPES.includes(s.type)).map(renderSection).join("");
     content = `<div class="cols"><aside>${side}</aside><main>${summary}${main}</main></div>`;
   } else {
-    content = summary + visible.map(sectionHtml).join("");
+    content = summary + visible.map(renderSection).join("");
   }
   const headline = p.headline ? `<p class="headline">${esc(p.headline)}</p>` : "";
-  const s = {...resume.settings, ...overrides};
   const photo=portraitTag(s,resume.template==="studio");
-  const header = (p.name ? `<h1>${esc(p.name)}</h1>` : "") + headline + `<p class="contact">${contact.join(" · ")}</p>`;
-  return `<div${languageAttributes(resume.language)} class="doc resume tpl-${esc(resume.template)}${continuation ? " resume-continuation" : ""}" style="--accent:${safeColor(s.accent)};font-size:${Number(s.size) || 10.5}pt;line-height:${Number(s.leading) || 1.35}">` +
+  const header = (p.name ? `<h1>${esc(p.name)}</h1>` : "") + headline + `<p class="contact">${contact.join(" | ")}</p>`;
+  return `<div${languageAttributes(resume.language)} class="doc resume tpl-${esc(resume.template)}${resumeFontStyle(s.font) ? " selected-font" : ""}${continuation ? " resume-continuation" : ""}" style="${resumeFontStyle(s.font)}--accent:${safeColor(s.accent)};font-size:${Number(s.size) || 10.5}pt;line-height:${Number(s.leading) || 1.35}">` +
     (continuation ? "" : `<header class="rh${photo ? " portrait-header" : ""}" data-side="${s.portraitSide === "right" ? "right" : "left"}">${photo}${photo ? "<div>"+header+"</div>" : header}</header>`) + content + "</div>";
 }
 
@@ -601,7 +648,7 @@ export function resumeChecks(resume, description = "", measuredPages) {
       [!!resume.personal.phone.trim(), "Phone number present", "Add a phone number."],
       [has("experience"), "Experience has entries", "Add at least one experience entry."],
       [has("education"), "Education has entries", "Add education or training."],
-      [has("skills"), "Skills listed", "List the skills the role asks for."],
+      [has("skills"), "Core Competencies listed", "List the skills the role asks for."],
       [visible.every(filled), "No empty visible sections", "Fill in or hide empty sections."],
     ]],
     ["Content quality", [
@@ -761,7 +808,11 @@ export function localCoverLetter(cover, resume, description = "", evidenceLimit)
 }
 
 export function plainResumeForDownload(resume) {
-  return resumeLines(resume).join("\n") + "\n";
+  const doc = printFields(resume), format = doc.settings?.competencyFormat;
+  for (const section of doc.sections) if (section.type === "skills") {
+    section.text = competencyRows(section.text,format).map(row => format === "bullets" ? "• "+row : row).join("\n");
+  }
+  return resumeLines(doc).join("\n") + "\n";
 }
 
 // ---------- CV import, domain detection and tailoring ----------
@@ -808,7 +859,7 @@ const headingKey = line => {
   if (/^(?:(?:selected|key|relevant|personal|technical|academic|professional|portfolio)\s+)?projects(?:\s+(?:and|&)\s+research)?$/.test(k)) return "projects";
   if (/^(projekte|ausgewählte projekte)$/.test(k)) return "projects";
   if (/^(education(?:al background)?|education (and|&) training|ausbildung|studium|bildung)$/.test(k)) return "education";
-  if (/^(?:(?:technical|professional|key|core|relevant|soft|hard|it)\s+)?skills?(?:\s+(?:(?:and|&)\s+)?(?:tools|technologies|competencies|expertise|interests|abilities))?$|^(?:(?:core|key|technical|professional) )?competenc(?:ies|es)$|^(kenntnisse|kompetenzen|fachkenntnisse|technische kenntnisse)$/.test(k)) return "skills";
+  if (/^(?:(?:technical|professional|key|core|relevant|soft|hard|it)\s+)?skills?(?:\s+(?:(?:and|&)\s+)?(?:tools|technologies|competencies|expertise|interests|abilities))?$|^(?:(?:core|key|technical|professional) )?competenc(?:ies|es)$|^(kenntnisse|kompetenzen|kernkompetenzen|fachkenntnisse|technische kenntnisse)$/.test(k)) return "skills";
   if (/^(?:(?:professional|relevant|technical)\s+)?certifi(?:cations?|cates?)(?:\s+(?:and|&)\s+(?:training|licen[cs]es|courses))?$|^licen[cs]es\s+(?:and|&)\s+certifications$|^(zertifikate|zertifizierungen)$/.test(k)) return "certifications";
   if (/^(languages?|sprachen|sprachkenntnisse)$/.test(k)) return "languages";
   return null;
@@ -1940,12 +1991,12 @@ export function keywordCoverage(text, description, {resume = null, sourceCv = ""
 const standardHeading = {
   experience: /^(experience|work experience|professional experience|employment history|berufserfahrung|beruflicher werdegang)$/i,
   education: /^(education|education and training|ausbildung|studium)$/i,
-  skills: /^(skills|technical skills|core skills|key skills|kenntnisse|technische kenntnisse|kompetenzen|fähigkeiten)$/i,
+  skills: /^(skills|technical skills|core skills|key skills|core competencies|kenntnisse|technische kenntnisse|kompetenzen|kernkompetenzen|fähigkeiten)$/i,
   projects: /^(projects|personal projects|selected projects|key projects|projekte|ausgewählte projekte)$/i,
   certifications: /^(certifications|certificates|licenses and certifications|zertifikate|zertifizierungen)$/i,
   languages: /^(languages|sprachen|sprachkenntnisse)$/i,
 };
-const standardLabel = {experience: "Experience", education: "Education", skills: "Skills", projects: "Projects",
+const standardLabel = {experience: "Experience", education: "Education", skills: "Core Competencies", projects: "Projects",
   certifications: "Certifications", languages: "Languages"};
 const titleWords = title => keywordTokens(String(title || "").replace(/\((?:m\/f\/d|f\/m\/d|w\/m\/d|all genders?)\)/gi, ""))
   .filter(word => !atsGeneric.has(word) || /^(engineer|analyst|manager|developer|scientist|designer)$/.test(word));
@@ -2026,7 +2077,7 @@ export function atsReport(resume, description = "", {sourceCv = "", measuredPage
     {id: "title", label: "Job title match", weight: 10, score: titleScore, needsJob: true,
       detail: !hasJob ? "Add a job description" : jobTitle ? "Posting title: " + jobTitle : "No clear title in the posting"},
     {id: "sections", label: "Standard sections", weight: 15, score: sectionScore,
-      detail: ["Summary", "Experience", "Education", "Skills"].filter((_, i) => !core[i]).map(s => s + " missing").join(", ") ||
+      detail: ["Summary", "Experience", "Education", "Core Competencies"].filter((_, i) => !core[i]).map(s => s + " missing").join(", ") ||
         (standardRatio < 1 ? "Some headings use unusual names" : "Summary, experience, education and skills present")},
     {id: "format", label: "Contact and layout", weight: 15, score: formatScore,
       detail: [!resume.personal.phone.trim() && "phone missing", !/@/.test(resume.personal.email) && "email missing",
@@ -2068,7 +2119,7 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
   for (const group of groups) {
     const names=group.map(k=>originalCase(k.term,sourceCv));
     fixes.push({id: individualSkills ? "skill-"+group[0].term : "skills-from-cv",
-      label: "Restore in Summary and Skills from your CV: "+names.join(", "), apply(doc) {
+      label: "Restore in Summary and Core Competencies from your CV: "+names.join(", "), apply(doc) {
       const current = resumeText(doc);
       const terms = names.filter(term=>!atsHas(current,term));
       if (!terms.length) return null;
@@ -2141,7 +2192,7 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
     fixes.push({id: "headings", label: "Rename " + unusual.map(s => '"' + s.title + '"').join(", ") + " to standard headings", apply(doc) {
       const next = cloneResume(doc);
       for (const section of next.sections) {
-        if (section.visible && standardHeading[section.type] && !standardHeading[section.type].test(section.title.trim())) section.title = next.language === "de" ? {experience:"Berufserfahrung",education:"Ausbildung",skills:"Kenntnisse",projects:"Projekte",certifications:"Zertifikate",languages:"Sprachen"}[section.type] : standardLabel[section.type];
+        if (section.visible && standardHeading[section.type] && !standardHeading[section.type].test(section.title.trim())) section.title = next.language === "de" ? {experience:"Berufserfahrung",education:"Ausbildung",skills:"Kernkompetenzen",projects:"Projekte",certifications:"Zertifikate",languages:"Sprachen"}[section.type] : standardLabel[section.type];
       }
       return next;
     }});
@@ -2503,6 +2554,7 @@ function docxParagraph(runs, {style = "", align = "", spaceAfter = null, keepNex
 }
 
 export function resumeDocxXml(resume, urls = []) {
+  resume = printFields(resume);
   const p = resume.personal;
   const out = [];
   const run = (value,options) => socialParts(value, part => part ? docxRun(part,options) : "", (label,url) => {
@@ -2516,7 +2568,7 @@ export function resumeDocxXml(resume, urls = []) {
   if (contact.length) out.push(docxParagraph(run(contact.join(" | "), {size: 19}), {align: "center", spaceAfter: 160}));
   if (String(resume.summary || "").trim()) {
     out.push(docxParagraph(run(resumeLabels(resume).summary), {style: "Heading1", keepNext: true}));
-    for (const line of String(resume.summary).split(/\r?\n/).filter(l => l.trim())) out.push(docxParagraph(run(line.trim())));
+    out.push(docxParagraph(run(resume.summary)));
   }
   for (const section of resume.sections) {
     if (section.visible === false) continue;
@@ -2525,6 +2577,11 @@ export function resumeDocxXml(resume, urls = []) {
     const hasContent = type.mode === "text" ? String(section.text || "").trim() : section.items?.length;
     if (!hasContent) continue;
     out.push(docxParagraph(run(section.title || type.label), {style: "Heading1", keepNext: true, pageBreakBefore:resume.settings.pages === 2 && resume.pageBreakBefore === section.id}));
+    if (section.type === "skills") {
+      const format = resume.settings.competencyFormat;
+      for (const row of competencyRows(section.text,format)) out.push(docxParagraph(run(row),{numbered:format === "bullets"}));
+      continue;
+    }
     if (type.mode === "text") {
       const entries = lines(section.text);
       const list = section.type === "achievements" || entries.length > 1 && entries.every(e => e.length > 60);
@@ -2564,12 +2621,17 @@ export function resumeDocxXml(resume, urls = []) {
     "</w:body></w:document>";
 }
 
+function docxFonts(font, fallback) {
+  const face = RESUME_FONTS.includes(font) ? font : fallback;
+  return `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:eastAsia="${face}" w:cs="${face}"/>`;
+}
+
 function docxStyles(resume) {
   const concise = resume.lengthChoice === "1" && resume.settings.pages === 1;
   const halfPoints = concise ? Math.round(2 * Math.max(9, Math.min(10, Number(resume.settings.size) || 10))) : 21;
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-  '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>' +
+  '<w:docDefaults><w:rPrDefault><w:rPr>' + docxFonts(resume.settings.font,"Calibri") +
   '<w:sz w:val="' + halfPoints + '"/><w:szCs w:val="' + halfPoints + '"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
   '<w:pPrDefault><w:pPr><w:spacing w:after="' + (concise ? 20 : 60) + '" w:line="' + (concise ? 240 : 264) + '" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
   '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
@@ -2684,7 +2746,7 @@ export function resumeDocx(resume) {
 // ---------- Centred template as files (DOCX and PDF) ----------
 // centredBlocks() describes the résumé the way the builder's Centred template (sample layout A, renderFormatHtml) lays
 // it out: centred upper-case name, green headline, contact lines, a grey rule, upper-case bold headings over a grey
-// rule, summary as bullets, bold job title with an italic "Company, City | dates" line, bold key terms and figures in
+// rule, summary paragraph, bold job title with an italic "Company, City | dates" line, bold key terms and figures in
 // bullets. The DOCX and PDF writers both draw from these blocks, so the two files always match each other and the
 // builder. Links are written out as text (linkedin.com/in/…) because parsers read the text, not the link target.
 const CENTRED = {body: 9.6, name: 22, headline: 12.5, contact: 9.8, heading: 12.5, green: "1F5C3A", blue: "1F4E79", ink: "1A1A1A", rule: "999999"};
@@ -2706,7 +2768,7 @@ function emphasisRuns(text, terms, base = {}) {
 }
 const linkLabel = link => String(link).replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
 export function centredBlocks(resume) {
-  const r = migrateResume(resume), p = r.personal, terms = emphasisTerms(r), blocks = [];
+  const r = printFields(migrateResume(resume)), p = r.personal, terms = emphasisTerms(r), blocks = [];
   const b = (kind, runs, extra = {}) => blocks.push({kind, runs, ...extra});
   if(p.name)b("name", [{text: p.name.toUpperCase(), size: CENTRED.name}], {align: "center"});
   if (p.headline) b("headline", [{text: p.headline, size: CENTRED.headline, color: CENTRED.green}], {align: "center"});
@@ -2718,8 +2780,7 @@ export function centredBlocks(resume) {
   b("rule", []);
   const heading = title => b("heading", [{text: String(title).toUpperCase(), bold: true, size: CENTRED.heading}]);
   const bullets = (lines, extra = {}) => lines.forEach(line => b("bullet", emphasisRuns(line, terms), extra));
-  const summaryLines = r.summary.includes("\n") ? fmtLines(r.summary) : sentencesOf(r.summary);
-  if (summaryLines.length) { heading(resumeLabels(r).summary); bullets(summaryLines); }
+  if (r.summary) { heading(resumeLabels(r).summary); b("para",emphasisRuns(r.summary,terms)); }
   for (const section of r.sections.filter(s => s.visible !== false)) {
     const items = section.items || [];
     const title = section.title || SECTION_TYPES[section.type]?.label || "";
@@ -2766,9 +2827,9 @@ export function centredBlocks(resume) {
     } else if (section.type === "languages" && items.length) {
       heading(title);
       for (const item of items) b("bullet", [{text: item.name, bold: true}, ...(item.level ? [{text: " – " + String(item.level).replace(/^\(([^()]*)\)$/, "$1")}] : [])]);
-    } else if ((section.type === "skills" || (section.type === "custom" && /skill/i.test(section.title))) && String(section.text || "").trim()) {
-      const list = section.text.split(/\n/).map(v => v.trim()).filter(Boolean);
-      if (list.length) { heading(title); for (const line of list) b("para",[{text:line}]); }
+    } else if (section.type === "skills" && String(section.text || "").trim()) {
+      const format = r.settings.competencyFormat, list = competencyRows(section.text,format);
+      if (list.length) { heading(title); for (const line of list) b(format === "bullets" ? "bullet" : "para",[{text:line}]); }
     } else if (section.type === "achievements" && fmtLines(section.text).length) {
       heading(title); bullets(fmtLines(section.text));
     } else if (SECTION_TYPES[section.type]?.mode === "text" && fmtLines(section.text).length) {
@@ -2819,7 +2880,7 @@ function centredDocx(resume) {
     links.map((l, i) => `<Relationship Id="rIdL${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xmlEscape(l)}" TargetMode="External"/>`).join("") +
     "</Relationships>";
   const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-    '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Cambria" w:hAnsi="Cambria" w:eastAsia="Cambria" w:cs="Cambria"/>' +
+    '<w:docDefaults><w:rPrDefault><w:rPr>' + docxFonts(resume.settings?.font,"Cambria") +
     `<w:color w:val="${CENTRED.ink}"/><w:sz w:val="${half(CENTRED.body)}"/><w:szCs w:val="${half(CENTRED.body)}"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>` +
     '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="312" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>';

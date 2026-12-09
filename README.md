@@ -469,7 +469,7 @@ An original Chrome/Edge extension (Manifest V3) that fills job application forms
 - **Parser:** `parseCv` picks up the location from the header (a city or country in a contact line).
 - Browser tests cover document uploads, scoring, the subscription gate, and transfer to Enhance CV with isolated test accounts.
 - **ATS-ready files in the Centred template:**
-  - `centredBlocks()` in `studio-core.mjs` describes the résumé exactly as the builder's Centred template lays it out: capitalised name, green headline, contact lines, grey rules, bold capital headings, summary as bullets, bold job title with an italic "Company, City | dates" line, and bold key terms and figures.
+  - `centredBlocks()` in `studio-core.mjs` describes the Centred template's contact header, summary paragraph, section headings, experience entries and Core Competencies format.
   - `resumeDocxCentred()` (Cambria, the builder's serif) and `resumePdf()` (Times, the template's serif fallback, since Cambria/Caladea can't be redistributed) both draw from these blocks, with the template's sizes, colours and clickable links.
   - Links are written out as text (linkedin.com/in/…) because parsers read the visible text.
 - **Languages:** `parseCv` splits "English (C1), German (B2)" into separate languages and reads levels in brackets.

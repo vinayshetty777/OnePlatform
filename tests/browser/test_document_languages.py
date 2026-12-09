@@ -41,7 +41,7 @@ with worker() as (url, db), sync_playwright() as pw:
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    french = {"Summary":"Profil", "Experience":"Expérience", "Education":"Formation", "Skills":"Compétences",
+    french = {"Summary":"Profil", "Experience":"Expérience", "Education":"Formation", "Core Competencies":"Compétences",
               "Tech stack":"Technologies", "Key Highlights":"Points forts"}
     arabic = ["أتقدم إليكم للعمل ضمن فريق تحليل البيانات.",
               "استخدمت لغة SQL للتحقق من سجلات المبيعات ومراجعة التقارير مع فريق العمل.",

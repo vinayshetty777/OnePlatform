@@ -82,7 +82,7 @@ export function cvChecks({facts, text, resume, report}) {
     "Add your full LinkedIn URL (linkedin.com/in/…) as text next to your contact details.");
   const sections = report.categories.find(c => c.id === "sections");
   add("headings", "Standard section headings", sections.score >= 0.9 ? "pass" : sections.score >= 0.6 ? "warn" : "fail", sections.detail + ".",
-    "Use the usual headings: Summary, Experience, Education, Skills (or Berufserfahrung, Ausbildung, Kenntnisse).");
+    "Use recognizable section headings such as Summary, Experience, Education and Core Competencies.");
   const dated = jobs.length ? jobs.filter(i => String(i.start || "").trim()).length / jobs.length : 0;
   const monthly = monthYear.test(t);
   add("dates", "Dates in the job history", !jobs.length ? "fail" : dated < 0.8 ? "fail" : monthly ? "pass" : "warn",

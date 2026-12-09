@@ -461,6 +461,9 @@ iframe.length-measure{width:216mm;height:300mm;border:0}
 
 /* Follow the document language in both the editor and paginated print frame. */
 .doc[dir="rtl"] {font-family:"Segoe UI","Noto Sans Arabic","Noto Sans Hebrew",sans-serif}
+.doc.selected-font h1,.doc.selected-font h2{font-family:inherit}
+.doc .competency-list{list-style:disc;padding-inline-start:1.45em;margin:.2em 0}
+.doc .competency-list li{margin:.08em 0}
 .doc[dir="rtl"] .fbul li {padding-left:0;padding-right:1.354em}
 .doc[dir="rtl"] .fbul.fhi li {padding-right:1.98em}
 .doc[dir="rtl"] .fbul li::before {left:auto;right:.42em}
