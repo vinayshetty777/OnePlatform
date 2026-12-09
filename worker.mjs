@@ -2707,7 +2707,7 @@ export default {
     }
     try {
       if(req.method==="POST" && ["/api/webhooks/stripe","/api/webhooks/razorpay"].includes(path)){
-        const result=await Prepaid.webhook(req,env,path.endsWith("razorpay"));
+        const result=await Prepaid.webhook(req,env,path.endsWith("razorpay"),ctx);
         if(result.status>=500)await alertOperator(env,"payment_webhook_failed");
         return result;
       }
@@ -2816,8 +2816,8 @@ export default {
           if(row?.refunded)paymentStatus="refunded";
           else if(row && (row.paid || Prepaid.enabled(env,row.market,url.origin,row.payment_provider)) && await Prepaid.confirmOrder(env,row)){
             await Prepaid.rememberRecipient(env.DB,orderId,await accountEmail(env,user));
-            receipt={sandbox:mode==="test",amount:row.amount,currency:row.currency,months:row.months,name:account.display_name || "",emailStatus:await Prepaid.confirmation(env,row)};
-          }else if(row)paymentStatus="pending";
+            receipt={sandbox:mode==="test",amount:row.amount,currency:row.currency,months:row.months,name:account.display_name || "",emailStatus:await Prepaid.confirmation(env,row),invoiceExpected:!!row.invoice_expected,invoiceUrl:row.invoice_url};
+          }else if(row)paymentStatus=row.settled_unpaid?"unpaid":"pending";
         }
         const available=Prepaid.enabled(env,market,url.origin);
         const until=await Prepaid.paidThrough(env,key);
@@ -2825,6 +2825,10 @@ export default {
         const offers=active?[]:Prepaid.offersForMarket(market).map(o=>({...o,available}));
         const upiAvailable=available && Boolean(Prepaid.indiaUpiConfiguration(env,market));
         return json({offers,receipt,paymentStatus,market,countryName:countryNames[account.country],upiAvailable,active,until});
+      }
+      if(req.method==="GET" && path==="/api/profile/invoices"){
+        const history=await env.DB.prepare("SELECT id,paid,amount,currency,invoice_url FROM prepaid_orders WHERE account_key=? AND payment_mode=? AND invoice_expected=1 AND paid IS NOT NULL ORDER BY paid DESC").bind(await accountKey(user),Prepaid.paymentMode(env)).all();
+        return json({invoices:history.results});
       }
       if (req.method === "GET" && path === "/api/profile/billing") {
         const local=localProPlan(req,env,user);

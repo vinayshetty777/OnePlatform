@@ -30,6 +30,8 @@ export function localAccounts() {
     db.exec("BEGIN;"+readFileSync(new URL("./drizzle/0023_service_operations.sql",import.meta.url),"utf8")+";COMMIT;");
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_lifecycle'").get())
     db.exec("BEGIN;"+readFileSync(new URL("./drizzle/0024_account_lifecycle.sql",import.meta.url),"utf8")+";COMMIT;");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('prepaid_orders') WHERE name='invoice_url'").get())
+    db.exec(readFileSync(new URL("./drizzle/0025_customer_invoice.sql",import.meta.url),"utf8"));
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");
   db.exec(`CREATE TABLE IF NOT EXISTS local_pending_signups(
     email TEXT PRIMARY KEY, ticket_hash TEXT UNIQUE NOT NULL, code_hash TEXT NOT NULL,

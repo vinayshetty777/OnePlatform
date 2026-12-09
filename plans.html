@@ -16,10 +16,12 @@ a{color:#175443}#offers article.selected{outline:2px solid #277758;outline-offse
 <h2>Where would you like to start?</h2>
 <nav class="next-steps" aria-label="First steps with Pro"><a href="/enhance-cv"><strong>Tailor my résumé</strong><span>Bring a job posting and the résumé you already have.</span></a><a href="/jobs"><strong>Find an opening</strong><span>Search for a role in your preferred location.</span></a><a href="/jobs/prep"><strong>Practice an interview</strong><span>Rehearse questions for a role you have in mind.</span></a></nav>
 </section><p role="status" id="status">Checking your account…</p>
-<p id="return-links" hidden><a href="/home">Open your workspace</a></p>
+<p id="invoice" hidden></p>
+<p id="return-links" hidden><a href="/home">Open your workspace</a> <a id="retry-payment" href="/plans" hidden>Return to plans</a></p>
 <section id="pricing" hidden><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically. Savings are compared with buying one-month passes for the same period.</p>
 <p><strong id="market"></strong></p>
 <p id="upi-info" hidden><strong>Pay by card or, when available, UPI.</strong> If UPI appears at checkout, use PhonePe or another UPI app on your phone. On a computer, scan the QR code with your app.</p>
+<p id="international-methods" hidden>Checkout shows the payment methods available for your device and country, including eligible wallets and Klarna. To use a Wise debit card, choose card payment.</p>
 <div id="offers" class="guide-prices"></div><a href="/ats-checker">Open ATS checker</a>
 <footer class="pricing-footnote">The displayed total includes any applicable tax. <a href="/terms?lang=en">Prepaid terms and withdrawal rights</a> · <a href="/impressum">Impressum</a></footer>
 </section></main>
@@ -32,6 +34,11 @@ async function load(){
  const response=await fetch("/api/offers"+(arg?"?order="+encodeURIComponent(arg):""));
  if(!response.ok)throw Error();
  const data=await response.json();
+ if(arg && data.receipt?.invoiceExpected){
+   const invoice=document.querySelector("#invoice");invoice.hidden=false;
+   if(data.receipt.invoiceUrl){const link=document.createElement("a");link.href=data.receipt.invoiceUrl;link.referrerPolicy="no-referrer";link.textContent="Download invoice (PDF)";invoice.replaceChildren(link);}
+   else invoice.textContent="Your invoice is being prepared. Refresh this page or check Payment details in your profile.";
+ }
  status.textContent="";
  if(arg && data.receipt && data.active && data.until>Date.now()){
    const receipt=data.receipt;
@@ -48,6 +55,7 @@ async function load(){
  }
  if(arg){
    if(data.paymentStatus==="pending")status.textContent="Payment confirmation is pending. Refresh this page to check again.";
+   else if(data.paymentStatus==="unpaid"){status.textContent="Checkout ended without payment. You can start again from the plans page.";document.querySelector("#retry-payment").hidden=false;}
    else if(data.paymentStatus==="refunded")status.textContent="This payment was refunded.";
    else if(data.receipt)status.textContent="This prepaid pass has ended.";
    else status.textContent="This account has no matching order.";
@@ -62,6 +70,7 @@ async function load(){
  const requested=data.offers.find(p=>p.market===selectedMarket && p.months===selectedTerm);
  market.textContent=data.countryName?"Pricing for "+data.countryName:"";
  document.querySelector("#upi-info").hidden=!data.upiAvailable;
+ document.querySelector("#international-methods").hidden=data.market==="IN" || !data.offers.some(plan=>plan.available);
  if(!data.offers.length)offers.textContent="Pro pricing is currently unavailable for your selected country.";
  for(const plan of data.offers){
  const {details,total}=priceCard(plan,data.offers,true);

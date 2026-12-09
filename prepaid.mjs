@@ -1,7 +1,7 @@
 import {deliveryMode,sendServiceMail,serviceMessage} from "./service-mail.mjs";
 
 import {alertOperator} from "./service-ops.mjs";
-import {archiveOrder,saveInvoice,recordAdjustment,cleanArchive} from "./billing-archive.mjs";
+import {archiveOrder,queueInvoice,archiveInvoices,recordAdjustment,cleanArchive} from "./billing-archive.mjs";
 import {countryNames} from "./countries.mjs";
 
 const euroRates={1:300,3:1499,6:1299};
@@ -94,8 +94,9 @@ export async function checkout(env,key,o,id,origin,email,userId){
     const recipient=await db.prepare("SELECT email FROM payment_confirmations WHERE order_id=?").bind(id).first();
     const upiConfig=indiaUpiConfiguration(env,row.market);
     session=await provider(env,"stripe","checkout/sessions",{mode:"payment",client_reference_id:id,"metadata[oneplatform_order_id]":id,integration_identifier:"oneplatform_prepaid_kqvbmzpx",
-      ...(upiConfig?{payment_method_configuration:upiConfig}:{"allowed_payment_method_types[0]":"card"}),
+      ...(upiConfig?{payment_method_configuration:upiConfig}:o.market==="IN"?{"allowed_payment_method_types[0]":"card"}:{}),
       ...(recipient?.email?{customer_email:recipient.email}:{}),
+      ...(row.invoice_expected && recipient?.email?{"payment_intent_data[receipt_email]":recipient.email}:{}),
       ...(row.invoice_expected?{"invoice_creation[enabled]":"true","invoice_creation[invoice_data][metadata][oneplatform_order_id]":id}:{}),
       ...(o.market==="INTL" || env.STRIPE_AUTOMATIC_TAX==="1"?{billing_address_collection:"required"}:{}),
       ...(env.STRIPE_AUTOMATIC_TAX==="1"?{"automatic_tax[enabled]":"true","line_items[0][price_data][tax_behavior]":"inclusive","line_items[0][price_data][product_data][tax_code]":env.STRIPE_PRODUCT_TAX_CODE||"txcd_10103000"}:{}),
@@ -126,12 +127,13 @@ export async function confirmation(env,row){
   const until=await paidThrough(env,row.account_key);
   const expiry=new Intl.DateTimeFormat(german?"de-DE":"en-GB",{dateStyle:"long",timeZone:"UTC"}).format(until);
   const message=serviceMessage({language:german?"de":"en",subject:german?"Ihr One Platform Pro-Zugang ist aktiv":"Your One Platform Pro pass is active",
+    action:row.invoice_expected?{label:german?"Bestellung und Rechnung ansehen":"View order and invoice",url:(env.STRIPE_LIVE_ORIGIN || "https://app.oneplatformcareers.com")+"/plans?order="+encodeURIComponent(row.id)}:undefined,
     paragraphs:german?["Ihr Pro-Zugang ist freigeschaltet. Sie können jetzt Ihren Lebenslauf an eine Stelle anpassen und das passende Anschreiben erstellen.",
       "Laufzeit: "+term+". Einmaliger Gesamtbetrag: "+price+". Ihr Zugang verlängert sich nicht automatisch.",
-      "Zugang bis "+expiry+" (UTC).",sandbox?"Testzahlung bestätigt. Es wurde kein Geld abgebucht.":"","Bestellreferenz: "+row.id,"Widerruf: "+(env.STRIPE_LIVE_ORIGIN || "https://app.oneplatformcareers.com")+"/withdraw?lang=de. Sie können einen EU-Verbrauchervertrag binnen 14 Tagen ab Vertragsschluss durch eindeutige Erklärung an uns widerrufen."]:
+      "Zugang bis "+expiry+" (UTC).",sandbox?"Testzahlung bestätigt. Es wurde kein Geld abgebucht.":"","Bestellreferenz: "+row.id,"Als Verbraucher in der EU können Sie den Vertrag binnen 14 Tagen ab Vertragsschluss durch eine eindeutige Erklärung widerrufen. Sie erreichen uns per E-Mail unter support@oneplatformcareers.com."]:
       ["Your Pro workspace is ready. Open Enhance CV to tailor your résumé to a posting, or start a cover letter for that role.",
       "Pass length: "+term+". One-time total: "+price+". Your pass does not renew automatically.",
-      "Access through "+expiry+" (UTC).",sandbox?"This was a test payment. No money was charged.":"","Order reference: "+row.id,"EU consumers can withdraw within 14 days of concluding the contract by sending a clear statement to support or using "+(env.STRIPE_LIVE_ORIGIN || "https://app.oneplatformcareers.com")+"/withdraw?lang=en"]});
+      "Access through "+expiry+" (UTC).",sandbox?"This was a test payment. No money was charged.":"","Order reference: "+row.id,"EU consumers can withdraw within 14 days of concluding the contract by sending a clear statement to support@oneplatformcareers.com."]});
   const delivery=await sendServiceMail(env,{to:receipt.email,id:"pro-confirmation-"+row.id,message});
   if(delivery!=="preview" && delivery!=="accepted")return delivery;
   const state=delivery==="accepted"?"sent":"preview";
@@ -191,18 +193,19 @@ export async function maintainBilling(env){
     await archiveOrder(env,row);
     await env.DB.prepare("DELETE FROM prepaid_orders WHERE id=?").bind(row.id).run();
   }
-  const missing=await env.FINANCE_DB.prepare("SELECT * FROM billing_evidence WHERE invoice_expected=1 AND invoice_pdf IS NULL AND retry_after<=unixepoch() ORDER BY retry_after LIMIT 4").bind().all();
+  const missing=await env.FINANCE_DB.prepare("SELECT order_id,session_id FROM billing_evidence b WHERE invoice_expected=1 AND invoice_pdf IS NULL AND retry_after<=unixepoch() AND NOT EXISTS(SELECT 1 FROM invoice_archive_jobs j WHERE j.order_id=b.order_id) ORDER BY retry_after LIMIT 4").bind().all();
   for(const row of missing.results){
     await env.FINANCE_DB.prepare("UPDATE billing_evidence SET retry_after=unixepoch()+3600 WHERE order_id=?").bind(row.order_id).run();
     try{
       const session=await provider(env,"stripe","checkout/sessions/"+encodeURIComponent(row.session_id)+"?expand%5B%5D=invoice");
       if(!session.invoice?.invoice_pdf)throw Error("Waiting for invoice");
-      await saveInvoice(env,session.invoice);
+      await queueInvoice(env,session.invoice);
     }catch{await alertOperator(env,"invoice_archive_retry");}
   }
+  await archiveInvoices(env,()=>alertOperator(env,"invoice_archive_retry"));
   await cleanArchive(env.FINANCE_DB);
 }
-export async function webhook(req,env,razorpay){
+export async function webhook(req,env,razorpay,ctx){
   const secret=razorpay?env.RAZORPAY_WEBHOOK_SECRET:env.STRIPE_WEBHOOK_SECRET;
   const mode=paymentMode(env);
   if(!secret || (mode==="live" && (razorpay || !enabled(env,"DE",new URL(req.url).origin))))return new Response("Unconfigured",{status:503});
@@ -221,7 +224,10 @@ export async function webhook(req,env,razorpay){
   try{event=JSON.parse(body);}catch{return new Response("Invalid event",{status:400});}
   if(!event || (!razorpay && event.livemode!==(mode==="live")))return new Response("Invalid event mode",{status:400});
   const obj=razorpay?event.payload?.payment_link?.entity:event.data?.object;
-  if(!razorpay && event.type==="invoice.paid" && env.FINANCE_DB)await saveInvoice(env,obj);
+  if(!razorpay && event.type==="invoice.paid" && env.FINANCE_DB){
+    await queueInvoice(env,obj);
+    ctx?.waitUntil(archiveInvoices(env,()=>alertOperator(env,"invoice_archive_retry")));
+  }
   if(!razorpay && ["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type) && obj?.client_reference_id && obj.payment_status!=="paid"){
     await env.DB.prepare("UPDATE prepaid_orders SET settled_unpaid=1 WHERE id=? AND provider_id=? AND payment_mode=? AND paid IS NULL").bind(obj.client_reference_id,obj.id,mode).run();
   }

@@ -4,14 +4,15 @@ import {DatabaseSync} from "node:sqlite";
 import {createHash} from "node:crypto";
 import {readFileSync,readdirSync} from "node:fs";
 import worker from "../dist/server/index.js";
-import {cleanArchive,retentionEnd,saveInvoice} from "../billing-archive.mjs";
-import {maintainBilling,webhook} from "../prepaid.mjs";
+import {cleanArchive,retentionEnd,queueInvoice,archiveInvoices} from "../billing-archive.mjs";
+import {checkout,confirmation,offer,maintainBilling,webhook} from "../prepaid.mjs";
 import {createHmac} from "node:crypto";
 
 const digest=s=>createHash("sha256").update(s).digest("hex");
 function productionFixture(){
   const f=setup(),finance=new DatabaseSync(":memory:");
-  finance.exec(readFileSync(new URL("../finance-migrations/0001_statutory_archive.sql",import.meta.url),"utf8"));
+  for(const file of readdirSync(new URL("../finance-migrations/",import.meta.url)).filter(s=>s.endsWith(".sql")).sort())
+    finance.exec(readFileSync(new URL("../finance-migrations/"+file,import.meta.url),"utf8"));
   const archive={prepare:q=>({bind:(...args)=>{
     args=args.map(value=>value instanceof ArrayBuffer?new Uint8Array(value):value);
     return {first:()=>finance.prepare(q).get(...args),all:()=>({results:finance.prepare(q).all(...args)}),run:()=>finance.prepare(q).run(...args)};
@@ -26,6 +27,30 @@ function productionFixture(){
   };
   return {...f,finance,order,emit,erase:()=>f.request("/api/profile/delete","POST",{confirm:"DELETE"})};
 }
+
+test("live checkout requests invoice email for its buyer and links the same order in the confirmation",async t=>{
+  const {db,key,env}=productionFixture();
+  Object.assign(env,{STRIPE_INVOICE_PDFS:"1",RESEND_API_KEY:"fixture",BILLING_FROM_EMAIL:"billing@example.invalid"});
+  const id=crypto.randomUUID(),email="buyer@example.invalid";
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(url==="https://api.stripe.com/v1/checkout/sessions"){
+      assert.equal(options.body.get("payment_intent_data[receipt_email]"),email);
+      assert.equal(options.body.get("customer_email"),email);
+      assert.equal(options.body.get("invoice_creation[enabled]"),"true");
+      assert.equal(options.body.get("invoice_creation[invoice_data][metadata][oneplatform_order_id]"),id);
+      return Response.json({id:"cs_fixture",url:"https://checkout.stripe.com/fixture",livemode:true});
+    }
+    assert.equal(url,"https://api.resend.com/emails");
+    const message=JSON.parse(options.body);
+    assert.deepEqual(message.to,[email]);
+    assert.ok(message.text.includes(env.STRIPE_LIVE_ORIGIN+"/plans?order="+id));
+    assert.doesNotMatch(message.html+message.text,/\/withdraw|<form/i);
+    return Response.json({id:"mail"});
+  });
+  await checkout(env,key,offer("DE",1),id,env.STRIPE_LIVE_ORIGIN,email);
+  db.prepare("UPDATE prepaid_orders SET paid=? WHERE id=?").run(Date.now(),id);
+  assert.equal(await confirmation(env,db.prepare("SELECT * FROM prepaid_orders WHERE id=?").get(id)),"sent");
+});
 
 for(const scenario of ["active","expired","refunded","unpaid"])test("erasure preserves only billing evidence for "+scenario,async t=>{
   const {db,key,finance,order,erase,request}=productionFixture();
@@ -98,8 +123,9 @@ test("original invoice survives erasure; signed adjustments survive retries and 
   assert.equal((await (await request("/api/plan")).json()).plan,"pro");
   assert.equal((await erase()).status,200);
   const invoice={livemode:true,status:"paid",metadata:{oneplatform_order_id:"billed"},created:Math.floor(Date.now()/1000),invoice_pdf:"https://pay.stripe.com/fixture",id:"in_fixture",number:"2026-001",amount_paid:1799,currency:"eur",total_taxes:[{amount:200}]};
-  await assert.rejects(saveInvoice(env,{...invoice,invoice_pdf:"https://example.invalid/x"}));
+  await assert.rejects(queueInvoice(env,{...invoice,invoice_pdf:"https://example.invalid/x"}));
   await emit("invoice.paid",invoice);
+  await archiveInvoices(env,()=>assert.fail("Unexpected archive failure"));
   assert.deepEqual([...finance.prepare("SELECT invoice_pdf FROM billing_evidence").get().invoice_pdf],[...pdf]);
   const partial={...dispute,amount_refunded:499,refunded:false};
   await emit("charge.refunded",partial);await emit("charge.refunded",partial);
@@ -111,6 +137,35 @@ test("original invoice survives erasure; signed adjustments survive retries and 
   await cleanArchive(env.FINANCE_DB);
   assert.equal(finance.prepare("SELECT count(*) n FROM billing_evidence").get().n,0);
   assert.equal(db.prepare("SELECT count(*) n FROM accounts").get().n,0);
+});
+
+test("an early paid invoice is available only to its buyer and survives a delayed PDF redirect",async t=>{
+  const {env,emit,finance,order,db,request}=productionFixture();
+  order("ordered");order("other",Date.now());
+  db.prepare("UPDATE prepaid_orders SET account_key='another' WHERE id='other'").run();
+  const pdf=new TextEncoder().encode("%PDF-1.7 invoice"),source="https://pay.stripe.com/fixture",document="https://stripe-upload-api.s3.us-west-1.amazonaws.com/fixture";
+  const invoice={livemode:true,status:"paid",metadata:{oneplatform_order_id:"ordered"},created:1700000000,invoice_pdf:source,id:"in_1",number:"1",amount_paid:1799,currency:"eur"};
+  let downloadFails=true,failures=0;
+  t.mock.method(globalThis,"fetch",async url=>{
+    if(url===source)return new Response(null,{status:302,headers:{Location:document}});
+    assert.equal(url,document);
+    return downloadFails?new Response(null,{status:503}):new Response(pdf);
+  });
+  assert.equal((await emit("invoice.paid",invoice)).status,200);
+  assert.deepEqual((await (await request("/api/profile/invoices")).json()).invoices,[]);
+  await archiveInvoices(env,()=>failures++);assert.equal(failures,0);
+  const paid=Date.now();db.prepare("UPDATE prepaid_orders SET paid=? WHERE id='ordered'").run(paid);
+  const {archiveOrder}=await import("../billing-archive.mjs");
+  await archiveOrder(env,db.prepare("SELECT * FROM prepaid_orders WHERE id='ordered'").get());
+  assert.equal((await request("/api/profile/invoices","GET",undefined,false)).status,401);
+  const history=(await (await request("/api/profile/invoices")).json()).invoices;
+  assert.deepEqual(history.map(x=>[x.id,x.invoice_url]),[["ordered",source]]);
+  await archiveInvoices(env,()=>failures++);assert.equal(failures,1);
+  downloadFails=false;finance.exec("UPDATE invoice_archive_jobs SET retry_after=0");
+  await archiveInvoices(env,()=>failures++);
+  assert.equal(finance.prepare("SELECT length(invoice_pdf) n FROM billing_evidence").get().n,pdf.length);
+  assert.equal((await emit("invoice.paid",invoice)).status,200);
+  assert.equal(finance.prepare("SELECT count(*) n FROM invoice_archive_jobs").get().n,0);
 });
 
 test("retention removes old abandoned checkout and warns inactive customers before erasure",async t=>{

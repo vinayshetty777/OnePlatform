@@ -234,11 +234,12 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
     if(url.includes("api.resend.com")){
       const mail=JSON.parse(opts.body);
       assert.match(mail.text,market==="DE"?/3,00/:/₹399\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
+      assert.doesNotMatch(mail.text+mail.html,/\/withdraw|<form/i);
       emails++;return Response.json({id:"message"});
     }
     if(url.endsWith("/checkout/sessions") && opts.method==="POST"){
       assert.equal(opts.body.get("payment_method_configuration"),market==="IN"?"pmc_IndiaFixture":null);
-      assert.equal(opts.body.get("allowed_payment_method_types[0]"),market==="IN"?null:"card");
+      assert.equal(opts.body.get("allowed_payment_method_types[0]"),null);
       assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"39900":"300");
       assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());
     }
@@ -254,6 +255,8 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   assert.equal((await event("checkout.session.completed",obj,false)).status,400);
   assert.equal((await event("checkout.session.completed",obj)).status,200);
   assert.equal((await info()).paymentStatus,"pending");
+  assert.equal((await event("checkout.session.async_payment_failed",obj)).status,200);
+  assert.equal((await info()).paymentStatus,"unpaid");
   obj.payment_status="paid";obj.amount_total=100;
   assert.equal((await info()).active,false);
   obj.amount_total=amount;
@@ -325,6 +328,7 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
       if(legacy){const p=JSON.parse(opts.body);assert.equal(p.amount,amount);assert.equal(p.accept_partial,false);assert.equal(p.options.checkout.method.emi,false);}
       else{
         assert.equal(opts.body.get("payment_method_configuration"),null);
+        assert.equal(opts.body.get("allowed_payment_method_types[0]"),india?"card":null);
         assert.equal(opts.body.get("allowed_payment_method_types[1]"),null);
         assert.equal(opts.body.get("mode"),"payment");assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),String(amount));assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());assert.equal(opts.body.get("customer_email"),"buyer@example.com");
       }

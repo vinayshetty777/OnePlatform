@@ -12,7 +12,7 @@ A signed-in Free account receives three lifetime ATS score checks. A successful 
 | Germany | 3 months | EUR 14.99 | EUR 44.97 |
 | Germany | 6 months | EUR 12.99 | EUR 77.94 |
 
-The international preview uses the same EUR totals and terms as Germany. International card checkout requests a billing address, uses the existing Stripe webhook and sends the receipt in English. Job inventory and payment-provider eligibility vary by location.
+International checkout uses the same EUR totals and terms as Germany. Both use the Stripe account’s dynamic payment methods. Stripe displays eligible wallets, Klarna, cards and local methods according to the order, location and device. A Wise-issued debit card uses the card option. India has its own payment configuration.
 
 ```mermaid
 flowchart TD

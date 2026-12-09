@@ -312,6 +312,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     <h3>Payment details</h3>
     <p id="billing-status" role="status" style="margin:0 0 10px;color:var(--soft)">Loading…</p>
     <button class="btn" id="billing-action" hidden type="button"></button>
+    <div id="invoices" hidden><h3>Invoices</h3><ul class="plain" id="invoice-list"></ul></div>
     <h3>Your data</h3>
     <p style="margin:0 0 10px;color:var(--soft)">Download everything stored for your account as one file: profile, résumés, applications, cover letters and settings.</p>
     <p><a href="/privacy">Datenschutz und Betroffenenrechte</a> · <a href="/privacy?lang=en">Privacy and your rights</a></p>
@@ -634,6 +635,7 @@ function renderAccount() {
   })
     : [el("li", {}, "No saved résumés yet.")]));
   loadBilling();
+  loadInvoices();
   const dialog = $("delete-dialog"), confirmBox = $("delete-confirm"), go = $("delete-go");
   $("delete-open").onclick = () => { confirmBox.value = ""; go.disabled = true; $("delete-error").textContent = ""; dialog.showModal(); confirmBox.focus(); };
   confirmBox.oninput = () => { go.disabled = confirmBox.value.trim() !== "DELETE"; };
@@ -673,6 +675,18 @@ function setupResumeCopy() {
 }
 
 // ---------- Section index ----------
+async function loadInvoices(){
+  const list=$("invoice-list");
+  try{
+    const response=await fetch("/api/profile/invoices");if(!response.ok)throw Error();
+    const {invoices}=await response.json();list.replaceChildren();
+    for(const item of invoices){
+      const label=new Date(item.paid).toLocaleDateString()+" · "+new Intl.NumberFormat(undefined,{style:"currency",currency:item.currency}).format(item.amount/100);
+      list.append(el("li",{},label+" · ",item.invoice_url?el("a",{href:item.invoice_url,referrerPolicy:"no-referrer"},"Download invoice (PDF)"):"Preparing invoice"));
+    }
+    $("invoices").hidden=!invoices.length;
+  }catch{list.replaceChildren(el("li",{},"Invoices could not be loaded. Refresh to try again."));$("invoices").hidden=false;}
+}
 async function loadBilling(){
   const country=state.account.country, button=$("billing-action"), status=$("billing-status");
   button.hidden=true;

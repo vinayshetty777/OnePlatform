@@ -3,6 +3,8 @@ from ats_fixture import worker, sign_in, subscribe
 from playwright.sync_api import sync_playwright, expect
 from urllib.parse import urlparse, parse_qs
 import os
+import sqlite3
+from contextlib import closing
 
 
 with worker(india_upi=True) as (base, db), sync_playwright() as pw:
@@ -128,8 +130,12 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     score_tab.locator("#jd").fill("My current job description")
     receipt_tab = context.new_page()
     order_id = subscribe(db, "new-customer")
+    invoice = "https://pay.stripe.com/fixture"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE prepaid_orders SET invoice_expected=1,invoice_url=? WHERE id=?", (invoice,order_id))
     receipt_tab.goto(base + "/plans?order=" + order_id)
     expect(receipt_tab.locator("#welcome")).to_be_visible()
+    expect(receipt_tab.get_by_role("link", name="Download invoice (PDF)")).to_have_attribute("href", invoice)
     expect(receipt_tab.locator("#pricing")).to_be_hidden()
     expect(receipt_tab.locator("#offers article")).to_have_count(0)
     expect(page).to_have_url(base + "/home")
@@ -157,6 +163,18 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         expect(page.locator("a[href^='/plans'], .guide-billing")).to_have_count(0)
     expect(page.locator("#billing-status")).to_contain_text("Pro paid upfront through")
     expect(page.locator("#billing-action")).to_be_hidden()
+    expect(page.get_by_role("link", name="Download invoice (PDF)")).to_have_attribute("href", invoice)
+    page.goto(base + "/profile#support")
+    page.get_by_role("link", name="Contact support").click()
+    topic = page.get_by_label("What’s it about?")
+    topic.select_option("withdrawal")
+    expect(page.get_by_role("link", name="Open withdrawal form")).to_be_visible()
+    expect(page.get_by_label("Your question")).to_be_hidden()
+    topic.select_option("Billing")
+    expect(page.get_by_label("Your question")).to_be_visible()
+    topic.select_option("withdrawal")
+    page.get_by_role("link", name="Open withdrawal form").click()
+    expect(page.get_by_role("button", name="Confirm withdrawal")).to_be_visible()
     page.goto(base + "/plans?order=missing")
     expect(page.locator("#status")).to_contain_text("no matching order")
     expect(page.locator("#pricing")).to_be_hidden()

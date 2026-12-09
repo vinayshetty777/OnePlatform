@@ -14,11 +14,15 @@ export async function archiveOrder(env,row){
     .bind(row.id,row.provider_id,row.stripe_intent,row.market,row.months,row.currency,row.amount,when,row.invoice_expected||0,retentionEnd(when)).run();
 }
 
+const invoiceHosts=["pay.stripe.com","invoice.stripe.com","files.stripe.com","invoice.stripecdn.com"];
+function allowedInvoiceUrl(url,redirect=false){
+  return url.protocol==="https:" && !url.port && !url.username && !url.password &&
+    (invoiceHosts.includes(url.hostname) || (redirect && url.hostname==="stripe-upload-api.s3.us-west-1.amazonaws.com"));
+}
 async function invoiceFile(source){
   let url=new URL(source);
   for(let i=0;i<4;i++){
-    const hosts=["pay.stripe.com","invoice.stripe.com","files.stripe.com","invoice.stripecdn.com"];
-    if(url.protocol!=="https:" || url.port || url.username || url.password || !hosts.includes(url.hostname))throw Error("Invalid invoice origin");
+    if(!allowedInvoiceUrl(url,i>0))throw Error("Invalid invoice origin");
     const result=await fetch(url.href,{redirect:"manual",signal:AbortSignal.timeout(10000)});
     if([301,302,303,307,308].includes(result.status)){url=new URL(result.headers.get("Location"),url);continue;}
     if(!result.ok || Number(result.headers.get("Content-Length"))>1900000)throw Error("Invoice download unavailable");
@@ -29,19 +33,39 @@ async function invoiceFile(source){
   throw Error("Too many invoice redirects");
 }
 
-export async function saveInvoice(env,invoice){
+// Save the verified event before acknowledging it. Stripe may deliver it before Checkout completes.
+export async function queueInvoice(env,invoice){
   const id=invoice?.metadata?.oneplatform_order_id;
   if(!id || !invoice.livemode || invoice.status!=="paid")return;
-  const row=await env.FINANCE_DB.prepare("SELECT * FROM billing_evidence WHERE order_id=?").bind(id).first();
-  if(!row)throw Error("Invoice awaits payment reconciliation");
-  if(row.invoice_pdf)return;
-  if(!invoice.invoice_pdf || invoice.amount_paid!==row.gross || invoice.currency?.toUpperCase()!==row.currency)throw Error("Invoice awaits verification");
-  const data=await invoiceFile(invoice.invoice_pdf);
-  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),b=>b.toString(16).padStart(2,"0")).join("");
+  const currency=invoice.currency?.toUpperCase();
+  const order=await env.DB.prepare("SELECT amount AS gross,currency FROM prepaid_orders WHERE id=? AND payment_mode='live' AND payment_provider='stripe'").bind(id).first();
+  const archive=await env.FINANCE_DB.prepare("SELECT gross,currency,invoice_id FROM billing_evidence WHERE order_id=?").bind(id).first();
+  const purchase=order||archive;
+  if(!purchase || invoice.amount_paid!==purchase.gross || currency!==purchase.currency || !invoice.id || !invoice.invoice_pdf || !allowedInvoiceUrl(new URL(invoice.invoice_pdf)))throw Error("Invoice awaits verification");
+  if(order)await env.DB.prepare("UPDATE prepaid_orders SET invoice_url=? WHERE id=? AND payment_mode='live' AND payment_provider='stripe'").bind(invoice.invoice_pdf,id).run();
+  if(archive?.invoice_id===invoice.id)return;
   const tax=Array.isArray(invoice.total_taxes)?invoice.total_taxes.reduce((s,t)=>s+t.amount,0):null;
-  await env.FINANCE_DB.prepare(`UPDATE billing_evidence SET invoice_id=?,invoice_number=?,invoice_pdf=?,invoice_sha256=?,tax=?,
-    retain_until=MAX(retain_until,?) WHERE order_id=? AND invoice_pdf IS NULL`)
-    .bind(invoice.id,invoice.number,data.buffer,hash,tax,retentionEnd(invoice.created*1000),id).run();
+  await env.FINANCE_DB.prepare(`INSERT INTO invoice_archive_jobs(order_id,invoice_id,number,pdf_url,gross,currency,issued,tax)
+    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET pdf_url=excluded.pdf_url WHERE invoice_id=excluded.invoice_id`)
+    .bind(id,invoice.id,invoice.number??null,invoice.invoice_pdf,purchase.gross,currency,invoice.created,tax).run();
+}
+
+export async function archiveInvoices(env,onFailure){
+  const db=env.FINANCE_DB;
+  const jobs=await db.prepare(`SELECT j.* FROM invoice_archive_jobs j JOIN billing_evidence b ON b.order_id=j.order_id
+    WHERE j.retry_after<=unixepoch() AND b.gross=j.gross AND b.currency=j.currency ORDER BY j.retry_after LIMIT 4`).bind().all();
+  for(const job of jobs.results){
+    const claimed=await db.prepare("UPDATE invoice_archive_jobs SET retry_after=unixepoch()+600 WHERE order_id=? AND retry_after=? RETURNING order_id").bind(job.order_id,job.retry_after).first();
+    if(!claimed)continue;
+    try{
+      const data=await invoiceFile(job.pdf_url);
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),b=>b.toString(16).padStart(2,"0")).join("");
+      await db.batch([db.prepare(`UPDATE billing_evidence SET invoice_id=?,invoice_number=?,invoice_pdf=?,invoice_sha256=?,tax=?,
+        retain_until=MAX(retain_until,?) WHERE order_id=? AND invoice_pdf IS NULL AND gross=? AND currency=?`)
+        .bind(job.invoice_id,job.number,data.buffer,hash,job.tax,retentionEnd(job.issued*1000),job.order_id,job.gross,job.currency),
+        db.prepare("DELETE FROM invoice_archive_jobs WHERE order_id=? AND EXISTS(SELECT 1 FROM billing_evidence WHERE order_id=? AND invoice_id=? AND invoice_pdf IS NOT NULL)").bind(job.order_id,job.order_id,job.invoice_id)]);
+    }catch{await onFailure();}
+  }
 }
 
 export async function recordAdjustment(env,event,intent,order){
