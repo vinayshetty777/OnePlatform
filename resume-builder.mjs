@@ -5,7 +5,7 @@ import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,section
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
-  SECTION_TYPES, RESUME_TEMPLATES, emptyResume, migrateResume, newItem, newSection, importLines,
+  SECTION_TYPES, RESUME_TEMPLATES, emptyResume, migrateResume, newItem, newSection, importLines, detectDomain,
   renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms,
   CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, planAtsTarget, atsTargetDistance, rememberAtsWording, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
@@ -1323,6 +1323,14 @@ $("preview-print").onclick=()=>$("preview-frame").contentWindow.print();
 $("preview-close").onclick=()=>$("page-dialog").close();
 $("page-dialog").onclose=()=>{previewGeneration++;};
 $("cv-file").onchange = event => {pendingUpload=readCvFile(event).finally(()=>{pendingUpload=null;});};
+function mapImport(text,job){
+  if(!$("build-ai").checked || text.length>24000)return "";
+  const choice=$("build-layout").value,template=choice==="auto"?detectDomain(job).template:choice;
+  return imported.mapTemplate(text,template,()=>{
+    $("build-status").textContent="Matching the uploaded lines to the selected template…";
+    return askAi({kind:"resume_import",lines:importLines(text),template});
+  });
+}
 async function readCvFile(event) {
   const input = event.target, file = input.files[0];
   if (!file) return;
@@ -1338,15 +1346,7 @@ async function readCvFile(event) {
     $("build-name").value="";
     imported.reset(true);syncLayoutControls(); showSample(true); displayExample();
     showSourceMatch();showDetectedTitle();
-    let mapping="";
-    if($("build-ai").checked && text.length<=24000){
-      status.textContent="Matching the uploaded lines to résumé sections…";
-      const before=JSON.stringify(imported.get());
-      try{
-        const {plan}=await askAi({kind:"resume_import",lines:importLines(text),template:$("build-layout").value==="auto"?resume.template:$("build-layout").value});
-        if(imported.applyPlan(text,plan,before))mapping=" Source sections mapped.";
-      }catch{mapping=" Local section detection was used.";}
-    }
+    const mapping=await mapImport(text,$("build-job").value);
     if($("cv-text").value.trim()!==text)return;
     status.textContent = text.length > 24000 ? "Full CV imported. Trim the text below to 24,000 characters before building." : (uploadPortrait?"CV and profile photo imported. ":"CV imported. ")+"Check the text, then add the job description.";
     status.textContent+=mapping;
@@ -1592,9 +1592,12 @@ async function buildFromSource() {
   const sameJob = sameJobText(resume.builtFor, jobText);
   // Keep every reviewed entry and measure the final wording against the page target.
   const choice = $("build-pages").value;
+  const selectedLayout=$("build-layout").value;
+  const mapping=await mapImport(cvText,jobText);
+  if(cvText!==$("cv-text").value.trim() || jobText!==$("build-job").value.trim() || selectedLayout!==$("build-layout").value)throw Error("Your inputs changed. Build again to use the current résumé, posting and template.");
   const reviewed = imported.get();
   const original=JSON.stringify(reviewed);
-  const selectedName=$("build-name").value.trim(),selectedTitle=$("build-title").value.trim(),selectedLayout=$("build-layout").value;
+  const selectedName=$("build-name").value.trim(),selectedTitle=$("build-title").value.trim();
   const built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle:selectedTitle, jobTitle: $("build-job").dataset.importedTitle || "",
       preserveAll:true, pages: choice === "auto" ? undefined : Number(choice)});
   let candidate = {...built.doc, settings: {...resume.settings, pages: built.pages, size: built.doc.settings.size, leading: built.doc.settings.leading}};
@@ -1634,6 +1637,7 @@ async function buildFromSource() {
     "%, with " + (keywordCoverage(resumeText(resume),jobText,{resume,sourceCv:cvText})?.percent ?? built.coverage) + "% of the job's keywords.";
   if (length.shortened) summary += " Lower-priority detail was condensed. The full source is saved with this project.";
   if (aiSummary) summary += " " + aiSummary;
+  summary+=mapping;
   atsBefore = previous;
   atsBeforeProject = previousProject;
   $("ats-undo").hidden = false;

@@ -673,7 +673,7 @@ function originalCase(term, text) {
 function skillList(resume) {
   return resume.sections
     .filter(s => s.visible !== false && (s.type === "skills" || (s.type === "custom" && /skill/i.test(s.title))))
-    .flatMap(s => s.text.split(/[,\n]/).map(v => v.replace(/^[^:]{1,40}:\s*/, "").trim()).filter(Boolean));
+    .flatMap(s => s.text.split(/[,|\n]/).map(v => v.replace(/^[^:]{1,40}:\s*/, "").trim()).filter(Boolean));
 }
 
 const genericJobWords = new Set(["data", "junior", "senior", "lead", "team", "teams", "work", "role", "experience", "business",
@@ -808,7 +808,7 @@ const headingKey = line => {
   if (/^(?:(?:selected|key|relevant|personal|technical|academic|professional|portfolio)\s+)?projects(?:\s+(?:and|&)\s+research)?$/.test(k)) return "projects";
   if (/^(projekte|ausgewählte projekte)$/.test(k)) return "projects";
   if (/^(education(?:al background)?|education (and|&) training|ausbildung|studium|bildung)$/.test(k)) return "education";
-  if (/^(?:(?:technical|professional|key|core|relevant|soft|hard|it)\s+)?skills?(?:\s+(?:(?:and|&)\s+)?(?:tools|technologies|competencies|expertise|interests|abilities))?$|^(kenntnisse|kompetenzen|fachkenntnisse|technische kenntnisse)$/.test(k)) return "skills";
+  if (/^(?:(?:technical|professional|key|core|relevant|soft|hard|it)\s+)?skills?(?:\s+(?:(?:and|&)\s+)?(?:tools|technologies|competencies|expertise|interests|abilities))?$|^(?:(?:core|key|technical|professional) )?competenc(?:ies|es)$|^(kenntnisse|kompetenzen|fachkenntnisse|technische kenntnisse)$/.test(k)) return "skills";
   if (/^(?:(?:professional|relevant|technical)\s+)?certifi(?:cations?|cates?)(?:\s+(?:and|&)\s+(?:training|licen[cs]es|courses))?$|^licen[cs]es\s+(?:and|&)\s+certifications$|^(zertifikate|zertifizierungen)$/.test(k)) return "certifications";
   if (/^(languages?|sprachen|sprachkenntnisse)$/.test(k)) return "languages";
   return null;
@@ -991,7 +991,7 @@ const levelRe = /\b(A1|A2|B1|B2|C1|C2|native|fluent|basic|intermediate|advanced|
 
 // Keep candidate content and meaningful punctuation (C++, .NET, version numbers and links).
 export function cleanCvText(text) {
-  const source=String(text || "").replace(/\u00a0/g," ").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b\ufeff\ufffd\p{Co}]/gu,"")
+  const source=String(text || "").replace(/^[\t ]*[\uf0b7\uf0a7\uf076](?=[\t ]|\p{L})/gmu,"• ").replace(/\u00a0/g," ").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b\ufeff\ufffd\p{Co}]/gu,"")
     .replace(/^[\t ]*(?:[:;,|•·][\t ]*){2,}(?=\p{L})/gmu,"");
   const targets=new Set(Array.from(source.matchAll(/^Link target:\s*(https?:\/\/\S+)[ \t]*$/gim),m=>m[1]));
   const rows = source.replace(/((?:https?:\/\/|www\.)[^\s<>|]+)[ \t]*\r?\n[ \t]*([A-Za-z0-9._~%/?#&=+-]+)(?=\s|$)/gi,
@@ -1009,13 +1009,22 @@ export function cleanCvText(text) {
     .replace(/(\p{Ll})(ETL)\b/gu,"$1 $2")).join("")).join("\n").replace(/\n{3,}/g,"\n\n").trim();
 }
 
+const splitPdfHeadings=["Professional Experience","Work Experience","Core Competencies","Professional Summary","Technical Skills",
+  "Education","Certifications","Certificates","Languages","Projects","Experience","Summary","Berufserfahrung","Zertifikate","Sprachkenntnisse"];
 function cvRows(text) {
-  return String(text || "").split(/\r?\n/)
+  const rows=String(text || "").split(/\r?\n/)
     .map(l => l.replace(/ /g, " ").replace(/\*\*([^*]+)\*\*/g,"$1").trimEnd())
     .filter(l => !/^\s*\d{1,2}\s*$/.test(l))
     // Letter-spaced headings such as "E D U C AT I O N" (kerning can join a pair of letters) become one word.
-    .map(l => {
+    .flatMap(l => {
+      const inline=l.trim().match(/^(languages?|sprachen|sprachkenntnisse|skills|core competencies|certifications)\s*:\s*(\S.*)$/i);
+      if(inline)return [inline[1],inline[2]];
       const tokens = l.trim().split(/ +/);
+      if(tokens.length>1 && !headingKey(l.trim())){
+        const joined=tokens.join("").replace(/:$/,"").toLowerCase();
+        const known=splitPdfHeadings.find(h=>h.toLowerCase().replace(/ /g,"")===joined);
+        if(known)return [known];
+      }
       const spaced = tokens.length >= 4 && tokens.every(t => /^[A-Za-z&]{1,2}$/.test(t)) &&
         tokens.filter(t => t.length === 1).length >= tokens.length * 0.6;
       return spaced ? tokens.join("") : l;
@@ -1038,6 +1047,24 @@ function cvRows(text) {
       state.gap = false;
       return state;
     }, {rows: [], gap: false}).rows;
+  // Two credentials can share a baseline and both wrap on the next one.
+  // Rebuild these cells before numbering lines for the model or the local parser.
+  const ordered=[];
+  let section;
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i],next=rows[i+1];
+    section=headingKey(row.line)||section;
+    if(section==="certifications" && row.parts.length===2 && next?.parts.length===2 && !next.gapBefore &&
+       /\b(?:certif\w*|credential|belt|zertifik\w*)\b/i.test(row.right) &&
+       (/\b(?:and|of|in|und|für)\s*$/i.test(row.left) || /^\(/.test(next.right))){
+      for(const field of ["left","right"]){
+        const line=row[field]+" "+next[field];
+        ordered.push({line,parts:[line],left:null,right:null,gapBefore:true});
+      }
+      i++;
+    }else ordered.push(row);
+  }
+  return ordered;
 }
 
 // Joins lines that a PDF wrapped mid-sentence back onto the line before.
@@ -1057,7 +1084,8 @@ function unwrapRows(rows, type) {
       // a short line followed by a dated line is a job title, not the end of a sentence
       (row.line.length < 60 && next && yearRange.test(next.line));
     // Only inside a marked bullet: without markers, separate bullets that lack full stops would look wrapped.
-    const ranToMargin = marked && bulletRe.test(prev?.line || "") &&
+    const ranToMargin = marked && (bulletRe.test(prev?.line || "") ||
+      (type==="experience" && prev?.line.length>=80 && !prev.right && !yearRange.test(prev.line))) &&
       lastPhysical.length >= Math.max(60, widest * 0.8) && !/[.!?:]$/.test(lastPhysical);
     const continues = prev && !startsNewItem && !standaloneDates(prev.line) && (
       /^[a-z]/.test(row.line) || openBracket || ranToMargin ||
@@ -1084,6 +1112,45 @@ const negatedSkill=/\b(?:no experience|never used|not familiar|without experienc
 export function importLines(text){
   return cvRows(cleanCvText(text).replace(/^Link target: (https?:\/\/[^\s]+)[ \t]*$/gim,"")).map(row=>row.line);
 }
+// Materialize template fields from source coordinates, never from model-authored prose.
+// An incomplete or conflicting map falls back for that block alone.
+function mappedImportSection(block,entries){
+  if(!Array.isArray(entries) || !block.rows.length || !Object.hasOwn(SECTION_TYPES,block.key))return null;
+  const rows=new Map(block.rows.map(row=>[row.index,row.line]));
+  const covered=new Map(block.rows.map(row=>[row.index,new Uint8Array(row.line.length)]));
+  const section=newSection(block.key,block.key==="custom"?block.title:undefined);
+  const definition=SECTION_TYPES[block.key], allowed=new Set(definition.fields?.map(([key])=>key)||["text"]);
+  for(const entry of entries){
+    if(entry?.type!==block.key || !Array.isArray(entry.fields) || !entry.fields.some(f=>rows.has(f?.first)))continue;
+    const item=section.items?newItem(block.key):section;
+    for(const field of entry.fields){
+      if(!field || !allowed.has(field.key) || !Number.isInteger(field.first) || !Number.isInteger(field.last) ||
+        !rows.has(field.first) || !rows.has(field.last) || field.last<field.first || typeof field.quote!=="string" ||
+        (field.quote && field.first!==field.last))return null;
+      const parts=[];
+      for(let i=field.first;i<=field.last;i++){
+        const line=rows.get(i);
+        if(!line)return null;
+        const value=field.quote || line;
+        const start=line.indexOf(value), end=start+value.length, mask=covered.get(i);
+        if(start<0 || mask.subarray(start,end).some(Boolean))return null;
+        mask.fill(1,start,end);
+        parts.push(value.replace(bulletRe,"").trim());
+      }
+      const value=parts.join(" ").trim();
+      if(!value)continue;
+      if(item[field.key] && !["bullets","details","description","text"].includes(field.key))return null;
+      item[field.key]=[item[field.key],value].filter(Boolean).join("\n");
+    }
+    if(section.items)section.items.push(item);
+  }
+  for(const [index,line] of rows){
+    const mask=covered.get(index);
+    const unused=line.replace(/./g,(character,pos)=>mask[pos]?" ":character);
+    if(/[\p{L}\p{N}+#%]/u.test(unused.replace(/\b(?:to|bis)\b/gi,"")))return null;
+  }
+  return section.items?.length || section.text ? section : null;
+}
 export function parseCv(text, plan) {
   const targets = [];
   const content = cleanCvText(text).replace(/^Link target: (https?:\/\/[^\s]+)[ \t]*$/gim,(_,url) => {
@@ -1091,17 +1158,19 @@ export function parseCv(text, plan) {
     return "";
   });
   const rows = cvRows(content);
-  const lines = rows.map(r => r.line);
+  const lines = rows.map((row,index)=>{row.index=index;return row.line;});
   const starts=new Map();
   for(const entry of Array.isArray(plan?.blocks)?plan.blocks:[]){
     if(!entry || !Number.isInteger(entry.line) || !lines[entry.line] ||
        !(entry.type==="summary" || Object.hasOwn(SECTION_TYPES,entry.type)))continue;
     const line=lines[entry.line];
-    if(bulletRe.test(line) || line.includes("@") || /^https?:/i.test(line))continue;
-    if(entry.type==="custom" && (line.length>64 || line.split(/\s+/).length>7 || /[.!?]$/.test(line)))continue;
+    if((entry.heading && bulletRe.test(line)) || line.includes("@") || /^https?:/i.test(line))continue;
+    if(entry.heading && entry.type==="custom" && (line.length>64 || line.split(/\s+/).length>7 || /[.!?]$/.test(line)))continue;
     if(/^(?:key highlights|tech used|technologies|responsibilities|tech stack)\s*:?$/i.test(line))continue;
-    starts.set(entry.line,{type:entry.type,heading:entry.type==="custom" || (entry.heading===true && line.length<=64 &&
-      line.split(/\s+/).length<=7 && !/[.!?\d|@]/.test(line))});
+    const mappedContent=Array.isArray(plan?.entries) && plan.entries.some(e=>Array.isArray(e?.fields) &&
+      e.fields.some(f=>f && f.first<=entry.line && f.last>=entry.line));
+    starts.set(entry.line,{type:entry.type,heading:!mappedContent && entry.heading===true && line.length<=64 &&
+      line.split(/\s+/).length<=7 && !/[.!?\d|@]/.test(line)});
   }
   const excerpt=ref=>ref && Number.isInteger(ref.line) && typeof ref.text==="string" && ref.text.trim() &&
     lines[ref.line]?.includes(ref.text.trim()) ? ref.text.trim() : "";
@@ -1114,7 +1183,7 @@ export function parseCv(text, plan) {
   const header = firstHeading >= 0 ? lines.slice(0, firstHeading) : lines.slice(0, Math.min(lines.length, 8));
   const headerText = header.join(" ");
   // Document labels ("RESUME", "Curriculum Vitae", "Lebenslauf") and section headings are never the name or the title.
-  const label = l => /^(?:curriculum\s+vitae|resume|résumé|cv|lebenslauf|bio-?data|personal\s+(?:details|profile)|contact(?:\s+details)?)$/i.test(l.replace(/[:.]+$/, "").trim()) ||
+  const label = l => /^(?:curriculum\s+vitae|resume|résumé|cv|lebenslauf|bio-?data|personal\s+(?:details|profile)|contact(?:\s+details)?|linkedin|github|portfolio|website|xing)$/i.test(l.replace(/[:.]+$/, "").trim()) ||
     /^(?:name|phone|mobile|tel(?:ephone)?|telefon|e-?mail|address|adresse|location)\s*:\s*(?:n\/a|none|[-–])?$/i.test(l) || Boolean(headingKey(l));
   const plain = l => /\p{L}/u.test(l) && !/[@\d|·•/:]/.test(l) && !label(l) && !/^(?:https?:|www\.)/i.test(l);
   const named=header.find(l=>/^(?:full name|name|vollständiger name)\s*:/i.test(l) && plain(l.slice(l.indexOf(":")+1).trim()));
@@ -1187,7 +1256,7 @@ export function parseCv(text, plan) {
     if (key) { current = {key, title: line.replace(/:$/, ""), rows: []}; blocks.push(current); continue; }
     const assigned=starts.get(lines.length-contentRows.length+index);
     if(assigned){
-      current={key:assigned.type,title:assigned.heading?line.replace(/:$/,""):SECTION_TYPES[assigned.type]?.label||"Summary",rows:[]};
+      current={key:assigned.type,title:assigned.heading?line.replace(/:$/,""):assigned.type==="custom"?"Additional details":SECTION_TYPES[assigned.type]?.label||"Summary",rows:[]};
       blocks.push(current);
       if(!assigned.heading)current.rows.push(row);
       continue;
@@ -1221,6 +1290,8 @@ export function parseCv(text, plan) {
 
   const sections = [];
   for (const block of blocks) {
+    const mapped=mappedImportSection(block,plan?.entries);
+    if(mapped){sections.push(mapped);continue;}
     const body = unwrapRows(block.rows,block.key);
     const marked = body.some(r => bulletRe.test(r.line));
     const plain = body.map(r => r.line.replace(bulletRe, "")).filter(Boolean);
@@ -1231,8 +1302,10 @@ export function parseCv(text, plan) {
       sections.push({...newSection("skills"), text: skills.join("\n")});
     } else if (block.key === "languages") {
       // "English (C1), German (B2)" on one line is two languages: split at commas, semicolons and bars outside brackets.
-      const entries = body.flatMap(row=>row.right && !levelRe.test(row.right) ? row.parts : [row.line]).flatMap(l => l.replace(bulletRe,"").split(/\s*[,;|•·]\s*(?![^()]*\))/)).map(l => l.trim()).filter(Boolean);
+      const entries = body.flatMap(row=>row.right && !levelRe.test(row.right) ? row.parts : [row.line]).flatMap(l => l.replace(bulletRe,"").split(/\s*(?:[;|•·]|,(?!\s*(?:continuously|currently|still|improving|learning|working toward|in progress|in Wort und Schrift)\b))\s*(?![^()]*\))/i)).map(l => l.trim()).filter(Boolean);
       const items = entries.map(l => {
+        const cefr=l.match(/^(.+?)\s+([ABC][12]\b.*)$/i);
+        if(cefr)return {...newItem("languages"),name:cefr[1].trim(),level:cefr[2].trim()};
         const bracket = l.match(/^(.+?)\s*\(([^()]+)\)$/);
         if (bracket) return {...newItem("languages"), name: bracket[1].trim(), level: bracket[2].trim()};
         const split = l.split(/\s[–-]\s|:\s/);
@@ -1313,6 +1386,7 @@ export function parseCv(text, plan) {
             item.school = school.join(",").trim();
           } else if (isDegree) item.degree = clean;
           else if (!item.school) item.school = clean;
+          else if(item.degree && !item.location && /^[\p{Lu}][\p{L} .'’-]{0,40},\s*[\p{Lu}][\p{L} .'’-]{1,40}$/u.test(clean))item.location=clean;
           else item.details = [item.details, clean].filter(Boolean).join("\n");
           if (dates) Object.assign(item, dates);
           continue;
@@ -1391,7 +1465,8 @@ export function parseCv(text, plan) {
   const accounted=[...Object.values(doc.personal),doc.summary].join(" ").toLowerCase();
   const extra=header.filter(line=>{
     if(line===named || label(line) || misplacedHeader.has(line))return false;
-    const pieces=line.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+    const value=line.replace(/^(?:e-?mai[l]?|address|adresse|location|phone|mobile|telefon|tel)\s*:\s*/i,"");
+    const pieces=value.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
     return pieces.some(piece=>!accounted.includes(piece));
   });
   if(extra.length)doc.sections.push({...newSection("custom","Additional details"),text:extra.join("\n")});
@@ -1406,7 +1481,7 @@ export function parseCv(text, plan) {
     return quote;
   };
   const summaryQuote=supported(plan?.summary).replace(bulletRe,"");
-  if(!doc.summary && summaryQuote && summaryQuote===lines[plan.summary.line]?.replace(bulletRe,""))doc.summary=summaryQuote;
+  if(!doc.summary && summaryQuote && summaryQuote===lines[plan.summary.line]?.replace(bulletRe,"") && /[.!?。！？]$/.test(summaryQuote))doc.summary=summaryQuote;
   if(!doc.sections.some(s=>s.type==="skills") && Array.isArray(plan?.skills)){
     const terms=[...new Set(plan.skills.map(supported).filter(term=>term && term.length<=60 && term.split(/\s+/).length<=6))];
     if(terms.length)doc.sections.push({...newSection("skills"),text:terms.join(", ")});
@@ -1735,7 +1810,7 @@ export function buildResume({cvText, jobText, targetTitle = "", jobTitle = "", p
       .flatMap(value=>value.split("\n")).filter(line=>line.trim().length>=20);
     const relevance=line=>terms.filter(t=>atsHas(line,t)).length;
     evidence.sort((a,b)=>relevance(b)-relevance(a));
-    tailored.summary=parsed.summary.trim() || evidence[0] || "";
+    tailored.summary=parsed.summary.trim() || sentencesOf(evidence[0] || "")[0] || "";
     const detail=evidence.find(line=>terms.some(t=>atsHas(line,t) && !atsHas(tailored.summary,t)) && !tailored.summary.includes(line));
     if(detail && parsed.summary.trim() && tailored.summary.split(/\s+/).length+detail.split(/\s+/).length<=65)tailored.summary+="\n"+detail;
     const projectEvidence=tailored.sections.filter(s=>s.visible && s.type==="projects")

@@ -1,13 +1,17 @@
 import {postingTerms,keywordTokens,SECTION_TYPES, newItem, newSection, parseCv, resumeText} from "/cv-assets/studio-core.js";
 
 export function importReview({$, h, button, input, area, onChange}) {
-  let raw = "", doc;
+  let raw = "", doc, baseline="", lastTemplate="";
+  function remember(){
+    for (const section of doc.sections) for (const item of section.items || []) item.reviewId=crypto.randomUUID();
+    baseline=JSON.stringify(doc);
+  }
   function get() {
     const value = $("cv-text").value.trim();
     if (value !== raw || !doc) {
       raw = value;
       doc = parseCv(raw);
-      for (const section of doc.sections) for (const item of section.items || []) item.reviewId = crypto.randomUUID();
+      lastTemplate="";remember();
     }
     return doc;
   }
@@ -80,13 +84,19 @@ export function importReview({$, h, button, input, area, onChange}) {
     if (present && open) draw();
   }
   $("import-review").ontoggle=()=>{ if ($("import-review").open) draw(); };
-  function applyPlan(text,plan,before){
-    if(!plan || $("cv-text").value.trim()!==text || JSON.stringify(get())!==before)return false;
-    doc=parseCv(text,plan);
-    for (const section of doc.sections) for (const item of section.items || []) item.reviewId=crypto.randomUUID();
-    draw();onChange();return true;
+  async function mapTemplate(text,template,request){
+    const snapshot=JSON.stringify(get());
+    if(snapshot!==baseline || template===lastTemplate)return "";
+    lastTemplate=template;
+    try{
+      const {plan}=await request();
+      if($("cv-text").value.trim()!==text || JSON.stringify(get())!==snapshot || template!==lastTemplate)return "";
+      if(!Array.isArray(plan?.blocks))return " Local section detection was used.";
+      doc=parseCv(text,plan);remember();draw();onChange();
+      return " Source sections mapped.";
+    }catch{return " Local section detection was used.";}
   }
-  return {get,reset,applyPlan};
+  return {get,reset,mapTemplate};
 }
 
 export {translateDoc} from "/cv-assets/studio-core.js";

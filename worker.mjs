@@ -1399,8 +1399,9 @@ async function generateDocuments(input,req,env){
       lines.some(line=>typeof line!=="string") || lines.join("\n").length>26000)return json({error:"Review the imported résumé text before mapping sections."},400);
     const instructions=SectionAgent.importInstruction+" For an absent section, suggest an additional entry only when a whole source line explicitly identifies that kind of credential, language, work, project, degree or result. Quote the whole line including any qualifications. Use [] otherwise. Each section's fields describe its printable structure.";
     const fields=Object.fromEntries(Object.entries(StudioCore.SECTION_TYPES).map(([type,s])=>[type,s.fields?.map(([key])=>key)||["text"]]));
-    const plan=await completion("resume_import",SectionAgent.importSchema,instructions,{template:layout,fields,lines:lines.map((text,line)=>({line,text}))},4200);
-    if(!Array.isArray(plan?.blocks))return json({error:"The section map was incomplete."},502);
+    const budget=Math.min(14000,2400+lines.length*50);
+    const plan=await completion("resume_import",SectionAgent.importSchema,instructions,{template:layout,fields,lines:lines.map((text,line)=>({line,text}))},budget);
+    if(!Array.isArray(plan?.blocks) || !Array.isArray(plan.entries))return json({error:"The section map was incomplete."},502);
     return json({plan});
   }
   if(kind==="section"){
