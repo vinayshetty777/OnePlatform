@@ -69,7 +69,7 @@ test("signed Resend failure events alert without keeping message or recipient",a
 test("tax-inclusive checkout preserves totals and cron recovers a paid order missing its webhook",async t=>{
   const {request,db,env}=setup("us"),id=randomUUID(),origin="https://local.example";
   Object.assign(env,{STRIPE_LIVE_ORIGIN:origin,STRIPE_AUTOMATIC_TAX:"1",OPS_MONITORING:"1"});
-  const order={id:"cs_fixture",url:"https://checkout.stripe.com/example",client_reference_id:id,mode:"payment",amount_total:300,currency:"eur",livemode:false,payment_status:"paid",automatic_tax:{enabled:true,status:"complete"}};
+  const order={id:"cs_fixture",url:"https://checkout.stripe.com/example",client_reference_id:id,mode:"payment",amount_total:200,currency:"eur",livemode:false,payment_status:"paid",automatic_tax:{enabled:true,status:"complete"}};
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
     if(opts.method==="POST"){
       assert.equal(opts.body.get("automatic_tax[enabled]"),"true");
@@ -96,7 +96,7 @@ test("free display deducts ten points with a floor of zero",()=>{
 
 test("upfront catalog and calendar terms",()=>{
   assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[39900,139600,255200,358800]);
-  assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[300,4497,7794]);
+  assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[200,4497,7794]);
   assert.equal(offer("IN",6),null);
   assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
 });
@@ -165,7 +165,7 @@ test("registered country stays fixed for offers and checkout across profile and 
     assert.deepEqual(offers.map(o=>o.months),terms);
     assert.ok(offers.every(o=>o.market===code && o.currency===currency));
     if(currency==="EUR"){
-      assert.deepEqual(offers.map(o=>o.amount),[300,4497,7794]);
+      assert.deepEqual(offers.map(o=>o.amount),[200,4497,7794]);
       for(const months of [4,12])assert.equal((await request("/api/checkout",{market:code,months,id:randomUUID()})).status,400);
     }
     assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,Boolean(code));
@@ -201,14 +201,14 @@ test("live checkout requires its configured origin, live credentials and a hoste
   assert.equal(enabled(env,"US",origin),false);
 });
 
-test("the German one-month preview offer and Stripe checkout both use EUR 3.00",async t=>{
+test("the German one-month preview offer and Stripe checkout both use EUR 2.00",async t=>{
   const {request,env}=setup("germany");
   Object.assign(env,{LOCAL_CV_PREVIEW:true,PREVIEW_FREE_PLAN:true});
   const {offers}=await (await request("/api/offers")).json();
-  assert.equal(offers.find(p=>p.market==="DE" && p.months===1).amount,300);
+  assert.equal(offers.find(p=>p.market==="DE" && p.months===1).amount,200);
   const stripe=t.mock.method(globalThis,"fetch",async(url,options)=>{
     assert.equal(url,"https://api.stripe.com/v1/checkout/sessions");
-    assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"300");
+    assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"200");
     assert.equal(options.body.get("line_items[0][price_data][currency]"),"eur");
     return Response.json({id:"cs_test_fixture",livemode:false,url:"https://checkout.stripe.com/example"});
   });
@@ -233,14 +233,14 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
     if(url.includes("api.resend.com")){
       const mail=JSON.parse(opts.body);
-      assert.match(mail.text,market==="DE"?/3,00/:/₹399\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
+      assert.match(mail.text,market==="DE"?/2,00/:/₹399\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
       assert.doesNotMatch(mail.text+mail.html,/\/withdraw|<form/i);
       emails++;return Response.json({id:"message"});
     }
     if(url.endsWith("/checkout/sessions") && opts.method==="POST"){
       assert.equal(opts.body.get("payment_method_configuration"),market==="IN"?"pmc_IndiaFixture":null);
       assert.equal(opts.body.get("allowed_payment_method_types[0]"),null);
-      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"39900":"300");
+      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"39900":"200");
       assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());
     }
     return Response.json(obj);
@@ -502,6 +502,13 @@ test("section drafting returns verified siblings and retains source after an uns
     assert.ok(replies.length,"unexpected extra model call");
     const reply=replies.shift();
     if(reply===null)return new Response(null,{status:429});
+    if(payload.response_format.json_schema.name==="section_alternative"){
+      assert.equal(block.units.length,1);
+      const [unit]=block.units;
+      const proposal=JSON.parse(reply).edits[0];
+      return Response.json({choices:[{message:{content:JSON.stringify(proposal?
+        {text:proposal.text,quote:proposal.quote}:{text:unit.source,quote:unit.source})}}]});
+    }
     return Response.json({choices:[{message:{content:reply}}]});
   });
   async function check(proposals, expected){

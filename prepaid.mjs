@@ -4,7 +4,7 @@ import {alertOperator} from "./service-ops.mjs";
 import {archiveOrder,queueInvoice,archiveInvoices,recordAdjustment,cleanArchive} from "./billing-archive.mjs";
 import {countryNames} from "./countries.mjs";
 
-const euroRates={1:300,3:1499,6:1299};
+const euroRates={1:200,3:1499,6:1299};
 export const markets = {
   IN:{country:"india",name:"India",currency:"INR", rates:{1:39900,4:34900,8:31900,12:29900}},
   DE:{country:"germany",name:"Germany",currency:"EUR",rates:euroRates},

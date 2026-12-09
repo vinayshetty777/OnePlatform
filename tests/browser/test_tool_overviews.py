@@ -19,7 +19,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         expect(baseline.locator("s, .guide-saving")).to_have_count(0)
         expect(baseline.locator(".guide-reference")).to_have_text("Standard monthly rate")
         pct = ["12.5%", "20.1%", "25.1%"] if market == "IN" else []
-        monthly = {"IN": "₹399", "INTL": "€3.00", "DE": "3,00 €"}[market]
+        monthly = {"IN": "₹399", "INTL": "€2.00", "DE": "2,00 €"}[market]
         expect(baseline.locator(".guide-total")).to_have_text(monthly + " paid upfront")
         if market != "IN":
             expect(cards.locator("s, .guide-saving")).to_have_count(0)

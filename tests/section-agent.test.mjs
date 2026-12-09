@@ -70,6 +70,22 @@ test("technical terms survive moving to or from the end of a sentence",()=>{
   assert.deepEqual(reviewSectionEdits({...input,units:[unit]},{edits:[{...proposed,text:proposed.text.replace("C++","C")}]}).edits,[]);
 });
 
+test("unchanged model output still yields grounded alternatives for common experience bullets",async()=>{
+  const examples=[
+    ["Responsible for maintaining SQL billing reports.","Tasked with maintaining SQL billing reports."],
+    ["Used Python to automate weekly reports.","Automated weekly reports using Python."],
+    ["Used Power BI to build monthly dashboards.","Built monthly dashboards using Power BI."]
+  ];
+  for(const [source,expected] of examples){
+    const block={...input,units:[{...input.units[0],source}]};
+    const result=await reviseSection(block,async()=>({edits:[{id:0,quote:source,text:source}]}));
+    assert.equal(result.edits[0]?.text,expected);assert.deepEqual(result.localIds,[0]);
+    assert.equal(reviewSectionEdits(block,{edits:result.edits}).edits.length,1);
+  }
+  const conditional="Used Python to test reports before releasing them.";
+  assert.equal((await reviseSection({...input,units:[{...input.units[0],source:conditional}]},null)).edits.length,0);
+});
+
 test("copy edits stay within each block and disclose their source during a provider outage",async()=>{
   const examples={
     headline:["Senior   Data Engineer","Senior Data Engineer"],summary:["I build reports in order to inform decisions.","I build reports to inform decisions."],

@@ -452,9 +452,11 @@ async function getSectionChanges(initial,stillCurrent,status){
     unavailable ||= result.unavailable===true;
   }
   if(!edits.length){
-    const reason=unavailable?"AI was unavailable.":outcomes.has("unverified")?"The proposed rewrites could not be verified against this section.":outcomes.has("formatted")?"The entries already follow a consistent format.":rows.length?"No clearer rewrite was found for these lines.":"";
+    const reason=unavailable?"AI was unavailable.":outcomes.has("unverified")?"The proposed rewrites could not be verified against this section.":outcomes.has("formatted")?"The entries already follow a consistent format.":rows.length?"Both phrasings matched the original.":"";
     const detail=initial.refs.length?reason:"Add some content first.";
-    return {edits,message:[detail,sectionGuidance[type],skipped.trim()].filter(Boolean).join(" ")};
+    const next=rows.length && !unavailable && !outcomes.has("formatted") && !outcomes.has("unverified")
+      ? "Try another editing goal, or add a detail to the line you want to expand." : sectionGuidance[type];
+    return {edits,message:[detail,next,skipped.trim()].filter(Boolean).join(" ")};
   }
   const note=(unavailable?"AI was unavailable for part of this review. ":"")+
     (copyEdits?"Includes wording or formatting cleaned up directly from your text. ":"")+skipped.trim();
