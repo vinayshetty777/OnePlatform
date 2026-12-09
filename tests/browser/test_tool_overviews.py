@@ -12,14 +12,38 @@ with worker() as (base, db), sync_playwright() as pw:
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.goto(base)
+    def assert_savings(market, cards):
+        baseline = cards.first
+        expect(baseline.locator("s, .guide-saving")).to_have_count(0)
+        expect(baseline.locator(".guide-reference")).to_have_text("Standard monthly rate")
+        pct = {"IN": ["12.5%", "20.1%", "25.1%"], "INTL": ["16.7%", "27.8%"],
+               "DE": ["16,7 %", "27,8 %"]}[market]
+        for i, discount in enumerate(pct, start=1):
+            card = cards.nth(i)
+            expect(card.locator(".guide-saving")).to_have_text("Save " + discount)
+            expect(card.locator("s")).to_have_text(baseline.locator(".guide-rate strong").inner_text())
+        best = cards.last
+        expect(best.locator(".guide-total")).to_contain_text({"IN":"₹3,588", "INTL":"€77.94", "DE":"77,94"}[market])
+        expect(best.locator(".guide-difference")).to_contain_text({"IN":"₹1,200", "INTL":"€30.00", "DE":"30,00"}[market])
+
     def assert_prices(market):
         expect(page.locator(".guide-prices")).to_have_count(1)
         expect(page.locator(".guide-prices")).to_have_attribute("data-market", market)
         expect(page.locator(".guide-plan")).to_have_count(4 if market == "IN" else 3)
         expect(page.locator(".guide-plan").first).to_contain_text("₹399" if market == "IN" else "€17.99" if market == "INTL" else "17,99")
         expect(page.locator(".guide-prices")).not_to_contain_text("€" if market == "IN" else "₹")
+        assert_savings(market, page.locator(".guide-plan"))
+
+    def assert_card_layout():
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width":width, "height":900})
+            assert page.locator(".guide-plan").evaluate_all("""cards => cards.every(c =>
+                c.scrollWidth <= c.clientWidth + 1 && c.getBoundingClientRect().right <= innerWidth &&
+                c.querySelector('.guide-action').getBoundingClientRect().height >= 44)"""), width
+        page.set_viewport_size({"width":390, "height":844})
 
     assert_prices("INTL")
+    assert_card_layout()
     picker = page.get_by_label("See prices for your country")
     expect(picker).to_have_value("")
     picker.select_option("fr")
@@ -32,6 +56,7 @@ with worker() as (base, db), sync_playwright() as pw:
     assert_prices("DE")
     picker.select_option("india")
     assert_prices("IN")
+    assert_card_layout()
     page.reload()
     assert_prices("IN")
     page.get_by_text("Tools", exact=True).first.click()
@@ -59,11 +84,23 @@ with worker() as (base, db), sync_playwright() as pw:
     page.goto(base + "/register")
     expect(page.locator("#country")).to_have_value("india")
 
+    for country, market in [("india", "IN"), ("fr", "INTL")]:
+        customer = browser.new_context(viewport={"width": 320, "height": 720})
+        sign_in(customer, base, db, "pricing-" + country, country)
+        checkout = customer.new_page()
+        checkout.goto(base + "/plans")
+        cards = checkout.locator("#offers article")
+        expect(cards.first).to_be_visible()
+        assert_savings(market, cards)
+        assert checkout.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        customer.close()
+
     sign_in(page.context, base, db, "new-customer")
     page.goto(base + "/cover-letter")
     assert_prices("DE")
     page.goto(base + "/plans?market=IN&months=8")
     expect(page.locator("#offers article")).to_have_count(3)
+    assert_savings("DE", page.locator("#offers article"))
     expect(page.locator("#offers")).not_to_contain_text("₹")
     expect(page.locator("#offers .selected")).to_have_count(0)
     page.goto(base + "/profile#settings")

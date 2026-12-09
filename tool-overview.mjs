@@ -1,5 +1,6 @@
 import {markets,offersForMarket,marketForCountry} from "./prepaid.mjs";
 import {countryNames} from "./countries.mjs";
+import {priceCard} from "./pricing-card.mjs";
 
 // Example copy belongs to the public preview. The editor loads the user's documents separately.
 const tools={
@@ -63,16 +64,13 @@ export function renderPricing(country,{signedIn=false}={}){
       <noscript><button type="submit">Show prices</button></noscript></form>`;
   let cards='<p>Pro pricing is currently unavailable for your selected country.</p>';
   if(listing.length){
-    const money=new Intl.NumberFormat(market==="IN"?"en-IN":market==="DE"?"de-DE":"en-IE",{style:"currency",currency:markets[market].currency,minimumFractionDigits:market==="IN"?0:2});
-    cards=`<div class="guide-prices" data-market="${market}">${listing.map(({amount,months})=>{
-      return `<article class="guide-plan"><h3>${months} month${months===1?"":"s"}</h3>
-        <p class="guide-rate"><strong>${money.format(amount/100/months)}</strong> / month</p>
-        <p class="guide-total">${money.format(amount/100)} paid upfront</p>
-        <a href="/plans?market=${market}&amp;months=${months}" aria-label="Review ${months}-month plan in ${name}">Review plan <span aria-hidden="true">↗</span></a></article>`;
+    cards=`<div class="guide-prices" data-market="${market}">${listing.map(plan=>{
+      return `<article class="guide-plan">${priceCard(plan,listing).details}
+        <a class="guide-action" href="/plans?market=${market}&amp;months=${plan.months}" aria-label="Review ${plan.months}-month plan in ${name}">Review plan <span aria-hidden="true">↗</span></a></article>`;
     }).join("")}</div>`;
   }
   return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all four tools</h2>
-    <p>Enhance CV, Cover Letter, Fresh Resume Builder and Job Search are included. Pay once for the full term.</p></div>
+    <p>Enhance CV, Cover Letter, Fresh Resume Builder and Job Search are included. Savings are compared with buying one-month passes for the same period.</p></div>
     ${selector}</div>${cards}</section>`;
 }
 

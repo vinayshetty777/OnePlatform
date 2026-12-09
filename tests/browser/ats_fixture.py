@@ -77,10 +77,12 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_con
             proc.stdout.close()
 
 
-def sign_in(context, url, db, user):
+def sign_in(context, url, db, user, country="germany"):
     token = secrets.token_hex(32)
     with closing(sqlite3.connect(db)) as conn, conn:
-        conn.execute("INSERT OR IGNORE INTO accounts(user_id,display_name,country) VALUES(?,?,'germany')", (user, user))
+        if sqlite3.sqlite_version_info < (3, 38, 0):
+            conn.create_function("unixepoch", 0, lambda: int(time.time()))
+        conn.execute("INSERT OR IGNORE INTO accounts(user_id,display_name,country) VALUES(?,?,?)", (user, user, country))
         conn.execute("INSERT INTO email_sessions VALUES(?,?,?)",
                      (sha256(token.encode()).hexdigest(), user, int(time.time()) + 600))
     context.add_cookies([{"name":"__Host-role-desk-session", "value":token, "url":url.replace("http://", "https://", 1) + "/",

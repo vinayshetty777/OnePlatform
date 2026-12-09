@@ -51,6 +51,7 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "studio.css": "studio.css",
   "tool-overview.css":"tool-overview.css",
   "pricing-access.js":"pricing-access.mjs",
+  "pricing-card.mjs":"pricing-card.mjs",
   "cv-review.js": "cv-review.mjs",
   "cv-pages.js": "cv-pages.mjs",
   "paged.js": "node_modules/pagedjs/dist/paged.min.js",
@@ -108,6 +109,7 @@ await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new 
 for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));
+await writeFile(new URL("dist/server/pricing-card.mjs",root),cvAssets["pricing-card.mjs"]);
 await writeFile(new URL("dist/server/index.js", root),
   source + "\nconst SUPPORT_PAGE="+JSON.stringify(await toolPage("support.html"))+";\nconst PRIVACY_DE="+JSON.stringify(await readFile(new URL("privacy-de.html",root),"utf8"))+";const PRIVACY_EN="+JSON.stringify(await readFile(new URL("privacy-en.html",root),"utf8"))+";\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
   ";\nconst TOOL_OVERVIEW_PAGE = " + JSON.stringify(toolOverview) + ";\nconst CV_PAGE = " + JSON.stringify(cv) + ";\nconst RESUME_BUILDER_PAGE = " + JSON.stringify(resumeBuilderPage) +
