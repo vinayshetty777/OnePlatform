@@ -48,7 +48,7 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_con
         if (process.argv.includes("live-openai")) {
           try { process.loadEnvFile(".env.local"); } catch (error) { if (error.code !== "ENOENT") throw error; }
           env.DRAFT_PROVIDER = "openai";
-          env.MODEL_API_MODEL = process.env.MODEL_API_MODEL || "gpt-6-luna";
+          env.MODEL_API_MODEL = process.env.MODEL_API_MODEL || "gpt-6.1-terra";
           env.MODEL_API_KEY = process.env.MODEL_API_KEY || process.env.OPENAI_API_KEY;
           if (!env.MODEL_API_KEY) throw Error("The local OpenAI drafting credential is unavailable.");
         }

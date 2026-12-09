@@ -18,6 +18,6 @@
 	"vars": {
 		"ARBEITNOW_ENABLED": "0",
 		"DRAFT_PROVIDER": "openai",
-		"MODEL_API_MODEL": "gpt-6-luna"
+		"MODEL_API_MODEL": "gpt-6.1-terra"
 	}
 }

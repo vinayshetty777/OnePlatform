@@ -2583,7 +2583,7 @@ function draftingProvider(env) {
     const url = new URL(base);
     if ((!local && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) return null;
     url.pathname = type === "api" ? url.pathname.replace(/\/$/, "") + "/chat/completions" : "/api/chat";
-    const chatOptions = openai ? {store:false,...(model==="gpt-6-luna"?{reasoning_effort:"none"}:{})} : {};
+    const chatOptions = openai ? {store:false,...(["gpt-6.1-terra","gpt-6-luna"].includes(model)?{reasoning_effort:"none"}:{})} : {};
     return {type, token, model, openai, url:url.href, chatOptions};
   } catch {
     return null;
