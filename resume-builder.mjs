@@ -1,14 +1,53 @@
-import {rules as sectionRules,sectionBudget} from "/cv-assets/section-agent.js";
+import {bindLanguagePicker} from "./document-language.mjs";
+import {takeAtsInput} from "/cv-assets/ats-handoff.js";
+import {projectPosting} from "./posting-context.mjs";
+import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,rules as sectionRules,sectionBudget} from "/cv-assets/section-agent.js";
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
   SECTION_TYPES, RESUME_TEMPLATES, emptyResume, migrateResume, newItem, newSection,
   renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms,
-  FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
+  CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, planAtsTarget, atsTargetDistance, rememberAtsWording, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
-import {loadDocument, createSaver, makeReorderable, moveInList, fitToPages, applyPrintSize, extractCvText} from "/cv-assets/studio-ui.js";
+import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, fitToPages, applyPrintSize, extractCvDocument} from "/cv-assets/studio-ui.js";
 
 const $ = id => document.getElementById(id);
+const enhanceMode = location.pathname.replace(/\/+$/, "").toLowerCase() === "/enhance-cv";
+// Reopening a saved project restores its inputs and selected editor tab asynchronously.
+// Wait for that specific restore before accepting an upload or switching tabs.
+const restoringStudio = (new URLSearchParams(location.search).get("project") ||
+  (!location.search && history.state?.resumeProject)) ? document.querySelector("main.studio") : null;
+if(restoringStudio){
+  restoringStudio.inert=true;
+  restoringStudio.setAttribute("aria-busy","true");
+}
+const editorNav = setupEditorNavigation();
+const outputLanguage=bindLanguagePicker($("output-language"));
+const applyLanguage=h("button",{type:"button",class:"ghost",hidden:true},"Translate current résumé");
+$("output-language").parentElement.append(applyLanguage);
+function updateLanguageAction() {
+  applyLanguage.hidden=!$("output-language").value || isBlank(resume);
+}
+$("output-language").addEventListener("change",updateLanguageAction);
+applyLanguage.onclick=async()=>{
+  const status=$("build-status");
+  applyLanguage.disabled=true;
+  try {
+    const language=outputLanguage.read();
+    const before=JSON.stringify(resume), project=activeProject;
+    const translated=structuredClone(resume);
+    status.textContent="Translating your résumé…";
+    await translateDoc(translated,language,askAi);
+    if (JSON.stringify(resume)!==before || activeProject!==project || $("output-language").value!==language)
+      throw Error("Your résumé or language changed. Translate again to use the latest edits.");
+    resume=translated;
+    rebuildAll();
+    status.textContent="Translation applied to your résumé and print preview.";
+  } catch(error) { status.textContent=error.message; }
+  finally { applyLanguage.disabled=false; }
+};
+// UI-only state. Reordering the same object keeps its editor open across redraws.
+const disclosureFor = new WeakMap();
 
 const exampleResume = emptyResume();
 Object.assign(exampleResume.personal, {name:"Alex Morgan", headline:"Product Analyst",
@@ -48,22 +87,23 @@ function showSample(visible) {
   if (!visible) $("resume-example").open = false;
 }
 
-let imported, reviewBase, reviewResult;
+let imported, reviewBase, reviewResult, uploadPortrait;
 function displayExample() {
-  const own = $("cv-text").value.trim().length >= 80 && $("build-source").value === "cv" && imported;
+  const own = !$("resume-example").hidden && $("cv-text").value.trim().length >= 80 && $("build-source").value === "cv" && imported;
   const source = own ? imported.get() : exampleResume;
   $("resume-example").querySelector("summary").textContent = own ? "Your CV in this template" : "Sample résumé";
-  $("example-sheet").innerHTML = renderResumeHtml({...source,template:$("example-layout").value});
+  $("example-sheet").innerHTML = renderResumeHtml({...source,template:$("example-layout").value,settings:{...source.settings,...(own && uploadPortrait!==undefined?{portrait:uploadPortrait}:{})}});
 }
 // The gallery, sample and build form all select the layout of the same draft.
 function syncLayoutControls() {
   $("example-layout").value = resume.template;
   $("build-layout").value = resume.layoutChoice || "auto";
   $("view-layout").textContent = "Choose template · " + (resume.layoutChoice && resume.layoutChoice !== "auto" ? RESUME_TEMPLATES.find(t => t.id === resume.template)?.name : "Automatic");
-  $("portrait-controls").hidden = !RESUME_TEMPLATES.find(t => t.id === resume.template)?.portrait;
+  const portrait=uploadPortrait ?? resume.settings.portrait;
+  showPortraitThumbnail($("photo-thumb"),portrait);
   $("portrait-shape").value = resume.settings.portraitShape || (resume.template === "studio" ? "round" : "square");
   $("portrait-side").value = resume.settings.portraitSide || "left";
-  $("remove-portrait").disabled = !resume.settings.portrait;
+  $("remove-portrait").disabled = !portrait;
   displayExample();
 }
 
@@ -114,8 +154,11 @@ function markEntries(doc) {
 }
 
 function renderChanges() {
-  $("change-review").hidden = !reviewBase;
-  if (!reviewBase) { $("change-list").replaceChildren(); return; }
+  $("change-review").hidden = !reviewBase && !projectExtras?.highlights?.length;
+  if (!reviewBase) {
+    $("change-list").replaceChildren(...(projectExtras?.highlights || []).map(x=>h("section",{},h("h4",{},x.label),h("small",{},"Original"),h("blockquote",{},x.original),h("small",{},"Tailored"),h("blockquote",{},x.proposed),h("p",{},x.requirement),h("p",{},x.evidence))));
+    return;
+  }
   const apply = change => {
     const before = structuredClone(resume);
     change();
@@ -125,31 +168,36 @@ function renderChanges() {
     }
     rebuildAll();
   };
-  $("change-list").replaceChildren(...reviewChanges(reviewBase,reviewResult,resume,{h,button,apply}));
+  $("change-list").replaceChildren(...reviewChanges(reviewBase,reviewResult,resume,{h,button,apply,job:jobText(),onHighlights:items=>{projectExtras.highlights=items;}}));
 }
 // ---------- Startup: local cache and account copy ----------
 
-let storageKey = "local";
+let storageKey = "";
 try {
   const account = await document.querySelector(".op-header")?.accountReady;
-  if (account) storageKey = account.storageKey || "local";
+  if (account) storageKey = account.storageKey || "";
 } catch {}
-const localKey = "studio:resume:" + storageKey;
+const localKey = storageKey && "studio:resume:" + storageKey;
 let measured = 1;
 // The saved résumé project that edits are auto-saved into: set when a build or tailoring creates a project,
 // or when the user opens or saves one; cleared by "New project".
 let activeProject = "";
+function selectProject(name){
+  activeProject=name;
+  history.replaceState({...history.state,resumeProject:name,owner:storageKey},"");
+}
 // Fields of the open project that this page does not edit (for example an Auto-apply application record and its
 // tracker status). They are written back unchanged, so editing a résumé never removes them.
 let projectExtras = {};
-const builderFields = ["document", "cv", "job", "title", "layout", "pages", "matchJob", "status", "appliedOn"];
+const builderFields = ["posting","document", "cv", "job", "title", "layout", "pages", "matchJob", "status", "appliedOn"];
 let projectTimer;
 
-const saver = createSaver("resume", localKey, text => { $("save-status").textContent = text; });
+const saver = createSaver("resume", localKey, text => { $("save-status").textContent = text; },storageKey);
 let resume;
 {
   const loaded = await loadDocument("resume", localKey, migrateResume, emptyResume);
   resume = loaded.doc;
+  $("build-pages").value = resume.lengthChoice || "auto";
   const hasContent = Boolean(resume.summary || Object.values(resume.personal).some(Boolean) ||
     resume.sections.some(section => section.text || section.items?.length));
   showSample(!resume.sampleSeen && !hasContent);
@@ -211,6 +259,7 @@ function refresh({structure = false} = {}) {
 const isBlank = doc => !(doc.summary || Object.values(doc.personal).some(Boolean) ||
   doc.sections.some(section => section.text?.trim() || section.items?.length));
 function renderPreview() {
+  updateLanguageAction();
   const sheet = $("sheet");
   const paper = resume.settings.paper === "letter" ? "letter" : "a4";
   if (isBlank(resume)) {
@@ -238,8 +287,8 @@ function renderPreview() {
     const note = fit.grown ? ", with type and spacing enlarged slightly to fill the space."
       : reduced ? " at " + fit.size + " pt with line height " + fit.leading + " to make it fit. Shorten the content to keep your original settings."
       : ". Use the print dialog to save a PDF.";
-    const short = target === 2 && fit.fill < 1.5
-      ? " This is short for 2 pages: add more experience or project detail, or choose 1 page." : "";
+    const short = target === 2 && fit.fill < 1.2
+      ? " There is room for more detail. Add a project outcome or an example from your work to use the space." : "";
     $("page-meta").textContent = "Fits " + pageName + " on " + paperName + filled + note + short;
   } else {
     const linePx = fit.size * fit.leading * 96 / 72;
@@ -269,6 +318,7 @@ const placeholderPortrait=samplePortrait();
 let previewId, previewSource;
 function previewDoc(id) {
   const settings = {...resume.settings};
+  if(previewSource!==resume && previewSource!==exampleResume && uploadPortrait!==undefined)settings.portrait=uploadPortrait;
   if (FORMAT_TEMPLATES.has(id) !== FORMAT_TEMPLATES.has(resume.template)) {
     settings.size = FORMAT_TEMPLATES.has(id) ? 9.6 : 10.5;
     settings.leading = FORMAT_TEMPLATES.has(id) ? 1.3 : 1.35;
@@ -305,7 +355,7 @@ function renderPicker() {
   compareLayout(templates.some(t=>t.id===previewId)?previewId:templates[0].id);
 }
 function openPicker() {
-  previewSource=$("build-source").value==="cv" && $("cv-text").value.trim().length>=80 ?
+  previewSource=!$("resume-example").hidden && $("build-source").value==="cv" && $("cv-text").value.trim().length>=80 ?
     imported.get() : isBlank(resume)?exampleResume:resume;
   previewId=resume.template;
   $("template-filter").value="all";
@@ -319,7 +369,7 @@ $("auto-layout").onclick=()=>{selectLayout("auto");$("layout-dialog").close();};
 $("close-layout").onclick=()=>$("layout-dialog").close();
 $("portrait-shape").onchange = e => {resume.settings.portraitShape=e.target.value;refresh();};
 $("portrait-side").onchange = e => {resume.settings.portraitSide=e.target.value;refresh();};
-$("remove-portrait").onclick = () => {delete resume.settings.portrait;$("portrait-file").value="";syncLayoutControls();refresh();};
+$("remove-portrait").onclick = () => {uploadPortrait="";delete resume.settings.portrait;displayExample();$("portrait-file").value="";syncLayoutControls();refresh();};
 $("portrait-file").onchange = async e => {
   const file=e.target.files[0];
   if (!file) return;
@@ -332,6 +382,7 @@ $("portrait-file").onchange = async e => {
     canvas.getContext("2d").drawImage(bitmap,(bitmap.width-crop)/2,(bitmap.height-crop)/2,crop,crop,0,0,144,144);
     bitmap.close();
     resume.settings.portrait=canvas.toDataURL("image/jpeg",0.76);
+    uploadPortrait=resume.settings.portrait;displayExample();
     syncLayoutControls();refresh();
     $("portrait-status").textContent="Photo added.";
   } catch(error) { $("portrait-status").textContent=error.message || "Choose another photo."; }
@@ -346,7 +397,12 @@ function bindStyle() {
   $("size").onchange = e => { resume.settings.size = Number(e.target.value); refresh(); };
   $("leading").onchange = e => { resume.settings.leading = Number(e.target.value); refresh(); };
   $("pages").value = String(resume.settings.pages === 1 ? 1 : 2);
-  $("pages").onchange = e => { resume.settings.pages = Number(e.target.value); refresh(); };
+  $("pages").onchange = e => {
+    resume.settings.pages = Number(e.target.value);
+    $("build-pages").value = e.target.value;
+    delete resume.pageBreakBefore;
+    refresh();
+  };
 }
 
 // ---------- Contact and summary ----------
@@ -360,24 +416,18 @@ const personalFields = [
 function sectionEditor(type,section=null){
   const panel=h("div",{class:"section-agent"});
   const status=h("p",{class:"status",role:"status"}),review=h("div",{class:"section-proposals"});
+  const intent=h("select",{"aria-label":"Editing goal"},
+    ...[["auto","Choose for me"],["concision","Shorten"],["clarity","Clarify"],["relevance","Match the posting"]].map(([value,label])=>h("option",{value},label)));
   function snapshot(){
     const refs=[],units=[];
-    const fields=Object.keys(sectionRules[type]);
     const items=type==="summary"?[resume]:type==="headline"?[resume.personal]:section.items || [section];
-    for(const item of items){
-      const context=[item.name,item.title,item.company,item.school,item.issuer].filter(Boolean).join(" · ").slice(0,300);
-      for(const field of fields){
-        const lines=String(item[field] || "").split(/\r?\n/);
-        lines.forEach((source,line)=>{
-          if(!source.trim())return;
-          units.push({id:refs.length,field,source,context});refs.push({item,field,line});
-        });
-      }
+    for(const {item,field,index,source,context} of sectionUnits(type,items)){
+      units.push({id:refs.length,field,source,context});refs.push({item,field,line:index});
     }
     const layout=RESUME_TEMPLATES.find(t=>t.id===resume.template);
     const placement=resume.template==="sidebar" && ["skills","languages"].includes(type)?"side column":"main column";
     const payload={kind:"section",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
-      alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:jobText(),units};
+      alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:sectionJobContext(jobText()),focus:intent.value,units};
     return {refs,payload};
   }
   const generate=button("Enhance "+(type==="headline"?"headline":type==="summary"?"summary":"section"),async()=>{
@@ -389,11 +439,14 @@ function sectionEditor(type,section=null){
     try{
       const data=await askAi(initial.payload);
       if(!stillCurrent()){status.textContent="The section or posting changed. Generate a fresh suggestion.";return;}
-      if(!data.edits.length){status.textContent="The agent kept your original wording.";return;}
+      if(!data.edits.length){
+        status.textContent=data.keptOriginal ? "Original wording kept. The proposed changes did not pass the evidence or length checks." : "The agent kept your original wording.";
+        return;
+      }
       for(const edit of data.edits){
         const unit=initial.payload.units[edit.id];
         review.append(h("div",{class:"card"},h("strong",{},[unit.context,unit.field].filter(Boolean).join(" · ")),
-          h("p",{},h("b",{},"Current "),unit.source),h("p",{},h("b",{},"Suggested "),edit.text)));
+          h("p",{},edit.text),h("details",{},h("summary",{},"Compare with original"),h("p",{},unit.source))));
       }
       review.append(button("Apply suggestions",()=>{
         if(!stillCurrent()){review.replaceChildren();status.textContent="Your inputs changed. Generate again.";return;}
@@ -406,12 +459,12 @@ function sectionEditor(type,section=null){
         rebuildAll();
         $("notice").textContent=initial.payload.heading+" updated.";
       },"solid"),button("Discard",()=>{review.replaceChildren();status.textContent="Original wording kept."; }));
-      status.textContent="Review the changes before applying them.";
+      status.textContent=data.keptOriginal ? "Review the verified changes below. Other lines keep their original wording." : "Review the changes before applying them.";
     }catch(error){status.textContent=error.message;}finally{generate.disabled=false;}
   });
   const limits=Object.entries(sectionRules[type]).map(([field,[n]])=>field+" up to "+n+" words").join(", ");
-  panel.append(generate,h("small",{class:"hint"}," "+limits+" per line · "+sectionBudget[type]+" words per suggestion set"),status,review);
-  return panel;
+  panel.append(h("label",{},"Editing goal ",intent),generate,h("details",{},h("summary",{},"Word limits"),h("small",{class:"hint"},limits+" per line · "+sectionBudget[type]+" words per suggestion set")),status,review);
+  return h("details",{class:"editor-assistant"},h("summary",{},"AI wording suggestions"),panel);
 }
 function renderPersonal() {
   $("personal").replaceChildren(...personalFields.map(([key, label]) => h("label", {},
@@ -458,7 +511,7 @@ function moveItem(list, index, offset) {
 function renderItemFields(section, item) {
   return SECTION_TYPES[section.type].fields.map(([key, label, kind]) => {
     const onChange = value => { item[key] = value; refresh(); };
-    return h("label", {}, label, kind === "bullets" || kind === "text" ? area(item[key], onChange, kind === "text" ? 2 : 3) : input(item[key], onChange));
+    return h("label", {"data-field":key}, label, kind === "bullets" || kind === "text" ? area(item[key], onChange, kind === "text" ? 2 : 3) : input(item[key], onChange));
   });
 }
 
@@ -492,7 +545,7 @@ function renderItemBlock(section) {
       h("div", {class: "card-head"}, entryHandle,
         h("strong", {}, (section.type === "experience" ? item.title || item.school || "Entry" : item.name || item.school || item.title || "Entry") + ""),
         h("span", {class: "hint"}, "Entry " + (itemIndex + 1))),
-      ...renderItemFields(section, item),
+      h("div",{class:"entry-form"},...renderItemFields(section,item)),
       h("div", {class: "row-actions"},
         ...bulletActions,
         button("Up", () => { moveItem(sectionItems, itemIndex, -1); refresh({structure: true}); }, "ghost", {disabled: itemIndex === 0}),
@@ -501,15 +554,54 @@ function renderItemBlock(section) {
       ),
       status,
     );
+    {
+      const entryName = () => item.title || item.name || item.degree || item.school || "Untitled entry";
+      foldCard(card,item,"entry-"+section.id,entryHandle,entryName,()=>item.company || item.school || item.issuer || "");
+    }
     makeReorderable(card, entryHandle, () => ({group: "entries:" + section.id, index: itemIndex}),
       (from, to) => { moveInList(sectionItems, from, to); refresh({structure: true}); });
     wrapper.append(card);
   });
   wrapper.append(button("Add entry", () => {
-    sectionItems.push(newItem(section.type));
+    const item = newItem(section.type);
+    sectionItems.push(item);
     refresh({structure: true});
+    openNewCard(item);
   }, "ghost"));
   return wrapper;
+}
+
+// Keep native disclosure and keyboard behaviour. Only the handle and identifying
+// text belong in the summary, so editing, hiding and moving an item stay separate.
+function foldCard(card, model, group, grip, titleOf, hintOf) {
+  const previous = disclosureFor.get(model);
+  const title = h("strong",{}), hint = h("small",{});
+  const summary = h("summary",{},grip,h("span",{class:"outline-caption"},title,hint));
+  const head=card.firstElementChild;
+  const visibility=head.querySelector("label");
+  const fields=h("div",{class:"outline-fields"});
+  if (visibility) fields.append(visibility);
+  fields.append(...Array.from(card.children).slice(1));
+  const actions=fields.querySelector(":scope > .row-actions");
+  if (actions) fields.append(actions);
+  const details=h("details",{class:"outline-item",name:"enhance-"+group},summary,fields);
+  details.open=previous?.open || false;
+  card.replaceChildren(details);
+  const sync = () => {
+    title.textContent=titleOf();
+    hint.textContent=hintOf();
+    hint.hidden=!hint.textContent;
+  };
+  sync();
+  fields.addEventListener("input",sync);
+  fields.addEventListener("change",sync);
+  disclosureFor.set(model,details);
+}
+function openNewCard(model) {
+  const details=disclosureFor.get(model);
+  if (!details) return;
+  details.open=true;
+  details.firstElementChild.focus();
 }
 
 function renderSectionCard(section, index, count) {
@@ -537,6 +629,13 @@ function renderSectionCard(section, index, count) {
     ),
     body,sectionEditor(section.type,section),
   );
+  {
+    foldCard(card,section,"sections",sectionHandle,()=>section.title || def.label,()=>{
+      if (!section.visible) return "Hidden from résumé";
+      if (!section.items) return "";
+      return section.items.length+" "+(section.items.length===1?"entry":"entries");
+    });
+  }
   makeReorderable(card, sectionHandle, () => ({group: "sections", index}),
     (from, to) => { moveInList(resume.sections, from, to); refresh({structure: true}); });
   return card;
@@ -544,6 +643,7 @@ function renderSectionCard(section, index, count) {
 
 $("arrange").onclick = () => {
   const panel = $("sections").closest("details");
+  editorNav?.select("edit");
   panel.open = true;
   panel.querySelector("summary").focus();
   panel.scrollIntoView({block:"start"});
@@ -599,8 +699,11 @@ $("undo-detail").onclick = () => {
 };
 
 function renderSections() {
+  const active=document.activeElement?.closest("#sections .outline-item");
+  const focused=active && resume.sections.flatMap(s=>[s,...(s.items||[])]).find(model=>disclosureFor.get(model)===active);
   $("sections").replaceChildren(...resume.sections.map((section, index) =>
     renderSectionCard(section, index, resume.sections.length)));
+  if (focused) disclosureFor.get(focused)?.firstElementChild.focus({preventScroll:true});
   const select = $("new-type");
   if (!select.options.length) {
     for (const [type, def] of Object.entries(SECTION_TYPES)) select.append(h("option", {value: type}, def.label));
@@ -661,15 +764,18 @@ let numbersKey = "";
 // The active project before the last undoable change, so undo also returns auto-saving to that project.
 let atsBeforeProject = null;
 let atsTimer;
+let optimizingTarget=false;
 const atsTarget = () => Math.min(100, Math.max(50, Number(resume.settings.atsTarget) || 85));
 const atsOptions = () => ({sourceCv: sourceCv(), allowHeadline: $("ats-headline").checked});
 
 // Measures a candidate document in the real layout, so a fix is kept only if the page target still holds.
 function measureDoc(doc) {
   const paper = doc.settings.paper === "letter" ? "letter" : "a4";
-  $("sheet").className = "sheet" + (paper === "letter" ? " letter" : "");
-  return fitToPages({sheet: $("sheet"), paper, target: doc.settings.pages === 1 ? 1 : 2, settings: doc.settings,
-    render: overrides => renderResumeHtml(doc, overrides)});
+  const sheet=h("div",{class:"length-measure sheet"+(paper==="letter"?" letter":""),"aria-hidden":"true"});
+  document.body.append(sheet);
+  try{
+    return fitToPages({sheet,paper,target:doc.settings.pages===1?1:2,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)});
+  }finally{sheet.remove();}
 }
 
 // Typing re-scores after a short pause instead of on every keystroke.
@@ -694,7 +800,8 @@ function renderAts() {
       h("span", {class: "ats-mark", style: "left:" + target + "%", title: "Your target: " + target + "%"})),
     h("p", {class: "ats-verdict"}, isAgentTuned(resume,job) ? "Agent-tuned for this posting · full calculated estimate." : "Before agent tuning, the displayed estimate is reduced by 10 points (minimum 0)."),
     h("p", {class: "ats-verdict"}, !report.hasJob ? "Add a job description for the full score, including job keywords and title."
-      : reached ? "Your " + target + "% target is reached." : (target - report.score) + " points below your " + target + "% target."),
+      : report.score===target ? "Your résumé matches your " + target + "% target."
+      : Math.abs(target-report.score) + " points " + (reached?"above":"below") + " your " + target + "% target."),
   );
   $("ats-breakdown").replaceChildren(h("ul", {class: "ats-cats"}, ...report.categories
     .filter(c => report.hasJob || !c.needsJob)
@@ -706,6 +813,7 @@ function renderAts() {
   const options = atsFixes(resume, job, atsOptions())
     .map(fix => {
       const next = fix.apply(resume);
+      if (next && isAgentTuned(resume,job)) markAgentTuned(next,job);
       return next ? {fix, score: displayedAtsReport(next, job, {sourceCv: sourceCv(), measuredPages: measured}).score} : null;
     })
     .filter(option => option && option.score > report.score).sort((a, b) => b.score - a.score);
@@ -722,93 +830,149 @@ function renderAts() {
     ...manual.map(item => h("div", {class: "ats-fix manual"}, h("span", {}, item.text),
       h("span", {class: "ats-points"}, "up to +" + item.points))),
   );
-  $("ats-optimize").disabled = reached || !options.length;
-  $("ats-optimize").title = reached ? "Your target is already reached." : !options.length ? "No automatic change can raise the score; see the suggestions." : "";
+  const optimize=$("ats-optimize");
+  optimize.disabled = optimizingTarget || report.score===target || !report.hasJob || isBlank(resume);
+  optimize.textContent = optimizingTarget ? "Optimizing…" : "Optimize to "+target+"%";
+  optimize.title = report.score===target ? "Your résumé already matches this target." : !report.hasJob ? "Add the job description first." :
+    isBlank(resume) ? "Build or enter your résumé first." : "Choose evidence-backed edits for this score and page length.";
 }
+
+// Show the fields users will actually read in the current revision, including individual project and job entries.
+function visibleAtsFields(doc){
+  const values=new Map();
+  function add(key,label,value){if(typeof value==="string" && value.trim())values.set(key,{label,value:value.trim()});}
+  for(const [key,value] of Object.entries(doc.personal))add("contact/"+key,"Contact · "+key,value);
+  add("summary","Summary",doc.summary);
+  for(const section of doc.sections.filter(s=>s.visible)){
+    const id=section.id;
+    add(id+"/title","Section heading",section.title);
+    add(id+"/text",section.title,section.text);
+    for(const [i,item] of (section.items || []).entries()){
+      const label=item.title || item.name || item.degree || section.title;
+      for(const field of SECTION_TYPES[section.type].fields || []){
+        const key=field[0];
+        add(id+"/"+i+"/"+key,section.title+" · "+label,item[key]);
+      }
+    }
+  }
+  add("layout","Template",doc.template);
+  return values;
+}
+
+function applyOptimizedResume(next){
+  const previous=resume;
+  atsBefore=previous;atsBeforeProject=activeProject;
+  reviewBase=structuredClone(previous);reviewResult=structuredClone(next);
+  resume=next;resume.sampleSeen=true;
+  showSample(false);
+  $("ats-undo").hidden=false;
+  rebuildAll();
+  renderPreview();
+  const before=visibleAtsFields(previous),after=visibleAtsFields(next),changes=[];
+  for(const key of new Set([...before.keys(),...after.keys()])){
+    const old=before.get(key),updated=after.get(key);
+    if(old?.value===updated?.value)continue;
+    changes.push(h("div",{class:"ats-revision"},h("strong",{},(updated||old).label),
+      h("div",{},h("small",{},"Before"),h("p",{},old?.value || "Empty")),
+      h("div",{},h("small",{},"Now in your résumé"),h("p",{},updated?.value || "Removed"))));
+  }
+  $("ats-applied-fields").replaceChildren(...changes);
+  $("ats-applied").hidden=!changes.length;
+  $("ats-applied").querySelector("details").open=Boolean(changes.length);
+  $("ats-applied-count").textContent=changes.length+" résumé "+(changes.length===1?"change":"changes");
+  scheduleProjectSave(true);
+}
+$("ats-view-resume").onclick=()=>openPagePreview();
 
 function applyAtsFix(fix) {
   const next = fix.apply(resume);
   if (!next) return;
+  if (isAgentTuned(resume,jobText())) markAgentTuned(next,jobText());
   const fit = measureDoc(next);
   if (!fit.fits) {
     renderPreview();
     $("ats-status").textContent = "That change would run over your page target, so it was not applied.";
     return;
   }
-  atsBefore = JSON.parse(JSON.stringify(resume));
-  atsBeforeProject = activeProject;
-  resume = next;
-  $("ats-undo").hidden = false;
+  rememberAtsWording(resume,next,jobText(),sourceCv());
+  applyOptimizedResume(next);
   $("ats-status").textContent = "Applied: " + fix.label + ".";
-  rebuildAll();
 }
 
 $("ats-target").oninput = event => {
   resume.settings.atsTarget = Number(event.target.value);
   $("ats-target-value").textContent = event.target.value + "%";
+  $("ats-status").textContent="Choose Optimize to apply the selected target to your résumé.";
+  $("ats-applied").hidden=true;
   saver(resume);
+  scheduleProjectSave();
   renderAts();
 };
 $("ats-headline").onchange = renderAts;
 
-// Applies the fix with the largest gain, one at a time, until the target is met or no fix helps.
-$("ats-optimize").onclick = () => {
+// Evaluate the actual score and page fit before committing a single undoable revision.
+$("ats-optimize").onclick = async () => {
+  if (optimizingTarget) return;
   const job = jobText();
   const cv = sourceCv();
   const target = atsTarget();
-  const start = displayedAtsReport(resume, job, {sourceCv: cv, measuredPages: measured}).score;
-  const before = JSON.parse(JSON.stringify(resume));
-  const applied = [];
-  const skipped = [];
-  const used = new Set();
-  let doc = resume;
-  let pages = measured;
-  let score = start;
-  for (let step = 0; step < 10 && score < target; step++) {
-    let best = null;
-    for (const fix of atsFixes(doc, job, {sourceCv: cv, allowHeadline: $("ats-headline").checked})) {
-      if (used.has(fix.id)) continue;
-      const next = fix.apply(doc);
-      if (!next) continue;
-      const fit = measureDoc(next);
-      if (!fit.fits) {
-        used.add(fix.id);
-        skipped.push(fix.label);
-        continue;
-      }
-      const nextScore = displayedAtsReport(next, job, {sourceCv: cv, measuredPages: fit.pages}).score;
-      if (nextScore > score && (!best || nextScore > best.score)) best = {fix, next, score: nextScore, pages: fit.pages};
+  const original=resume, snapshot=JSON.stringify(resume), project=activeProject;
+  const headline=$("ats-headline").checked, useAi=$("build-ai").checked;
+  const status=$("ats-status"), paper=resume.settings.paper==="letter"?"letter":"a4";
+  const sheet=h("div",{class:"length-measure sheet"+(paper==="letter"?" letter":""),"aria-hidden":"true"});
+  const options={target,sourceCv:cv,allowHeadline:headline,measuredPages:measured,measure:doc=>
+    fitToPages({sheet,paper,target:doc.settings.pages,minPages:doc.settings.pages===2?1.5:0.8,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)})};
+  const report=displayedAtsReport(original,job,{sourceCv:cv,measuredPages:measured});
+  if (!report.hasJob || isBlank(original) || report.score===target) return;
+  const current=()=>resume===original && activeProject===project && atsTarget()===target && jobText()===job &&
+    sourceCv()===cv && $("ats-headline").checked===headline && $("build-ai").checked===useAi && JSON.stringify(resume)===snapshot;
+  optimizingTarget=true;
+  $("ats-optimize").disabled=true;
+  $("ats-optimize").textContent="Optimizing…";
+  status.textContent="Checking edits against your "+target+"% target and page length…";
+  document.body.append(sheet);
+  try {
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
+    let result=planAtsTarget(original,job,options);
+    let aiUnavailable=false;
+    if (report.score<target && result.score!==target && useAi) {
+      status.textContent="Reviewing résumé wording for your "+target+"% target…";
+      try {
+        const fixes=await atsTargetRewrites(original,job,target,report,askAi);
+        if (fixes.length && current()) {
+          const revised=planAtsTarget(original,job,{...options,agentFixes:fixes});
+          if (atsTargetDistance(revised.score,target)<atsTargetDistance(result.score,target)) result=revised;
+        }
+      } catch { aiUnavailable=true; }
     }
-    if (!best) break;
-    used.add(best.fix.id);
-    doc = best.next;
-    pages = best.pages;
-    score = best.score;
-    applied.push(best.fix.label);
-  }
-  if (!applied.length) {
-    renderPreview();
-    $("ats-status").textContent = "No automatic change can raise the score further. The suggestions below need your input.";
-    return;
-  }
-  atsBefore = before;
-  atsBeforeProject = activeProject;
-  resume = doc;
-  measured = pages;
-  $("ats-undo").hidden = false;
-  rebuildAll();
-  const manual = atsManualSuggestions(resume, job, {sourceCv: cv});
-  $("ats-status").textContent = "ATS score " + start + "% → " + score + "% (target " + target + "%). Applied: " + applied.join("; ") + "." +
-    (skipped.length ? " Not applied, to keep your page target: " + skipped.join("; ") + "." : "") +
-    (score < target ? (manual.length ? " To reach your target, " + manual[0].text.charAt(0).toLowerCase() + manual[0].text.slice(1) : " No further automatic changes are possible.") : "");
+    if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
+    if (result.applied.length) {
+      applyOptimizedResume(result.doc);
+    }
+    const actual=displayedAtsReport(resume,job,{sourceCv:cv,measuredPages:measured}).score;
+    const gap=target-actual;
+    const progress=result.applied.length ? "ATS match "+report.score+"% → "+actual+"%. " : "Your résumé stays at "+actual+"%. ";
+    const changes=result.applied.length ? " Changes applied: "+[...new Set(result.applied)].join(" · ")+"." : "";
+    const manual=gap>0 ? atsManualSuggestions(result.doc,job,{sourceCv:cv})[0] : null;
+    const terms=manual?.terms?.slice(0,4);
+    status.textContent=progress+(gap===0?"Your "+target+"% target was reached exactly.":
+      gap<0?"The closest available match at or above "+target+"% is "+actual+"%. The original skills and work history are preserved.":
+      gap+" points remain to reach "+target+"%. "+(terms?.length ? "Add a specific example if you have experience with "+terms.join(", ")+"." :
+        manual?.text || "Review the score breakdown for evidence you can add within the page limit."))+changes+
+      (aiUnavailable?" The AI review was unavailable for this run.":"");
+  } catch {
+    status.textContent="The optimizer could not finish checking this résumé. Please try again.";
+  } finally {sheet.remove();optimizingTarget=false;renderAts();}
 };
 
 $("ats-undo").onclick = () => {
   if (!atsBefore) return;
   const createdProject = activeProject !== atsBeforeProject ? activeProject : "";
   clearTimeout(projectTimer);
-  if (atsBeforeProject !== null) activeProject = atsBeforeProject;
+  if (atsBeforeProject !== null) selectProject(atsBeforeProject);
   resume = atsBefore;
+  reviewBase=reviewResult=null;
   atsBefore = null;
   atsBeforeProject = null;
   $("ats-undo").hidden = true;
@@ -816,6 +980,7 @@ $("ats-undo").onclick = () => {
   $("ats-status").textContent = "Last change undone." +
     (createdProject ? " The project “" + createdProject + "” stays saved; open it from My résumé projects." : "");
   rebuildAll();
+  scheduleProjectSave(true);
 };
 
 // ---------- AI ----------
@@ -1029,6 +1194,7 @@ $("import-json").onchange = async event => {
   try {
     if (file.size > 2 * 1024 * 1024) throw Error("Choose a JSON file under 2 MB.");
     resume = migrateResume(JSON.parse(await file.text()));
+    uploadPortrait=undefined;reviewBase=reviewResult=null;
     resume.sampleSeen = true;
     showSample(false);
     $("io-status").textContent = "Imported. Review the sections and checks.";
@@ -1050,7 +1216,7 @@ $("download-txt").onclick = () => {
 $("reset").onclick = $("new-project").onclick = () => {
   projectExtras = {};
   if (!confirm("Start a new project? This replaces your working draft. Named projects stay saved.")) return;
-  activeProject = "";
+  selectProject("");
   clearTimeout(projectTimer);
   $("app-status").value = $("app-date").value = "";
   resume = emptyResume();
@@ -1059,10 +1225,10 @@ $("reset").onclick = $("new-project").onclick = () => {
     const field = $(id);
     if ("value" in field) field.value = ""; else field.textContent = "";
   }
-  reviewBase = null; imported.reset(); $("output-language").value = "";
+  reviewBase = null; uploadPortrait=undefined; imported.reset(); outputLanguage.set("");
   $("build-job").oninput();
   $("build-layout").value = $("build-pages").value = "auto";
-  $("build-ai").checked = false;
+  $("build-ai").checked = true;
   $("example-layout").value = "centred";
   $("open-posting").hidden = $("undo-detail").hidden = true;
   detailChanges = [];
@@ -1070,6 +1236,7 @@ $("reset").onclick = $("new-project").onclick = () => {
   displayExample();
   showSample(true);
   rebuildAll();
+  editorNav?.select("setup");
 };
 
 // The page title becomes the suggested PDF file name, for example "Jane Doe - Resume".
@@ -1121,12 +1288,14 @@ $("cv-file").onchange = async event => {
   input.disabled = true;
   status.textContent = "Reading your CV…";
   try {
-    const text = (await extractCvText(file)).trim();
+    const document=await extractCvDocument(file);
+    const text=document.text.trim();
     if (!text) throw Error("No selectable text found. Paste your CV text instead.");
+    uploadPortrait=document.portrait;
     $("cv-text").value = text;
-    imported.reset(true); showSample(true); displayExample();
+    imported.reset(true);syncLayoutControls(); showSample(true); displayExample();
     showSourceMatch();
-    status.textContent = text.length > 24000 ? "Full CV imported. Trim the text below to 24,000 characters before building." : "CV imported. Check the text, then add the job description.";
+    status.textContent = text.length > 24000 ? "Full CV imported. Trim the text below to 24,000 characters before building." : (uploadPortrait?"CV and profile photo imported. ":"CV imported. ")+"Check the text, then add the job description.";
   } catch (error) {
     status.textContent = error.message || "Could not read that file. Paste your CV text instead.";
   } finally {
@@ -1142,7 +1311,12 @@ function showSourceMatch() {
     (match.matched.length + match.missing.length) + "." +
     (match.missing.length ? " Review before building: " + match.missing.slice(0,5).join(", ") + "." : "") : "";
 }
+$("cv-text").addEventListener("paste",e=>{
+  const field=e.currentTarget;
+  if(field.selectionStart===0 && field.selectionEnd===field.value.length)uploadPortrait="";
+});
 $("cv-text").addEventListener("input",()=>{
+  if(!$("cv-text").value.trim())uploadPortrait="";
   imported.reset();
   showSourceMatch();
   if ($("cv-text").value.trim().length>=80) showSample(true);
@@ -1190,7 +1364,7 @@ $("fetch-job").onclick = async () => {
   const previous = $("build-job").value;
   try {
     const response = await fetch("/api/job-text", {
-      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url: link}),
+      method: "POST", headers: {"Content-Type":"application/json",...(storageKey?{"X-Workspace-Account":storageKey}:{})}, body: JSON.stringify({url:link,project:applicationProject}),
     });
     const data = await response.json().catch(() => ({}));
     if ($("job-url").value.trim() !== link || $("build-job").value !== previous) {
@@ -1210,7 +1384,7 @@ $("fetch-job").onclick = async () => {
     showDetectedTitle();
     const found = [$("build-job").dataset.importedTitle, data.company && "at " + data.company, data.location && "(" + data.location + ")"]
       .filter(Boolean).join(" ");
-    status.textContent = (found ? "Found: " + found + ". " : "") + "Job description added from the link. Check it before building.";
+    status.textContent = (found ? "Found: " + found + ". " : "") + (data.truncated?"Imported the first 24,000 characters. Review the requirements against the employer posting.":"Job description added from the link. Check it before building.");
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -1218,37 +1392,114 @@ $("fetch-job").onclick = async () => {
   }
 };
 
-async function rewriteBuildBullets(doc, jobText, status) {
-  if (!$("build-ai").checked) return "";
-  status.textContent = "Tailoring bullets with AI…";
-  let rewritten = 0;
-  const warnings = new Set();
-  try {
-    for (const section of doc.sections) {
-      if (!["experience", "projects"].includes(section.type)) continue;
-      for (const item of section.items) {
-        const original = item.bullets || "";
-        const lines = original.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-        if (!lines.length) continue;
-        const batch = lines.slice(0, 15);
-        const data = await askAi({kind: "bullets", profile: resumeText(doc), job: jobText,
-          bullets: batch, keywords: postingTerms(jobText)});
-        if (data.bullets?.length !== batch.length) throw Error("Incomplete bullet response");
-        const prior = measureDoc(doc);
-        item.bullets = [...data.bullets, ...lines.slice(batch.length)].join("\n");
-        const fit = measureDoc(doc);
-        if (!fit.fits && fit.height >= prior.height) {
-          item.bullets = original;
-          warnings.add("Kept the original wording where a rewrite exceeded the page target.");
-        } else if(data.bullets.some((line,i)=>line.trim()!==batch[i])) rewritten++;
-        for (const warning of data.warnings || []) warnings.add(warning);
-      }
-    }
-  } catch (error) {
-    warnings.add("AI rewriting stopped: " + error.message + ". Remaining bullets kept their original wording.");
+// Select the section boundary closest to the middle of the rendered content. The
+// sidebar's columns can overlap vertically, so use section heights in reading order.
+function balancedSection(doc, sheet) {
+  const sections = doc.sections.filter(s => s.visible && (s.items?.length || s.text?.trim()));
+  const heights = new Map();
+  for (const section of sheet.querySelectorAll(".doc section")) {
+    const title = section.querySelector("h2")?.textContent;
+    if (!heights.has(title)) heights.set(title, []);
+    heights.get(title).push(section.getBoundingClientRect().height);
   }
-  if(rewritten)markAgentTuned(doc,jobText);
-  return ["AI rewrote bullets in " + rewritten + (rewritten === 1 ? " entry." : " entries."), ...warnings].join(" ");
+  const weights = sections.map(s => heights.get(s.title)?.shift() || 0);
+  let before = sheet.querySelector(".doc header")?.getBoundingClientRect().height || 0;
+  if (doc.summary) before += sheet.querySelector(".doc section")?.getBoundingClientRect().height || 0;
+  const total = weights.reduce((sum,h) => sum+h, before);
+  let best = null, distance = Infinity;
+  for (const [index, section] of sections.entries()) {
+    const delta = Math.abs(before - total / 2);
+    if ((index || doc.summary.trim()) && weights[index] > 0 && delta < distance) {
+      best = section.id;
+      distance = delta;
+    }
+    before += weights[index];
+  }
+  return best;
+}
+
+async function fitBuildLength(full, job, choice) {
+  const sheet = document.createElement("div");
+  const frame = document.createElement("iframe");
+  for (const node of [sheet, frame]) {
+    node.className = "length-measure";
+    node.setAttribute("aria-hidden", "true");
+    node.inert = true;
+  }
+  sheet.classList.add("sheet");
+  sheet.classList.toggle("letter", full.settings.paper === "letter");
+  document.body.append(sheet, frame);
+  function measure(doc) {
+    return fitToPages({sheet, paper:doc.settings.paper, target:doc.settings.pages, settings:doc.settings,
+      minPages:doc.settings.pages === 2 ? 1.5 : 0.8, render:overrides => renderResumeHtml(doc, overrides)});
+  }
+  try {
+    delete full.pageBreakBefore;
+    if (choice === "2") detailResume(full);
+    if (choice === "auto" && full.settings.pages === 1 && !measure(full).fits) full.settings.pages = 2;
+    const target = full.settings.pages;
+    let lastMarkup = "";
+    for (let level = -1; level <= CAP_LEVELS[target].length; level++) {
+      const doc = level < 0 ? full : compactResume(full, sectionJobContext(job), level);
+      let fit = measure(doc);
+      if (!fit.fits) continue;
+      if (choice === "2" && fit.pages === 1) {
+        const cut = balancedSection(doc, sheet);
+        if (cut) {
+          doc.pageBreakBefore = cut;
+          fit = measure(doc);
+          if (!fit.fits) { delete doc.pageBreakBefore; fit = measure(doc); }
+        }
+      }
+      const markup = sheet.innerHTML;
+      if (markup === lastMarkup) continue;
+      lastMarkup = markup;
+      const printed = await paginate(frame, markup, doc.settings.paper, "Résumé");
+      if (printed.pages > target) {
+        // A section break or a keep-with-next rule can move text onto another page.
+        if (doc.pageBreakBefore) {
+          delete doc.pageBreakBefore;
+          measure(doc);
+          const natural = await paginate(frame, sheet.innerHTML, doc.settings.paper, "Résumé");
+          if (natural.pages > target) continue;
+          printed.pages = natural.pages;
+        } else if (choice === "auto" && target === 1) {
+          full.settings.pages = 2;
+          return await fitBuildLength(full, job, choice);
+        } else continue;
+      }
+      if (choice === "2" && printed.pages === 1) {
+        if (!doc.pageBreakBefore) {
+          const cut = balancedSection(doc, sheet);
+          if (cut) {
+            doc.pageBreakBefore = cut;
+            measure(doc);
+            const balanced = await paginate(frame, sheet.innerHTML, doc.settings.paper, "Résumé");
+            if (balanced.pages === 2) printed.pages = 2;
+            else delete doc.pageBreakBefore;
+          }
+        }
+        if (printed.pages !== 2)
+          throw Error("There is only one printable block. Add another experience, project or education entry to make a two-page résumé.");
+      }
+      if (level >= 0) doc.lengthChanges = recordLengthChanges(full, doc);
+      doc.lengthChoice = choice;
+      return {doc, pages:printed.pages, shortened:Boolean(doc.lengthChanges?.length)};
+    }
+    throw Error("The selected content still exceeds " + target + (target === 1 ? " page." : " pages.") +
+      " Open Review imported sections to shorten a long entry or unpin a project, then rebuild.");
+  } finally { sheet.remove(); frame.remove(); }
+}
+
+async function enhanceBuild(doc, job, status, choice) {
+  if (!$("build-ai").checked) return "";
+  const result=await enhanceDocument(doc,job,askAi,heading=>{
+    status.textContent="Enhancing "+heading+"…";
+  },choice);
+  Object.assign(doc,result.document);
+  if(result.changed)markAgentTuned(doc,job);
+  return "Reviewed "+result.checked+" lines and applied "+result.changed+" evidence-checked edits." +
+    (result.keptOriginal ? " Original wording was kept where a suggestion failed the evidence or length checks." : "");
 }
 
 $("build").onclick = async () => {
@@ -1275,33 +1526,31 @@ async function buildFromSource() {
   const previous = JSON.parse(JSON.stringify(resume));
   const previousProject = activeProject;
   const sameJob = sameJobText(resume.builtFor, jobText);
-  // Keep as much content as fits: start with the fullest level and trim the least job-relevant bullets and
-  // projects one level at a time until the measured layout fits the page target.
+  // Keep every reviewed entry and measure the final wording against the page target.
   const choice = $("build-pages").value;
   const reviewed = imported.get();
-  let built;
-  let candidate;
-  for (let level = 0; ; level++) {
-    built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle: $("build-title").value.trim(), jobTitle: $("build-job").dataset.importedTitle || "",
-      pages: choice === "auto" ? undefined : Number(choice), level});
-    candidate = {...built.doc, settings: {...resume.settings, pages: built.pages, size: built.doc.settings.size, leading: built.doc.settings.leading}};
-    candidate.layoutChoice = $("build-layout").value;
-    if ($("build-layout").value !== "auto") candidate.template = $("build-layout").value;
-    if (measureDoc(candidate).fits) break;
-    if (level >= built.levels - 1) {
-      renderPreview();
-      status.textContent = "This content exceeds the selected length. Shorten the source or choose a two-page target and build again.";
-      return;
-    }
-  }
-  const aiSummary = await rewriteBuildBullets(candidate, jobText, status);
+  const original=JSON.stringify(reviewed);
+  const built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle: $("build-title").value.trim(), jobTitle: $("build-job").dataset.importedTitle || "",
+      preserveAll:true, pages: choice === "auto" ? undefined : Number(choice)});
+  let candidate = {...built.doc, settings: {...resume.settings, pages: built.pages, size: built.doc.settings.size, leading: built.doc.settings.leading}};
+  if(uploadPortrait!==undefined)candidate.settings.portrait=uploadPortrait;
+  candidate.layoutChoice = $("build-layout").value;
+  if ($("build-layout").value !== "auto") candidate.template = $("build-layout").value;
+  const language=outputLanguage.read();
+  const aiSummary = await enhanceBuild(candidate, jobText, status, choice);
   const tunedBeforeTranslation=isAgentTuned(candidate,jobText);
-  await translateDoc(candidate,$("output-language").value,askAi);
-  if(tunedBeforeTranslation)markAgentTuned(candidate,jobText);
-  if (!measureDoc(candidate).fits) { renderPreview(); status.textContent="The translated text exceeds the page target. Shorten the source or select two pages."; return; }
+  await translateDoc(candidate,language,askAi);
+  status.textContent = "Fitting the résumé and checking its printed pages…";
+  const length = await fitBuildLength(candidate, jobText, choice);
+  candidate = length.doc;
+  if (tunedBeforeTranslation) markAgentTuned(candidate, jobText);
+  if (language !== $("output-language").value || choice !== $("build-pages").value || cvText !== $("cv-text").value.trim() || jobText !== $("build-job").value.trim() || JSON.stringify(imported.get()) !== original)
+    throw Error("Your inputs changed during generation. Build again to apply the new choices.");
+  if (!$("output-language").value && !$("build-title").value.trim() && reviewed)
+    rememberAtsWording(reviewed,candidate,jobText,cvText,{headlineOnly:true});
   reviewBase=structuredClone(reviewed); reviewResult=structuredClone(candidate);
   clearTimeout(projectTimer);
-  activeProject = "";
+  selectProject("");
   resume = candidate;
   // Keep the job and the original CV with the resume, so the ATS check can score and fix it after a reload.
   resume.atsJob = jobText;
@@ -1314,10 +1563,10 @@ async function buildFromSource() {
   rebuildAll();
 
   const layoutName = {centred: "Centred (A)", left: "Left-aligned (B)", split: "Split header (C)"}[candidate.template] || RESUME_TEMPLATES.find(t => t.id === candidate.template)?.name;
-  let summary = "Detected " + built.domain.label.toLowerCase() + ". Built a " + built.pages + "-page resume in the " +
+  let summary = "Detected " + built.domain.label.toLowerCase() + ". Built a " + length.pages + "-page resume in the " +
     layoutName + " layout. ATS score " + displayedAtsReport(resume, jobText, {sourceCv: cvText, measuredPages: measured}).score +
-    "%, with " + built.coverage + "% of the job's keywords." +
-    (built.level > 0 ? " The least job-relevant bullets were left out to fit " + built.pages + (built.pages === 1 ? " page." : " pages.") : "");
+    "%, with " + (keywordCoverage(resumeText(resume),jobText,{resume,sourceCv:cvText})?.percent ?? built.coverage) + "% of the job's keywords.";
+  if (length.shortened) summary += " Lower-priority detail was condensed. The full source is saved with this project.";
   if (aiSummary) summary += " " + aiSummary;
   atsBefore = previous;
   atsBeforeProject = previousProject;
@@ -1325,14 +1574,17 @@ async function buildFromSource() {
   // A résumé built for a job description becomes a project for that job. Rebuilding for the same job updates the
   // open project instead of adding a numbered copy.
   const saved = await saveForJob(resume.personal.headline || "Résumé", sameJob ? previousProject : "");
+  if(saved.name)await saver.flush();
   status.textContent = summary + (saved.name ? (saved.updated ? " Updated project “" : " Saved as project “") + saved.name +
     "” with this job description." : "") + " Undo is in the ATS check. " + $("page-meta").textContent;
 }
 
 $("add-section").onclick = () => {
   const type = $("new-type").value;
-  resume.sections.push(newSection(type));
+  const section=newSection(type);
+  resume.sections.push(section);
   refresh({structure: true});
+  openNewCard(section);
 };
 
 $("job").oninput = event => {
@@ -1349,9 +1601,66 @@ $("job").oninput = event => {
 // Two tabs share this page. /enhance-cv is the tailoring view: the "Build from my CV and a job" flow comes first
 // and the editing panels stay collapsed until a resume is built. /resume-builder is the manual editor, with the
 // build panel collapsed.
-const enhanceMode = location.pathname.replace(/\/+$/, "").toLowerCase() === "/enhance-cv";
 const buildPanel = $("build").closest("details");
-const editorPanels = [...document.querySelectorAll(".editor-pane > details")];
+
+function setupEditorNavigation() {
+  const nav=$("enhance-editor-nav"), pane=nav.parentElement;
+  const groups={
+    setup:[
+      ["manual","Template and style","Layout, type size and page settings"],
+      ["build-panel","CV and job posting","Upload your résumé and tailor it to a role"]
+    ],
+    edit:[
+      ["contact-panel","Contact details","Name, headline and links"],
+      ["summary-panel","Professional summary","Edit your introduction"],
+      ["sections-panel","Résumé sections","Edit entries, reorder blocks and control visibility"]
+    ],
+    review:[
+      ["ats-panel","ATS match","Job keywords and suggested edits"],
+      ["checks-panel","Résumé checks","Review content and formatting"],
+      ["files-panel","Files and backups","Plain text download and JSON import or export"]
+    ]
+  };
+  const controls=editorNavigation(nav,groups,h);
+  const build=$("build-panel");
+  const layout=$("view-layout");
+  build.querySelector("summary").after(layout);
+  const preferences=h("div",{class:"build-preferences"});
+  layout.after(preferences);
+  for (const id of ["build-pages","output-language"]) {
+    const label=build.querySelector('label[for="'+id+'"]');
+    preferences.append(h("div",{},label,$(id)));
+  }
+  preferences.after($("length-hint"));
+  build.querySelector('label[for="build-pages"]').textContent="Page length";
+  $("cv-text").rows=4;
+  $("build-job").rows=4;
+  build.querySelector("#portrait-controls + .hint").hidden=true;
+  $("style-picker").after($("portrait-controls"));
+  if(!enhanceMode){
+    const start=h("button",{type:"button",class:"ghost"},"Write my résumé");
+    $("editor-tools-setup").prepend(start);
+    start.onclick=()=>{
+      controls.select("edit");$("contact-panel").open=true;
+      $("contact-panel").querySelector("input").focus();
+    };
+  }
+
+  const ats=$("ats-panel");
+  const breakdown=h("details",{class:"review-fold"},h("summary",{},"Score breakdown and keywords"));
+  $("ats-breakdown").before(breakdown);
+  breakdown.append($("ats-breakdown"),$("ats-terms"),$("ats-fixes"),$("match-evidence").closest("details"),$("match"),$("missing"));
+  for (const section of ats.querySelectorAll(".ai-rewrite")) {
+    const title=section.querySelector("h3");
+    const fold=h("details",{class:"review-fold"},h("summary",{},title.textContent));
+    section.before(fold);
+    fold.append(section);
+    title.classList.add("editor-sr-only");
+  }
+
+  $("edit-built-resume").onclick=()=>$("arrange").click();
+  return controls;
+}
 
 for (const link of document.querySelectorAll(".tabs a")) {
   if (link.getAttribute("href") === (enhanceMode ? "/enhance-cv" : "/resume-builder")) link.setAttribute("aria-current", "page");
@@ -1359,11 +1668,9 @@ for (const link of document.querySelectorAll(".tabs a")) {
 }
 if (enhanceMode) {
   document.title = "Enhance CV | One Platform";
-  buildPanel.querySelector("summary").textContent = "Enhance CV: tailor your CV to a job";
   // The job description is entered in the build panel just above the ATS check, so the ATS box is not repeated.
   $("ats-job-field").hidden = true;
   $("ats-panel").querySelector(".hint").textContent = "One Platform estimates the match using keywords, job title, standard sections, contact details and layout, achievement bullets, and length.";
-  for (const panel of editorPanels) panel.open = false;
 } else {
   buildPanel.open = false;
 }
@@ -1371,6 +1678,8 @@ if (enhanceMode) {
 
 
 function rebuildAll() {
+  $("ats-applied").hidden=true;
+  $("edit-built-resume").hidden=isBlank(resume);
   renderChanges();
   syncLayoutControls();
 
@@ -1384,17 +1693,25 @@ function rebuildAll() {
 
 rebuildAll();
 
-async function projectRequest(name,options) {
+const pendingProjectWrites=new Map();
+async function projectRequest(name,options={}) {
   const url = "/api/resume-projects" + (name ? "?" + new URLSearchParams({name}) : "");
-  const response = await fetch(url,options);
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || "Could not access your projects.");
-  return data;
+  const request=async()=>{
+    const response=await fetch(url,{...options,headers:{...options.headers,...(storageKey?{"X-Workspace-Account":storageKey}:{})}});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error || "Could not access your projects.");
+    return data;
+  };
+  const pending=pendingProjectWrites.get(name);
+  const next=pending?pending.then(request,request):request();
+  if(!name || !options.method || options.method==="GET")return next;
+  pendingProjectWrites.set(name,next);
+  try{return await next;}
+  finally{if(pendingProjectWrites.get(name)===next)pendingProjectWrites.delete(name);}
 }
-async function loadProjectList(selected) {
+async function loadProjectList(selected,signal) {
   if ($("history-panel").open) loadVersions();
-  const {projects} = await projectRequest();
-  loadPlan().catch(() => {});
+  const {projects} = await projectRequest(undefined,{signal});
   const when = time => time ? new Date(Number(time)).toLocaleDateString(undefined, {day: "numeric", month: "short"}) : "";
   const day = iso => iso ? new Date(iso + "T00:00").toLocaleDateString(undefined, {day: "numeric", month: "short"}) : "";
   $("project-list").replaceChildren(...projects.map(({name, updated_at, status, applied_on}) =>
@@ -1450,26 +1767,27 @@ async function tailorExisting(status) {
   const typedTitle = $("build-title").value.trim();
   const detectedTitle = typedTitle || $("build-job").dataset.importedTitle || postingTitle(jobText);
   const before = displayedAtsReport(base, jobText, {sourceCv: cv}).score;
-  base = markEntries(structuredClone(base));
-  const tailored = retargetResume(base, jobText, {sourceCv: cv, targetTitle: $("build-title").value.trim(),
+  const choice = $("build-pages").value;
+  base = restoreLengthChanges(markEntries(structuredClone(base)));
+  let tailored = retargetResume(base, jobText, {sourceCv: cv, targetTitle: $("build-title").value.trim(),
     jobTitle: $("build-job").dataset.importedTitle || ""});
   tailored.layoutChoice = $("build-layout").value;
   if ($("build-layout").value !== "auto") tailored.template = $("build-layout").value;
-  if ($("build-pages").value !== "auto") tailored.settings.pages = Number($("build-pages").value);
-  const aiSummary = await rewriteBuildBullets(tailored, jobText, status);
+  if (choice !== "auto") tailored.settings.pages = Number(choice);
+  const language=outputLanguage.read();
+  const aiSummary = await enhanceBuild(tailored, jobText, status, choice);
   const tunedBeforeTranslation=isAgentTuned(tailored,jobText);
-  await translateDoc(tailored,$("output-language").value,askAi);
-  if(tunedBeforeTranslation)markAgentTuned(tailored,jobText);
-  const fit = measureDoc(tailored);
-  if (!fit.fits) {
-    renderPreview();
-    status.textContent = "The tailored résumé exceeds the " + tailored.settings.pages +
-      "-page target. Shorten a section or choose a longer target before saving. " + aiSummary;
-    return;
-  }
+  await translateDoc(tailored,language,askAi);
+  status.textContent = "Fitting the résumé and checking its printed pages…";
+  const length = await fitBuildLength(tailored, jobText, choice);
+  if (language !== $("output-language").value || choice !== $("build-pages").value || source !== $("build-source").value || jobText !== $("build-job").value.trim())
+    throw Error("Your inputs changed during generation. Build again to apply the new choices.");
+  tailored = length.doc;
+  if (!$("output-language").value && !typedTitle) rememberAtsWording(base,tailored,jobText,cv,{headlineOnly:true});
+  if (tunedBeforeTranslation) markAgentTuned(tailored, jobText);
   atsBeforeProject = activeProject;
   clearTimeout(projectTimer);
-  activeProject = "";
+  selectProject("");
   atsBefore = JSON.parse(JSON.stringify(resume));
   reviewBase=base; reviewResult=structuredClone(tailored);
   resume = tailored;
@@ -1485,6 +1803,7 @@ async function tailorExisting(status) {
   const sameJob = source === "current" && sameJobText(base.builtFor, jobText);
   const result = await saveForJob(resume.personal.headline || "Tailored résumé", sameJob ? atsBeforeProject : "");
   const saved = result.name;
+  if(saved)await saver.flush();
   status.textContent = (detectedTitle ? "" : "No job title was found in this description, so the headline is your own (“" +
       (resume.personal.headline || "none") + "”) and the project is named after it. Type the title in “Target job title” and tailor again to use it. ") +
     "Tailored " + label + " to this job: headline set to “" + (resume.personal.headline || "unchanged") +
@@ -1500,7 +1819,7 @@ const projectStatus = message => { $("project-status").textContent = message; };
 // What a project stores: the résumé, the CV it came from and the job description it was tailored to.
 function projectPayload() {
   return {...projectExtras, status: $("app-status").value, appliedOn: $("app-date").value, document: resume, cv: $("cv-text").value || String(resume.sourceCv || ""),
-    job: String(resume.builtFor || $("build-job").value || resume.atsJob || ""), title: $("build-title").value,
+    job: jobText() || String(resume.builtFor || ""), title: $("build-title").value,
     layout: $("build-layout").value, pages: $("build-pages").value, matchJob: $("job").value};
 }
 
@@ -1518,10 +1837,10 @@ async function saveNewProject(base) {
   try {
     await loadProjectList();
     const name = uniqueProjectName(base);
-    projectExtras = {};
+    projectExtras = reviewBase ? {highlights:projectExtras.highlights || []} : {};
     $("app-status").value = $("app-date").value = "";
     await projectRequest(name, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(projectPayload())});
-    activeProject = name;
+    selectProject(name);
     $("project-name").value = name;
     await loadProjectList(name);
     projectStatus("Saved as project “" + name + "”. Changes are saved to it automatically.");
@@ -1536,11 +1855,12 @@ const sameJobText = (a, b) => String(a || "").replace(/\s+/g, " ").trim() === St
 
 // Saves into an existing project for the same job when one is given, otherwise as a new project.
 async function saveForJob(base, existing) {
+  if(applicationProject && (atsBeforeProject===applicationProject || existing===applicationProject))existing=applicationProject;
   if (existing) {
     clearTimeout(projectTimer);
     try {
       await projectRequest(existing, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(projectPayload())});
-      activeProject = existing;
+      selectProject(existing);
       $("project-name").value = existing;
       await loadProjectList(existing);
       projectStatus("Updated project “" + existing + "”. Changes are saved to it automatically.");
@@ -1554,19 +1874,22 @@ async function saveForJob(base, existing) {
 }
 
 // Edits to the active project are saved to it a moment after the last change.
-function scheduleProjectSave() {
+function scheduleProjectSave(immediate=false) {
   if (!activeProject) return;
   clearTimeout(projectTimer);
   const name = activeProject;
-  projectTimer = setTimeout(async () => {
+  const write=async () => {
     if (name !== activeProject) return;
+    const body=JSON.stringify(projectPayload());
     try {
-      await projectRequest(name, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(projectPayload())});
+      await projectRequest(name, {method: "PUT", headers: {"Content-Type": "application/json"}, body,keepalive:immediate && new Blob([body]).size<60000});
       projectStatus("Changes saved to project “" + name + "”.");
     } catch (error) {
       projectStatus("Could not save to project “" + name + "”: " + error.message);
     }
-  }, 1500);
+  };
+  if(immediate)return write();
+  projectTimer=setTimeout(write,1500);
 }
 $("save-project").onclick = async () => {
   const name = $("project-name").value.trim();
@@ -1576,21 +1899,29 @@ $("save-project").onclick = async () => {
   try {
     await projectRequest(name,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(projectPayload())});
     await loadProjectList(name);
-    activeProject = name;
+    selectProject(name);
     projectStatus("Project saved to your account. Further changes are saved to it automatically.");
   } catch(error) { projectStatus(error.message); }
   finally { $("save-project").disabled = false; }
 };
 // Opens the cover letter page with this project's résumé and job description and writes the letter. The project is
 // saved first, so the letter uses the latest edits.
-$("prep-from-resume").onclick = () => {
+$("prep-from-resume").onclick = async () => {
+  if(applicationProject && activeProject){
+    try {
+      clearTimeout(projectTimer);
+      await projectRequest(activeProject,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(projectPayload())});
+      location.assign("/jobs/prep?"+new URLSearchParams({project:activeProject,workspace:"1"}));
+    } catch(error){projectStatus("Could not save your edits: "+error.message);}
+    return;
+  }
   const data = {resume:isBlank(resume) ? "" : resumeText(resume), job:jobText(), role:resume.personal.headline || ""};
   try {
-    if (storageKey === "local") throw Error();
+    if (!storageKey) throw Error();
     sessionStorage.setItem("interview-handoff:" + storageKey, JSON.stringify(data));
-    location.assign("/interview-prep?from=resume");
+    location.assign("/jobs/prep?from=resume");
   } catch {
-    location.assign(activeProject ? "/interview-prep?" + new URLSearchParams({project:activeProject}) : "/interview-prep");
+    location.assign(activeProject ? "/jobs/prep?" + new URLSearchParams({project:activeProject}) : "/jobs/prep");
   }
 };
 
@@ -1605,29 +1936,7 @@ $("cover-from-project").onclick = async () => {
     return projectStatus("Could not save the project first: " + error.message);
   }
   if (!name) return;
-  location.href = "/cover-letter?" + new URLSearchParams({project: name, generate: "1"});
-};
-
-// ---------- Plan ----------
-// Shows the free plan's project allowance and an upgrade button; Pro shows nothing.
-async function loadPlan() {
-  const response = await fetch("/api/plan", {headers: {Accept: "application/json"}});
-  if (!response.ok) return;
-  const plan = await response.json();
-  $("plan-line").hidden = plan.plan !== "free";
-  if (plan.plan !== "free") return;
-  const left = Math.max(0, plan.projectLimit - plan.projectsUsed);
-  $("plan-text").textContent = "Free plan: " + plan.projectsUsed + " of " + plan.projectLimit + " résumé projects used" +
-    (left ? "." : ". Delete a project to start a new one, or upgrade for unlimited projects, AI rewrites and AI cover letters.");
-  $("upgrade").hidden = false;
-}
-$("upgrade").onclick = async () => {
-  try {
-    const response = await fetch("/api/checkout", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.url) throw Error(data.error || "Checkout is not available yet.");
-    location.href = data.url;
-  } catch (error) { projectStatus(error.message); }
+  location.href = "/cover-letter?" + new URLSearchParams({project:name,workspace:"1",...(applicationProject?{}:{generate:"1"})});
 };
 
 // ---------- Application tracker ----------
@@ -1660,7 +1969,7 @@ $("delete-project").onclick = async () => {
     await projectRequest(name, {method: "DELETE"});
     if (activeProject === name) {
       clearTimeout(projectTimer);
-      activeProject = "";
+      selectProject("");
       $("project-name").value = "";
     }
     await loadProjectList();
@@ -1679,38 +1988,51 @@ $("rename-project").onclick = async () => {
     await projectRequest(from, {method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(projectPayload())});
     const result=await fetch("/api/resume-projects?"+new URLSearchParams({name:from,rename:to}),{method:"PUT"});
     if(!result.ok) throw Error((await result.json()).error);
-    activeProject = to;
+    selectProject(to);
     await loadProjectList(to);
     projectStatus("Renamed “" + from + "” to “" + to + "”.");
   } catch (error) { projectStatus(error.message); }
 };
 
-$("open-project").onclick = async (event, skipConfirm = false) => {
+$("open-project").onclick = async (event, skipConfirm = false, signal) => {
   const name = $("project-list").value;
   if (!name || (!skipConfirm && !confirm("Replace the current working draft with “"+name+"”?"))) return;
+  if(applicationProject && name!==applicationProject){
+    location.assign(location.pathname+"?"+new URLSearchParams({project:name,workspace:"1"}));
+    return;
+  }
   try {
-    const data = await projectRequest(name);
+    const data = await projectRequest(name,{signal});
     projectExtras = Object.fromEntries(Object.entries(data).filter(([field]) => !builderFields.includes(field)));
-    reviewBase=null; $("output-language").value="";
+    reviewBase=null; uploadPortrait=undefined; outputLanguage.set("");
     resume = migrateResume(data.document);
-    activeProject = name;
+    selectProject(name);
     $("app-status").value = appStatusLabels[data.status] ? data.status : "";
     $("app-date").value = /^\d{4}-\d{2}-\d{2}$/.test(data.appliedOn || "") ? data.appliedOn : "";
     $("project-name").value = name;
     $("cv-text").value = data.cv; imported.reset();
-    $("build-job").value = data.job;
+    const posting=projectPosting(data);
+    $("job-url").value=posting.url;
+    $("build-title").value = fromJobSearch?posting.title:data.title || posting.title;
+    $("build-job").value = fromJobSearch?posting.description:data.job || posting.description;
     $("build-job").oninput();
-    $("build-title").value = data.title || "";
     resume.layoutChoice = data.layout || resume.layoutChoice || "auto";
     $("build-pages").value = data.pages || "auto";
-    $("job").value = data.matchJob || "";
+    $("job").value = fromJobSearch?posting.description:data.matchJob || $("build-job").value;
     resume.sampleSeen = true;
-    showSample(false);
+    showSample(fromJobSearch && !resume.builtFor && isBlank(resume));
     detailChanges = [];
     $("undo-detail").hidden = true;
     rebuildAll();
   
     projectStatus("Project opened.");
+    if(applicationProject===name && (fromJobSearch || !resume.builtFor)){
+      editorNav?.select("setup");
+      const panel=$("build-panel");
+      panel.open=true;
+      if(fromJobSearch)panel.querySelector("summary small").textContent=[posting.title,posting.company].filter(Boolean).join(" · ");
+      if(!$("build-job").value && posting.url)$("fetch-job").click();
+    }else editorNav?.select("edit");
   } catch(error) { projectStatus(error.message); }
 };
 async function loadVersions() {
@@ -1744,26 +2066,34 @@ async function loadVersions() {
 }
 $("history-panel").ontoggle=()=>{if($("history-panel").open) loadVersions();};
 // /enhance-cv?project=<name> (for example from Auto-apply's "Edit résumé") opens that project straight away.
-loadProjectList().then(() => {
-  const wanted = new URLSearchParams(location.search).get("project");
+const restoreSignal=restoringStudio ? AbortSignal.timeout(20000) : undefined;
+loadProjectList(undefined,restoreSignal).then(() => {
+  const wanted = new URLSearchParams(location.search).get("project") || (!location.search && storageKey && history.state?.owner===storageKey && history.state.resumeProject);
   if (!wanted) return;
-  history.replaceState(null, "", location.pathname);
+  if(!applicationProject)history.replaceState(null, "", location.pathname);
   if (![...$("project-list").options].some(option => option.value === wanted)) return projectStatus("The project “" + wanted + "” was not found.");
   $("project-list").value = wanted;
-  $("open-project").onclick(null, true);
-}).catch(error => projectStatus(error.message));
+  return $("open-project").onclick(null, true, restoreSignal);
+}).catch(error => projectStatus(error.message)).finally(()=>{
+  if(restoringStudio){
+    restoringStudio.inert=false;
+    restoringStudio.removeAttribute("aria-busy");
+  }
+});
 
 showDetectedTitle();
 
+const acceptsAtsInput = enhanceMode && (!location.search || new URLSearchParams(location.search).get("from") === "ats");
 const incomingPosting = new URLSearchParams(location.search).get("posting");
 if (/^posting-[a-f0-9-]{36}$/.test(incomingPosting || "")) {
   const raw = sessionStorage.getItem(incomingPosting);
-  if (raw) {
-    const posting = JSON.parse(raw);
+  const posting=raw && JSON.parse(raw);
+  if (storageKey && posting?.account==="desk-applications:"+storageKey) {
     $("build-job").value = posting.description?.trim() || "";
     $("build-job").oninput();
     $("build-title").value = posting.title || "";
     $("job-url").value = posting.url || "";
+    editorNav?.select("setup");
     $("job-url").closest("details").open = true;
     if (!$("build-job").value && posting.url) $("fetch-job").click();
     sessionStorage.removeItem(incomingPosting);
@@ -1771,5 +2101,34 @@ if (/^posting-[a-f0-9-]{36}$/.test(incomingPosting || "")) {
   }
 }
 
-// Restore the initial disclosure when the browser reopens a cached builder page.
-
+// A Pro upgrade can return to the bare Enhance CV URL in the same tab.
+if (acceptsAtsInput) {
+  const input = takeAtsInput(storageKey);
+  if (input) {
+    const unreadable = input.unreadablePages?.length > 0;
+    const useCurrent = input.currentResume && resumeText(resume) === input.text;
+    $("build-source").value = useCurrent ? "current" : "cv";
+    if (!useCurrent) {
+      uploadPortrait=input.portrait || "";
+      $("cv-text").value = unreadable ? "" : input.text;
+      $("cv-text").dispatchEvent(new Event("input"));
+    }
+    $("build-job").value = $("job").value = input.job;
+    $("build-title").value = "";
+    $("build-title").placeholder = postingTitle(input.job) || "Optional title override";
+    $("job-url").value = input.url || "";
+    showBuildSource();
+    showSourceMatch();
+    showDetectedTitle();
+    renderAts();
+    editorNav?.select("setup");
+    buildPanel.open = true;
+    $("build-status").textContent = input.job
+      ? "Your checked résumé and job posting are ready. Choose a template to continue."
+      : "Your checked résumé is ready. Add a job posting to tailor it.";
+    if (unreadable || !input.text.trim()) {
+      $("build-status").textContent = "The checker could not read the full résumé. Upload a text-based copy or paste the complete résumé here to continue.";
+    }
+    history.replaceState(null, "", location.pathname);
+  }
+}

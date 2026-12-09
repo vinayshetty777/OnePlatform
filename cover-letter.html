@@ -6,12 +6,21 @@
 <title>Cover letter | One Platform</title>
 <link rel="stylesheet" href="/cv-assets/studio.css">
 <script type="module" src="/cv-assets/cover-letter.js"></script>
+<script type="module" src="/cv-assets/posting-history.js"></script>
 </head>
 <body>
 __PLATFORM_MENU__
 <main class="studio">
   <aside class="editor-pane" aria-label="Cover letter editor">
-    <details class="pane-section">
+    <div id="enhance-editor-nav" hidden>
+      <h1>Cover letter editor</h1>
+      <div class="editor-tabs" role="tablist" aria-label="Cover letter editing tools">
+        <button type="button" role="tab" id="editor-tab-setup" aria-controls="editor-tools-setup" aria-selected="true"><i aria-hidden="true" class="tab-paper"></i>Set up</button>
+        <button type="button" role="tab" id="editor-tab-edit" aria-controls="editor-tools-edit" aria-selected="false" tabindex="-1"><i aria-hidden="true" class="tab-lines"></i>Edit</button>
+        <button type="button" role="tab" id="editor-tab-review" aria-controls="editor-tools-review" aria-selected="false" tabindex="-1"><i aria-hidden="true" class="tab-check"></i>Review</button>
+      </div>
+    </div>
+    <details class="pane-section" id="letter-draft">
       <summary>Generate a cover letter</summary>
       <label>Upload your résumé<input id="cv-file" type="file" accept=".pdf,.docx,.txt"></label>
       <button id="use-saved" type="button" class="ghost">Use my saved résumé</button>
@@ -20,14 +29,16 @@ __PLATFORM_MENU__
       <label for="job-url">Job posting link</label>
       <div class="toolbar"><input id="job-url" type="url" placeholder="https://…" style="flex:1;min-width:0"><button id="fetch-job" type="button" class="ghost">Get description</button></div>
       <p id="job-link-status" class="status" role="status"></p>
-      <label>Job description<textarea id="job" rows="5" maxlength="9000" placeholder="Paste the description here, or read it from a job link above"></textarea></label>
+      <label>Job description<textarea data-posting-history autocomplete="off" id="job" rows="5" maxlength="__POSTING_LIMIT__" placeholder="Paste the description here, or read it from a job link above"></textarea></label>
       <button type="button" id="choose-letter">Compare letter templates</button><label>Letter length<select id="letter-length"><option value="full">100% · Full page</option><option value="three-quarter">75% · Three-quarter page</option><option value="half">50% · Half page</option></select></label>
+      <label>Letter language<select id="letter-language"><option value="en">English</option><option value="de">Deutsch</option><option value="original">Match my résumé</option>__DOCUMENT_LANGUAGES__</select></label>
       <button id="generate" type="button">Generate letter</button>
+      <button id="edit-letter" class="ghost" type="button" hidden>Edit paragraphs</button>
       <p id="draft-status" class="status" role="status"></p>
     </details>
-    <details class="pane-section">
+    <details class="pane-section" id="letter-style">
       <summary>Template and style</summary>
-      <button type="button" id="style-picker">Compare letter templates</button><fieldset id="letter-photo" hidden><legend>Optional portrait</legend><label>Photo<input type="file" id="letter-image" accept="image/jpeg,image/png,image/webp"></label><label>Position<select id="photo-side"><option>left</option><option>right</option></select></label><label>Shape<select id="photo-shape"><option>round</option><option>square</option></select></label><button type="button" id="clear-image">Remove photo</button></fieldset>
+      <button type="button" id="style-picker">Compare letter templates</button><details class="review-fold" id="letter-photo"><summary>Profile photo</summary><img id="photo-thumb" class="photo-thumb" alt="Selected cover letter portrait" hidden><label>Photo<input type="file" id="letter-image" accept="image/jpeg,image/png,image/webp"></label><label>Position<select id="photo-side"><option>left</option><option>right</option></select></label><label>Shape<select id="photo-shape"><option>round</option><option>square</option></select></label><button type="button" id="clear-image">Remove photo</button></details>
       <div class="two">
         <label>Accent colour<input id="accent" type="color" value="#1f5f5b"></label>
         <label>Paper<select id="paper"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>
@@ -36,24 +47,24 @@ __PLATFORM_MENU__
       </div>
     </details>
 
-    <details class="pane-section">
+    <details class="pane-section" id="letter-details">
       <summary>Letter details</summary>
       <div id="details"></div>
     </details>
 
-    <details class="pane-section">
+    <details class="pane-section" id="letter-body">
       <summary>Letter body</summary>
       <div id="body"></div>
     </details>
 
 
 
-    <details class="pane-section">
+    <details class="pane-section" id="letter-checks">
       <summary>Checks</summary>
       <div id="checks"></div>
     </details>
 
-    <details class="pane-section">
+    <details class="pane-section" id="letter-files">
       <summary>Save, import and export</summary>
       <p class="hint">Saved in this browser for your account. Export a JSON copy to back it up.</p>
       <div class="toolbar">
@@ -75,6 +86,7 @@ __PLATFORM_MENU__
       <button id="print" type="button">Print or save as PDF</button>
       <label>Preview size <select id="preview-size"><option value="actual">100% · Actual size</option><option value="page">Full page</option><option value="width">Fit width</option></select></label>
       <span id="save-status" class="status" role="status"></span>
+      <button id="retry-save" type="button" class="ghost" hidden>Retry save</button>
     </div>
     <p id="page-meta" class="page-meta no-print"></p>
     <div class="sheet-wrap">
@@ -85,6 +97,6 @@ __PLATFORM_MENU__
       </table>
     </div>
   </section>
-</main><dialog id="layout-dialog" aria-labelledby="picker-title"><header class="picker-head"><h2 id="picker-title">Compare cover letter templates</h2><button id="close-layout">Close</button></header><div class="picker-body"><div class="picker-library"><label>Show templates<select id="letter-filter"><option value="all">All templates</option><option value="photo">Supports photo</option></select></label><div id="gallery" class="gallery"></div></div><div class="picker-preview"><div class="picker-tools"><h3 id="layout-name"></h3><button id="use-layout">Use this template</button></div><div id="layout-paper"></div></div></div></dialog>
+</main><dialog id="layout-dialog" aria-labelledby="picker-title"><header class="picker-head"><h2 id="picker-title">Compare cover letter templates</h2><button id="close-layout">Close</button></header><div class="picker-body"><div class="picker-library"><label>Show templates<select id="letter-filter"><option value="all">All templates</option><option value="photo">Portrait layouts</option></select></label><div id="gallery" class="gallery"></div></div><div class="picker-preview"><div class="picker-tools"><h3 id="layout-name"></h3><button id="use-layout">Use this template</button></div><div id="layout-paper"></div></div></div></dialog>
 </body>
 </html>

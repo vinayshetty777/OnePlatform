@@ -1,4 +1,7 @@
+import {bindLanguagePicker} from "./document-language.mjs";
+import {extractCvText} from "/cv-assets/studio-ui.js";
 const get = id => document.getElementById(id);
+const outputLanguage=bindLanguagePicker(get("output-language"));
 const resume = get("resume"), job = get("jd"), result = get("result");
 const paper = get("paper"), status = get("status");
 const pageTarget = get("page-target");
@@ -336,54 +339,18 @@ for (const [layout, [name]] of Object.entries(CV_PRESETS)) {
   get("template-gallery").append(card);
 }
 
-async function extract(file) {
-  if (!file.size || file.size > 5 * 1024 * 1024) throw Error("Choose a nonempty file up to 5 MB.");
-  if (/\.txt$/i.test(file.name)) return file.text();
-  if (/\.docx$/i.test(file.name)) {
-    const {unzipSync,strFromU8} = await import("/cv-assets/zip.js");
-    const archive = unzipSync(new Uint8Array(await file.arrayBuffer()),{
-      filter: entry => entry.name === "word/document.xml" && entry.originalSize <= 2 * 1024 * 1024,
-    });
-    const data = archive["word/document.xml"];
-    if (!data) throw Error("This DOCX has no readable document text.");
-    const xml = new DOMParser().parseFromString(strFromU8(data),"application/xml");
-    const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-    return Array.from(xml.getElementsByTagNameNS(ns,"p"), paragraph =>
-      Array.from(paragraph.getElementsByTagNameNS(ns,"t"), node => node.textContent).join("")
-    ).join("\n");
-  }
-  if (/\.pdf$/i.test(file.name)) {
-    const pdfjs = await import("/cv-assets/pdf.js");
-    pdfjs.GlobalWorkerOptions.workerSrc = "/cv-assets/pdf-worker.js";
-    const loadingTask = pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,useWasm:false});
-    try {
-      const document = await loadingTask.promise;
-      if (document.numPages > 3) throw Error("Choose a PDF with up to 3 pages.");
-      const pages = [];
-      for (let i = 1; i <= document.numPages; i++) {
-        const page = await document.getPage(i);
-        const {items} = await page.getTextContent();
-        pages.push(items.map(item => (item.str || "") + (item.hasEOL ? "\n" : " ")).join("").trim());
-      }
-      return pages.join("\n");
-    } finally { await loadingTask.destroy(); }
-  }
-  throw Error("Choose a PDF, DOCX, or TXT file.");
-}
-
 get("upload").onchange = async event => {
   const input = event.target, file = input.files[0];
   if (!file) return;
   input.disabled = true;
   status.textContent = "Reading your résumé…";
   try {
-    const text = (await extract(file)).trim();
+    const text = (await extractCvText(file)).trim();
     if (!text) throw Error("No selectable text found. Paste the résumé or upload a text-based file.");
-    resume.value = text.slice(0,resume.maxLength);
+    if(text.length>resume.maxLength)throw Error("The résumé exceeds the input limit. No partial upload was used.");
+    resume.value = text;
     showKeywordMatch();
-    status.textContent = text.length > resume.maxLength
-      ? "Imported the first 24,000 characters. Review the text and include the sections you want to tailor."
-      : "Résumé imported. Review the extracted text before tailoring.";
+    status.textContent = "Résumé imported. Review the extracted text before tailoring.";
   } catch(error) {
     status.textContent = error.message || "Could not read the file. Try pasting the résumé.";
   } finally { input.value = ""; input.disabled = false; }
@@ -411,7 +378,7 @@ get("tailor-form").onsubmit = async event => {
       const response = await fetch("/api/draft",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({profile,job:description,kind:"resume",template:selectedTemplate,
-          language:get("output-language").value,pages:Number(pageTarget.value),keywords:postingTerms(description).map(term => term.label)}),
+          language:outputLanguage.read(),pages:Number(pageTarget.value),keywords:postingTerms(description).map(term => term.label)}),
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error || "Could not generate the draft.");

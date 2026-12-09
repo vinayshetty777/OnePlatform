@@ -1,9 +1,15 @@
+import {studioControls,reading,rehearsalTimer} from "/cv-assets/prep-studio.js";
+import {POSTING_LIMIT,projectPosting} from "./posting-context.mjs";
+import {practiceCases,levels,interviewLevel} from "/cv-assets/prep-library.js";
 import {validGuide} from "/cv-assets/interview-contract.mjs";
-import {extractCvText} from "/cv-assets/studio-ui.js";
+import {generatedText} from "./generated-text.mjs";
+import {applicationProject,loadDocument,createSaver,pushRemote,extractCvText} from "/cv-assets/studio-ui.js";
 import {sources,answerFor,starAnswer} from "/cv-assets/interview-answers.mjs";
 import {detectDomain, keywordMatch, keywordTokens, migrateResume, parseCv, postingCompany, postingTerms, postingTitle, resumeText} from "/cv-assets/studio-core.js";
 
 const $ = id => document.getElementById(id);
+let postingProject=applicationProject, ownerKey="";
+const syncSetup=studioControls(),resetClock=rehearsalTimer();
 const scenario = {
   data_analytics:["A dashboard metric falls suddenly. How would you distinguish a real change from a measurement issue?","Define the denominator, inspect the event stream and segment the change.","What result would make you change your recommendation?"],
   data_engineering:["A daily pipeline is late and downstream totals disagree. How would you recover it?","Trace one record from source to output. Discuss grain, checkpoints and safe replay.","How would you prove the backfill did not duplicate records?"],
@@ -21,13 +27,14 @@ const scenario = {
   education:["A group has very different starting levels. How would you teach a new concept and check understanding?","Describe an initial assessment, one adaptation and a way to check learning.","What would you change if half the group was still struggling?"],
   general:["You inherit a priority task with an unclear brief and a tight deadline. How do you proceed?","Clarify the outcome, identify dependencies and agree what can be delivered first.","Which assumption would you verify before committing?"]
 };
-let key="", guide=null, draft={}, index=0, busy=false, importedLink="";
+let key="", guide=null, draft={}, index=0, busy=false, importedLink="", archive=[];
 const status = text => { $("status").textContent=text; };
 function lock(value) {
   busy=value;
+  for(const id of ["track-grid","featured-roles","session-list"])$(id).inert=value;
   $("guide").inert=value;
   $("clear-practice").disabled=value;
-  for(const id of ["source","resume-file","resume","link","read","jd","role","build-guide"]) $(id).disabled=value;
+  for(const id of ["source","resume-file","resume","link","read","jd","role","employer","level","build-guide"]) $(id).disabled=value;
 }
 async function request(path, options) {
   const response=await fetch(path,options);
@@ -35,12 +42,16 @@ async function request(path, options) {
   if(!response.ok) throw Error(data.error || "Could not load this item. Try again.");
   return data;
 }
-function materials(){return {resume:$("resume").value.trim(),job:$("jd").value.trim(),role:$("role").value.trim()};}
+function materials(){return {resume:$("resume").value.trim(),job:$("jd").value.trim(),role:$("role").value.trim(),company:$("employer").value.trim(),level:$("level").value,link:$("link").value.trim()};}
 function fill(data){
   $("resume").value=String(data.resume || "").slice(0,30000);
-  $("jd").value=String(data.job || "").slice(0,12000);
+  $("jd").value=String(data.job || "").slice(0,POSTING_LIMIT);
   $("role").value=String(data.role || "").slice(0,140);
-  $("link").value=importedLink="";
+  $("employer").value=String(data.company||"").slice(0,140);
+  $("level").value=levels.includes(data.level)?data.level:"Mid-career";
+  $("link").value=/^https?:\/\//i.test(data.link||"")?String(data.link):"";
+  importedLink=$("jd").value?$("link").value:"";
+  syncSetup();
 }
 async function loadSource(value){
   if(!value) return;
@@ -48,22 +59,29 @@ async function loadSource(value){
   const item=await request(current?"/api/studio/resume":"/api/resume-projects?"+new URLSearchParams({name:value.slice(2)}));
   if(!item.document) throw Error("No saved résumé here yet. Paste your experience or use a job description.");
   const doc=migrateResume(item.document);
-  const resume=resumeText(doc);
-  if(!doc.personal.name && !doc.summary && !doc.sections.some(s=>s.items?.length || s.text?.trim())) throw Error("This résumé is empty. Choose another or paste your experience.");
+  const hasContent=doc.personal.name || doc.summary || doc.sections.some(s=>s.items?.length || s.text?.trim());
+  const resume=hasContent?resumeText(doc):"";
+  if(!item.workspace && !doc.personal.name && !doc.summary && !doc.sections.some(s=>s.items?.length || s.text?.trim())) throw Error("This résumé is empty. Choose another or paste your experience.");
   if(current){
     $("resume").value=resume.slice(0,30000);
     if(!$("role").value && !$("jd").value) $("role").value=doc.personal.headline || "";
-  }else fill({resume,job:item.job || item.matchJob,role:doc.personal.headline});
+  }else {
+    const posting=projectPosting(item);
+    fill({resume:resume || item.cv,job:posting.description,role:posting.title || doc.personal.headline,company:posting.company,
+      link:posting.url,level:posting.seniority?interviewLevel(posting.seniority,posting.title):undefined});
+  }
+  syncSetup();
   status("Résumé loaded. Review the materials and build your guide.");
 }
 async function readPosting(){
   const url=$("link").value.trim();
   if(!url) throw Error("Enter a public job posting link first.");
-  const result=await request("/api/job-text",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+  const result=await request("/api/job-text",{method:"POST",headers:{"Content-Type":"application/json",...(ownerKey?{"X-Workspace-Account":ownerKey}:{})},body:JSON.stringify({url,project:postingProject})});
   if(!result.text?.trim()) throw Error("No description was found. Paste the posting below.");
-  $("jd").value=result.text.trim().slice(0,12000);
+  $("jd").value=result.text.trim().slice(0,POSTING_LIMIT);
   $("role").value=postingTitle(result.text,result.title) || "";
-  importedLink=url;status("Description loaded. You can edit it before practicing.");
+  if(!$("employer").value.trim())$("employer").value=result.company || postingCompany(result.text) || "";
+  syncSetup();importedLink=url;status(result.truncated?"Imported the first 24,000 characters. Review the requirements against the employer posting.":"Description loaded. You can edit it before practicing.");
 }
 function excerpts(text,terms) {
   const rows=text.split(/\n+|(?<=[.!?])\s+/).map(s=>s.trim().replace(/^[\s•*-]+/,""))
@@ -104,7 +122,7 @@ function makeGuide(data){
     questions.splice(3,0,[label,prompt,cue,follow,example]);
   }
   const coverage = resume && job ? keywordMatch(resume,job) : null;
-  return {role,company:postingCompany(job),requirements,examples,questions,coverage,source:sources(resume,job)};
+  return {role,company:data.company || postingCompany(job),requirements,examples,questions,coverage,source:sources(resume,job)};
 }
 function lines(id,title,items,empty){
   const heading=document.createElement("h3");heading.textContent=title;
@@ -114,10 +132,28 @@ function lines(id,title,items,empty){
 }
 const review=["I answered the question directly.","I explained my own reasoning or contribution.","I included an outcome, a check, or a specific next step."];
 function notes(){return draft.notes[index] ||= {answer:"",checks:[]};}
+let workspaceSaver;
 function save(){
+  if(workspaceSaver){workspaceSaver(draft);return;}
   if(!key){$("saved").textContent="Practice is available for this visit.";return;}
   try{localStorage.setItem(key,JSON.stringify(draft));$("saved").textContent="Practice saved on this device.";}
   catch{$("saved").textContent="Device storage is unavailable. Keep a copy of your notes.";}
+}
+function sessionId(d){return d?.sessionId || JSON.stringify(d?.data);}
+function stash(previous){
+  if(!key || workspaceSaver || !previous?.data)return;
+  archive=[previous,...archive.filter(x=>sessionId(x)!==sessionId(previous))].slice(0,4);
+  try{localStorage.setItem(key+":archive",JSON.stringify(archive));}catch{}
+}
+function renderShelf(){
+  const entries=archive.filter(x=>x?.data && sessionId(x)!==sessionId(draft));
+  $("previous-sessions").hidden=!entries.length;
+  $("session-list").replaceChildren(...entries.map(entry=>{
+    const b=document.createElement("button");b.type="button";
+    b.textContent=[entry.data.role || postingTitle(entry.data.job) || "Saved interview",entry.data.company,entry.data.level].filter(Boolean).join(" · ");
+    b.onclick=()=>{stash(draft);draft=structuredClone(entry);fill(draft.data);render();save();location.hash="practice";};
+    return b;
+  }));
 }
 function progress(){
   const done=guide.questions.filter((q,i)=>draft.notes[i]?.answer?.trim() && draft.notes[i]?.checks?.length===review.length).length;
@@ -130,16 +166,23 @@ function standardAnswer(item){
   $("posting-excerpt").hidden=!quotesPosting;
   $("posting-excerpt").textContent=quotesPosting ? cue : "";
   $("cue").textContent=quotesPosting ? "Describe your first step and a similar problem you have worked on." : cue;$("follow").textContent="Follow-up: "+follow;
+  const modelApproach=generatedText(item[6]);
+  if(modelApproach){
+    $("example").hidden=false;$("sample-heading").textContent="Example approach";
+    $("star").hidden=true;$("spoken").hidden=false;$("spoken").textContent=modelApproach;
+    $("coach").textContent="";$("citations").hidden=true;return modelApproach;
+  }
+  $("citations").hidden=false;
   const answer=answerFor(guide.questions[index],guide.source,guide.role);
   const star=starAnswer(guide.questions[index],answer.fact);
-  const startingNotes=star ? star.map(s=>s.label+": "+s.text).join("\n\n") : answer.spoken;
+  const startingNotes=star ? star.map(s=>s.label+": "+generatedText(s.text)).join("\n\n") : answer.spoken;
   $("sample-heading").textContent=star?.length ? "Sample STAR answer" : "Sample answer";
   $("example").hidden=!startingNotes;
   $("star").replaceChildren();
   for(const part of star || []){
     const term=document.createElement("dt"),detail=document.createElement("dd");
     term.textContent=part.label;
-    detail.textContent=part.text;
+    detail.textContent=generatedText(part.text);
     $("star").append(term,detail);
   }
   $("star").hidden=!star;
@@ -152,12 +195,13 @@ function standardAnswer(item){
   return startingNotes;
 }
 function question(){
+  resetClock();$("citations").hidden=false;
   const item=guide.questions[index];
   const generated=!Array.isArray(item);
   const title=generated ? item.question : item[1];
   $("question-index").value=String(index);
   $("round").textContent=`Question ${index+1} of ${guide.questions.length}`+(generated?"":" · "+item[0]);
-  $("prompt").textContent=title;
+  $("prompt").textContent=generatedText(title);
   for(const id of ["guidance","example","citations","self-review"]) $(id).open=false;
   $("guidance").hidden=generated;
   let startingNotes;
@@ -167,10 +211,10 @@ function question(){
     $("sample-heading").textContent="Sample answer in my own voice";
     $("star").hidden=true;
     $("spoken").hidden=false;
-    $("spoken").textContent=item.answer;
+    $("spoken").textContent=generatedText(item.answer);
     $("resume-source").textContent=item.resumeEvidence ? "Résumé: “"+item.resumeEvidence+"”" : "Hypothetical approach to a role requirement.";
     $("job-source").textContent="Job description: “"+item.jobEvidence+"”";
-    startingNotes=item.answer;
+    startingNotes=$("spoken").textContent;
   }else{
     startingNotes=standardAnswer(item);
   }
@@ -189,10 +233,17 @@ function question(){
 function render(){
   guide=makeGuide(draft.data);
   if(draft.version===2) guide.questions=draft.aiQuestions;
-  else if(draft.aiQuestions?.length) guide.questions.push(...draft.aiQuestions);
+  else if(draft.studio){
+    const original=guide.questions;
+    const cases=practiceCases(guide.role,guide.company,draft.data.level,guide.requirements[0]);
+    const drills=original.filter(q=>!["Introduction","Role fit","Role exercise","Evidence","Collaboration","Reflection","Your questions"].includes(q[0]));
+    guide.questions=[cases[0],cases[1],...drills.slice(0,1),original[0],original.find(q=>q[0]==="Evidence"),
+      cases[2],original.find(q=>q[0]==="Collaboration"),cases[3],original.find(q=>q[0]==="Reflection"),original.at(-1)];
+  }else if(draft.aiQuestions?.length) guide.questions.push(...draft.aiQuestions);
+  reading("session-reading",guide.role,guide.company);renderShelf();
   index=Math.min(draft.index || 0,guide.questions.length-1);
   $("resume-practice").hidden=false;$("heading").textContent=guide.role;
-  $("context").textContent=[guide.company,guide.questions.length+" practice questions",draft.aiQuestions?.length && draft.aiQuestions.length+" tailored by "+draft.model].filter(Boolean).join(" · ");
+  $("context").textContent=[guide.company,draft.data.level,guide.questions.length+" practice questions",draft.aiQuestions?.length && draft.aiQuestions.length+" tailored by "+draft.model].filter(Boolean).join(" · ");
   $("brief").replaceChildren();lines("brief","Priorities from the posting",guide.requirements,"Add the job description to see specific responsibilities here.");
   lines("brief","Examples to prepare",guide.examples,"Add your résumé or project notes to connect your answers to real work.");
   if(guide.coverage?.missing.length) {
@@ -219,39 +270,34 @@ $("resume-file").onchange=e=>act(async()=>{
     const text=(await extractCvText(file)).trim();
     if(text.length<25)throw Error("Too little readable text. Paste the résumé text below.");
     $("resume").value=text.slice(0,30000);$("source").value="";
-    status(text.length>30000?"Loaded the first 30,000 characters. Review the text before building.":"Résumé loaded. Review the text, then build your guide.");
+    syncSetup();status(text.length>30000?"Loaded the first 30,000 characters. Review the text before building.":"Résumé loaded. Review the text, then build your guide.");
   }finally{$("resume-file").value="";}
 });
 $("read").onclick=()=>act(readPosting);
 $("source").onchange=()=>act(()=>loadSource($("source").value));
-$("build-guide").onclick=()=>act(async()=>{
-  if($("link").value.trim() && ($("link").value.trim()!==importedLink || !$("jd").value.trim())) await readPosting();
-  const data=materials();if(Math.max(data.resume.length,data.job.length)<25) throw Error("Add at least one sentence about your experience or the role.");
-  if(JSON.stringify(data)!==JSON.stringify(draft.data)) {
-    if(guide && Object.values(draft.notes).some(n=>n.answer || n.checks.length) && !confirm("Replace this practice guide and its notes with a guide for the new materials?"))return;
-    draft={data,index:0,notes:{}};
-  }
-  let message="Guide ready.";
-  if(data.resume.length>=25 && data.job.length>=25 && draft.version!==2){
-    status("Reading your résumé and the role requirements to write interview questions…");
-    try {
+$("target-form").onsubmit=event=>{event.preventDefault();act(async()=>{
+  if($("link").value.trim() && $("link").value.trim()!==importedLink)await readPosting();
+  const data=materials();
+  if(data.role.length<2 && Math.max(data.resume.length,data.job.length)<25)throw Error("Enter a role, add a posting or load your résumé to start.");
+  const same=JSON.stringify(data)===JSON.stringify(draft.data);
+  if(!same && workspaceSaver && Object.values(draft.notes||{}).some(n=>n.answer || n.checks?.length) &&
+      !confirm("Replace the practice notes in this application with a new session?"))return;
+  const next=same?structuredClone(draft):{sessionId:crypto.randomUUID(),studio:true,data,index:0,notes:{}};
+  let message="Your practice session is ready.";
+  if(data.resume.length>=25 && data.job.length>=25 && next.version!==2){
+    status("Writing questions from your résumé and posting…");
+    try{
       const result=await request("/api/draft",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({kind:"interview",profile:data.resume,job:data.job,role:data.role})});
+        body:JSON.stringify({kind:"interview",profile:data.resume,job:data.job,role:data.role,company:data.company,level:data.level})});
       if(result.version!==2 || !validGuide({questions:result.questions},data.resume,data.job))throw Error("Incomplete interview guide.");
-      if(Object.values(draft.notes).some(n=>n.answer || n.checks.length) &&
-          !confirm("Replace the current practice questions and notes with your new tailored interview?"))return;
-      draft.notes={};
-      draft.version=2;
-      draft.aiQuestions=result.questions;
-      draft.model=result.model;
-      draft.index=0;
-      message="Your tailored questions are ready.";
-    }catch(error){
-      message="Showing the offline practice guide. Agent answers are unavailable. "+error.message;
-    }
+      if(same && Object.values(next.notes).some(n=>n.answer || n.checks?.length) && !confirm("Replace your current questions and notes with tailored questions?"))return;
+      Object.assign(next,{notes:{},version:2,aiQuestions:result.questions,model:result.model,index:0});
+      message="Your questions are ready. Each sample answer includes its supporting evidence.";
+    }catch(error){message="Role practice is ready. Tailored answers are unavailable. "+error.message;}
   }
-  render();save();status("");$("practice-status").textContent=message;location.hash="practice";
-});
+  if(!same)stash(draft);
+  draft=next;render();save();status("");$("practice-status").textContent=message;location.hash="practice";
+});};
 function go(i){index=i;draft.index=i;question();save();$("prompt").focus();}
 $("question-index").onchange=e=>go(Number(e.target.value));
 $("prev").onclick=()=>go(index-1);$("next").onclick=()=>go(index+1);
@@ -259,13 +305,47 @@ $("answer").oninput=e=>{notes().answer=e.target.value;$("use-answer").disabled=B
 
 await act(async()=>{
   const account=await document.querySelector(".op-header")?.accountReady;
+  ownerKey=account?.storageKey || "";
   if(account?.storageKey)key="interview-practice:"+account.storageKey;
-  if(key)try{
+  if(key && !applicationProject)try{const saved=JSON.parse(localStorage.getItem(key+":archive")||"[]");if(Array.isArray(saved))archive=saved.filter(x=>x?.data && x?.notes).slice(0,4);}catch{}
+  if(applicationProject && key){
+    key+="|"+applicationProject;
+    const stored=await loadDocument("prep",key,x=>x,()=>null);
+    workspaceSaver=createSaver("prep",key,text=>{$("saved").textContent=text;});
+    if(stored.doc?.data && stored.doc?.notes){draft=stored.doc;fill(draft.data);render();}
+  }else if(key)try{
     const previous=JSON.parse(localStorage.getItem(key));
     if(previous?.data && previous.notes){draft=previous;fill(draft.data);render();}
   }catch{draft={};guide=null;}
+  renderShelf();
   const params=new URLSearchParams(location.search);
+  const fromSearch=params.has("listing") || params.has("role");
+  if(fromSearch && !(guide && location.hash==="#practice")){
+    const token=params.get("listing");
+    let selected;
+    if(account?.storageKey && token)try{
+      const recent=JSON.parse(localStorage.getItem("prep-postings:desk-applications:"+account.storageKey)||"[]");
+      selected=recent.find(p=>p.token===token && p.expires>Date.now());
+    }catch{}
+    if(selected){
+      const level=interviewLevel(selected.level,selected.title);
+      let posting={title:selected.title,company:selected.company,description:selected.job,url:selected.link};
+      try{
+        const headers={"Content-Type":"application/json","X-Workspace-Account":ownerKey};
+        postingProject=selected.project || (await request("/api/application",{method:"POST",headers,body:JSON.stringify({...posting,location:selected.location,source:selected.source,seniority:selected.level})})).project;
+        const project=await request("/api/resume-projects?"+new URLSearchParams({name:postingProject}),{headers});
+        posting=projectPosting(project);
+      }catch{ /* The search result remains available if account storage is temporarily offline. */ }
+      fill({role:posting.title,company:posting.company,job:posting.description,link:posting.url,level});
+      if(/^\/(?:germany|india|us|[a-z]{2})(?:\?|$)/.test(selected.back || ""))$("back-jobs").href=selected.back;
+      status(posting.description?"Posting loaded from your search.":"Role loaded. You can practise now or read the employer posting.");
+    }else{
+      fill({role:params.get("role"),company:params.get("company")});
+      if(token)status("The saved posting expired. You can practise by role or return to Job Search for the description.");
+    }
+  }
   if(params.get("from")==="resume" && key){
+    $("materials-input").open=true;
     const handoff="interview-handoff:"+account.storageKey;
     const raw=sessionStorage.getItem(handoff);
     if(raw){fill(JSON.parse(raw));sessionStorage.removeItem(handoff);status("Your current résumé is ready. Review the materials and build your guide.");}
@@ -273,9 +353,12 @@ await act(async()=>{
   const projects=await request("/api/resume-projects");
   for(const p of projects.projects || [])if(!p.auto_apply)$("source").add(new Option(p.name,"p:"+p.name));
   if(params.has("project")){
+    $("materials-input").open=true;
     const id="p:"+params.get("project");
     if(!Array.from($("source").options).some(o=>o.value===id))throw Error("That saved project could not be found.");
-    $("source").value=id;await loadSource(id);
+    $("source").value=id;
+    if(!applicationProject || !draft.data)await loadSource(id);
+    if(applicationProject)return;
     params.delete("project");
     history.replaceState(null,"",location.pathname+(params.size?"?"+params:""));
   }
@@ -284,7 +367,7 @@ await act(async()=>{
 function showView(focus=false){
   const practice=Boolean(guide && location.hash==="#practice");
   if(!guide && location.hash==="#practice") history.replaceState(null,"",location.pathname+location.search);
-  $("materials").hidden=practice;
+  resetClock();$("materials").hidden=practice;
   $("setup-banner").hidden=practice;
   $("practice-view").hidden=!practice;
   if(focus){
@@ -295,9 +378,11 @@ function showView(focus=false){
 window.addEventListener("hashchange",()=>showView(true));
 showView();
 
-$("clear-practice").onclick=()=>{
+$("clear-practice").onclick=async()=>{
   if(!confirm("Clear this guide, its source text and your practice notes from this device?"))return;
-  try { if(key)localStorage.removeItem(key); } catch { status("Could not clear the saved guide on this device.");return; }
-  guide=null;draft={};index=0;fill({});$("source").value="";$("resume-practice").hidden=true;$("practice-status").textContent="";location.hash="materials";
+  try { if(workspaceSaver){workspaceSaver.cancel();await pushRemote("prep",null);} if(key)localStorage.removeItem(key); } catch { status("Could not clear the saved guide on this device.");return; }
+  archive=archive.filter(x=>sessionId(x)!==sessionId(draft));
+  if(key && !workspaceSaver)try{localStorage.setItem(key+":archive",JSON.stringify(archive));}catch{}
+  guide=null;draft={};index=0;fill({});renderShelf();$("source").value="";$("resume-practice").hidden=true;$("practice-status").textContent="";location.hash="materials";
   $("answer").value="";status("Practice cleared.");
 };

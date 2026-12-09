@@ -1,0 +1,36 @@
+// Only public job listings and provider positions enter this cache. Account and
+// résumé data stay outside it. Continuations are tied to the exact search.
+const local=new Map(), pending=new Map();
+async function read(key){
+  const hit=local.get(key);
+  if(hit && hit.expires>Date.now())return hit.value;
+  local.delete(key);
+  try{return await (await globalThis.caches?.default?.match(key))?.json();}catch{return undefined;}
+}
+async function write(key,value,seconds){
+  local.set(key,{value,expires:Date.now()+seconds*1000});
+  if(local.size>240)local.delete(local.keys().next().value);
+  try{await globalThis.caches?.default?.put(key,Response.json(value,{headers:{"Cache-Control":"public, max-age="+seconds}}));}catch{/* The isolate can still serve the cached page. */}
+}
+export async function regionalJobPage(origin,query,after,fetchPage){
+  if(after && !/^[a-f0-9-]{36}$/.test(after))return {status:400,error:"Invalid search continuation."};
+  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(query)));
+  const prefix=origin+"/regional-cache/v1/"+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")+"/";
+  const key=prefix+"page/"+(after||"first");
+  const cached=await read(key);
+  if(cached)return cached;
+  if(pending.has(key))return pending.get(key);
+  const task=(async()=>{
+    const state=after?await read(prefix+"position/"+after):null;
+    if(after && !state)return {status:410,error:"This search has expired. Search again to refresh the results."};
+    const {pageState,...result}=await fetchPage(state);
+    if(!result.checked)return {status:503,error:result.warnings?.[0] || "The job sources did not respond. Please retry."};
+    const next=pageState?crypto.randomUUID():null;
+    if(next)await write(prefix+"position/"+next,pageState,1800);
+    const page={...result,next,total:result.jobs.length};
+    await write(key,page,result.failed?60:300);
+    return page;
+  })();
+  pending.set(key,task);
+  try{return await task;}finally{pending.delete(key);}
+}

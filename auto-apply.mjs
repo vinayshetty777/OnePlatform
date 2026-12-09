@@ -57,7 +57,6 @@ function saveSettings() {
   values.aiLetters = $("aa-ai-letters").checked;
   values.germanLetters = $("aa-german-letters").checked;
   values.levels = [...document.querySelectorAll("[name=aa-level]:checked")].map(box => box.value);
-  values.summary = $("aa-summary").checked;
   localStorage.setItem(settingsKey, JSON.stringify(values));
   saveToServer();
 }
@@ -70,7 +69,6 @@ function loadSettings() {
     $("aa-remote").checked = Boolean(values.remote);
     $("aa-skip-german").checked = Boolean(values.skipGerman);
     $("aa-daily").checked = Boolean(values.daily);
-    if (values.summary !== undefined) $("aa-summary").checked = Boolean(values.summary);
     if (values.similar !== undefined) $("aa-similar").checked = Boolean(values.similar);
     $("aa-related").checked = Boolean(values.related);
     if (values.aiLetters !== undefined) $("aa-ai-letters").checked = Boolean(values.aiLetters);
@@ -93,7 +91,7 @@ function currentSettings() {
 function serverSettings() {
   return {...currentSettings(), countries: countries(), city: $("aa-city").value, area: $("aa-area").value, remote: $("aa-remote").checked,
     mode: mode(), consent: $("aa-consent").checked, aiLetters: $("aa-ai-letters").checked, germanLetters: $("aa-german-letters").checked,
-    base: $("aa-base").value, summary: $("aa-summary").checked};
+    base: $("aa-base").value};
 }
 let serverTimer;
 function saveToServer() {

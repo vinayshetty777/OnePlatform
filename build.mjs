@@ -1,6 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import {POSTING_LIMIT} from "./posting-context.mjs";
 
+import {languageChoices} from "./document-language.mjs";
+const languageOptions=languageChoices().map(([code,name])=>`<option value="${code}">${name.replaceAll("&","&amp;").replaceAll("<","&lt;")}</option>`).join("") + '<option value="other">Other language code…</option>';
 const root = new URL("./", import.meta.url);
 const geography = await readFile(new URL("job-geo.mjs",root),"utf8");
 const contract = await readFile(new URL("interview-contract.mjs",root),"utf8");
@@ -8,8 +11,11 @@ const workerSource = (await readFile(new URL("worker.mjs", root), "utf8"))
   .replace('import * as InterviewContract from "./interview-contract.mjs";', () => "const InterviewContract = (() => {" + contract.replace(/^export /gm,"") + ";return {questionList, validGuide};})();")
   .replace(/^import .* from "\.\/job-geo\.mjs";/m, () => geography.replace(/^export \{.*\};$/m,""));
 // The shared résumé code also runs in the Worker (for the daily auto-apply run), wrapped so its names stay private.
-const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8")).replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
-const coreExports = ["atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
+const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8"))
+  .replace(/^import .* from "\.\/generated-text\.mjs";/m,"")
+  .replace(/^import .* from "\.\/document-language\.mjs";/m,"")
+  .replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
+const coreExports = ["coverReference","jobStrengths","postingCompany","postingTitle","translateDoc","emptyResume","atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
 // Stop the build if the Worker calls a shared function that is not in the list above (it would fail at run time).
 const notBundled = [...new Set([...workerSource.matchAll(/StudioCore\.([A-Za-z_$][\w$]*)/g)].map(m => m[1]))].filter(name => !coreExports.includes(name));
 if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions missing from coreExports in build.mjs: " + notBundled.join(", "));
@@ -17,13 +23,17 @@ const source = ["const StudioCore = (() => {", coreSource, "return {" + coreExpo
 const auth = await readFile(new URL("email-auth.mjs", root), "utf8");
 const brandMark = await readFile(new URL("brand-mark.svg", root), "utf8");
 const menu = (await readFile(new URL("platform-menu.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
+const cityField = await readFile(new URL("city-picker.html",root),"utf8");
 async function toolPage(file) {
-  const html = await readFile(new URL(file, root), "utf8");
-  return html.replace("__PLATFORM_MENU__", () => menu);
+  let html = await readFile(new URL(file, root), "utf8");
+  if(html.includes("__CITY_PICKER__"))html=html.replace("__CITY_PICKER__",()=>cityField)
+    .replace("</head>",'<link rel="stylesheet" href="/cv-assets/city-picker.css"></head>');
+  return html.replace("__DOCUMENT_LANGUAGES__",()=>languageOptions).replaceAll("__POSTING_LIMIT__",String(POSTING_LIMIT)).replace("__PLATFORM_MENU__", () => menu);
 }
 const page = await toolPage("index.html");
 const profile = await toolPage("profile.html");
 const freeAts=await toolPage("ats-free.html"), plans=await toolPage("plans.html");
+const toolOverview=await toolPage("tool-overview.html");
 const home = await toolPage("home.html");
 const landing = (await readFile(new URL("landing.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
 const welcome = await readFile(new URL("welcome.html", root), "utf8");
@@ -35,21 +45,34 @@ const atsCheckerPage = await toolPage("ats-checker.html");
 const copilotPrivacyPage = await readFile(new URL("copilot-privacy.html", root), "utf8");
 const cvPresets = JSON.parse((await readFile(new URL("cv-presets.json", root), "utf8")).replace(/^﻿/, ""));
 const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
+  "document-language.mjs":"document-language.mjs",
   "cv.css": "cv.css",
   "cv.js": "cv.mjs",
   "studio.css": "studio.css",
+  "tool-overview.css":"tool-overview.css",
+  "pricing-access.js":"pricing-access.mjs",
   "cv-review.js": "cv-review.mjs",
   "cv-pages.js": "cv-pages.mjs",
   "paged.js": "node_modules/pagedjs/dist/paged.min.js",
+  "posting-history.js":"posting-history.mjs",
+  "posting-context.mjs":"posting-context.mjs",
   "studio-ui.js": "studio-ui.mjs",
   "studio-core.js": "studio-core.mjs",
+  "generated-text.mjs": "generated-text.mjs",
   "resume-builder.js": "resume-builder.mjs",
   "cover-letter.js": "cover-letter.mjs",
   "job-geo.js": "job-geo.mjs",
+  "countries.mjs": "countries.mjs",
+  "city-picker.js": "city-picker.mjs",
+  "city-picker.css": "city-picker.css",
+  "prep-library.js":"prep-library.mjs",
+  "prep-studio.js":"prep-studio.mjs",
+  "interview-studio.css":"interview-studio.css",
   "interview-prep.js": "interview-prep.mjs",
   "interview-answers.mjs": "interview-answers.mjs",
   "interview-contract.mjs": "interview-contract.mjs",
   "section-agent.js":"section-agent.mjs",
+  "ats-handoff.js":"ats-handoff.mjs",
   "ats-upload.js":"ats-upload.mjs",
   "ats-free.js":"ats-free.mjs",
   "ats-checker.js": "ats-checker.mjs",
@@ -59,18 +82,35 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "pdf-worker.js": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
   "zip.js": "node_modules/fflate/esm/browser.js",
 }).map(async ([name, path]) => [name, await readFile(new URL(path, root), "utf8")])));
+const cityDirectory=JSON.parse(await readFile(new URL("data/job-cities.json",root),"utf8"));
+for(const [country,regions] of Object.entries(cityDirectory)){
+  cvAssets["cities-"+country+".json"]=JSON.stringify({
+    attribution:"City and region names adapted from GeoNames (https://www.geonames.org/).",
+    license:"https://creativecommons.org/licenses/by/4.0/",regions
+  });
+}
+cvAssets["city-picker.js"]=cvAssets["city-picker.js"].replace('from "./job-geo.mjs"', 'from "./job-geo.js"');
 cvAssets["interview-answers.mjs"] = cvAssets["interview-answers.mjs"].replace('from "./studio-core.mjs"', 'from "./studio-core.js"');
+cvAssets["studio-ui.js"] = cvAssets["studio-ui.js"].replace('from "./studio-core.mjs"', 'from "./studio-core.js"');
 cvAssets["cv.js"] = "const CV_PRESETS = " + JSON.stringify(cvPresets) + ";\n" + cvAssets["cv.js"];
 const assetTags = Object.fromEntries(Object.entries(cvAssets).map(([name,content]) =>
   [name, '"' + createHash("sha256").update(content).digest("hex") + '"']));
 await mkdir(new URL("dist/server/", root), { recursive: true });
+await writeFile(new URL("dist/server/countries.mjs",root),cvAssets["countries.mjs"]);
+await writeFile(new URL("dist/server/posting-context.mjs",root),cvAssets["posting-context.mjs"]);
+await writeFile(new URL("dist/server/generated-text.mjs",root),cvAssets["generated-text.mjs"]);
+await writeFile(new URL("dist/server/regional-search.mjs",root),await readFile(new URL("regional-search.mjs",root)));
 await writeFile(new URL("dist/server/ats-rules.mjs",root),await readFile(new URL("ats-rules.mjs",root)));
 await writeFile(new URL("dist/server/section-agent.mjs",root),await readFile(new URL("section-agent.mjs",root)));
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
+await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
+await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
+for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
+await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));
 await writeFile(new URL("dist/server/index.js", root),
-  source + "\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
-  ";\nconst CV_PAGE = " + JSON.stringify(cv) + ";\nconst RESUME_BUILDER_PAGE = " + JSON.stringify(resumeBuilderPage) +
+  source + "\nconst SUPPORT_PAGE="+JSON.stringify(await toolPage("support.html"))+";\nconst PRIVACY_DE="+JSON.stringify(await readFile(new URL("privacy-de.html",root),"utf8"))+";const PRIVACY_EN="+JSON.stringify(await readFile(new URL("privacy-en.html",root),"utf8"))+";\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
+  ";\nconst TOOL_OVERVIEW_PAGE = " + JSON.stringify(toolOverview) + ";\nconst CV_PAGE = " + JSON.stringify(cv) + ";\nconst RESUME_BUILDER_PAGE = " + JSON.stringify(resumeBuilderPage) +
   ";\nconst COVER_LETTER_PAGE = " + JSON.stringify(coverLetterPage) + ";\nconst INTERVIEW_PREP_PAGE = " + JSON.stringify(interviewPrepPage) + ";\nconst ATS_CHECKER_PAGE = " + JSON.stringify(atsCheckerPage) +
   ";\nconst COPILOT_PRIVACY_PAGE = " + JSON.stringify(copilotPrivacyPage) +
   ";\nconst CV_ASSETS = " + JSON.stringify(cvAssets) + ";\nconst CV_ASSET_TAGS = " + JSON.stringify(assetTags) + ";\nconst CV_PRESETS = " + JSON.stringify(cvPresets) + ";\n");

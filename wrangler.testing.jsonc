@@ -3,6 +3,7 @@
 	"main": "dist/server/index.js",
 	"compatibility_date": "2026-06-01",
 	"workers_dev": true,
+	"triggers": {"crons":["*/15 * * * *"]},
 	"build": {
 		"command": "node build.mjs"
 	},

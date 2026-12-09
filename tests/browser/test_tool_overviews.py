@@ -1,0 +1,126 @@
+"""Exercise the tool previews, market selection and paid workspace with disposable accounts."""
+from ats_fixture import worker, sign_in, subscribe
+from playwright.sync_api import sync_playwright, expect
+from urllib.parse import urlparse, parse_qs
+import os
+
+
+with worker() as (base, db), sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="msedge")
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.goto(base)
+    def assert_prices(market):
+        expect(page.locator(".guide-prices")).to_have_count(1)
+        expect(page.locator(".guide-prices")).to_have_attribute("data-market", market)
+        expect(page.locator(".guide-plan")).to_have_count(4 if market == "IN" else 3)
+        expect(page.locator(".guide-plan").first).to_contain_text("₹399" if market == "IN" else "€17.99" if market == "INTL" else "17,99")
+        expect(page.locator(".guide-prices")).not_to_contain_text("€" if market == "IN" else "₹")
+
+    assert_prices("INTL")
+    picker = page.get_by_label("See prices for your country")
+    expect(picker).to_have_value("")
+    picker.select_option("fr")
+    page.wait_for_url("**/#guide-pricing")
+    expect(picker).to_have_value("fr")
+    page.goto(base + "/register")
+    expect(page.locator("#country")).to_have_value("fr")
+    page.goto(base)
+    picker.select_option("germany")
+    assert_prices("DE")
+    picker.select_option("india")
+    assert_prices("IN")
+    page.reload()
+    assert_prices("IN")
+    page.get_by_text("Tools", exact=True).first.click()
+    page.locator(".visitor-tools").get_by_role("link", name="Enhance CV").click()
+    paths = [("/enhance-cv", "Enhance CV"), ("/cover-letter", "Cover Letter"),
+             ("/resume-builder", "Fresh Resume Builder"), ("/jobs", "Job Search")]
+    for path, name in paths:
+        page.locator(".op-menu-toggle").click()
+        page.locator("#op-main-menu").get_by_role("link", name=name, exact=True).click()
+        assert urlparse(page.url).path == path
+        expect(page.locator(".guide-name")).to_have_text(name)
+        preview = page.locator(".guide-paper:visible")
+        before = preview.inner_html()
+        page.locator('.guide-example input:not(:checked)').check()
+        assert preview.inner_html() != before
+        assert_prices("IN")
+        expect(page.locator(".guide-plan:visible")).to_have_count(4)
+        expect(page.locator(".guide-plan:visible").nth(2)).to_contain_text("8 months")
+        expect(page.locator(".guide-plan:visible").nth(2)).to_contain_text("2,552")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert not page.locator("#cv-text,#job-search,#signout").count()
+    page.get_by_role("link", name="Review 8-month plan in India").click()
+    assert urlparse(page.url).path == "/login"
+    assert parse_qs(urlparse(page.url).query)["next"] == ["/plans?market=IN&months=8"]
+    page.goto(base + "/register")
+    expect(page.locator("#country")).to_have_value("india")
+
+    sign_in(page.context, base, db, "new-customer")
+    page.goto(base + "/cover-letter")
+    assert_prices("DE")
+    page.goto(base + "/plans?market=IN&months=8")
+    expect(page.locator("#offers article")).to_have_count(3)
+    expect(page.locator("#offers")).not_to_contain_text("₹")
+    expect(page.locator("#offers .selected")).to_have_count(0)
+    page.goto(base + "/profile#settings")
+    expect(page.get_by_label("Billing country",exact=True)).to_have_value("Germany")
+    expect(page.locator("#market")).to_have_attribute("readonly","")
+    for path in ["/india", "/enhance-cv", "/cover-letter", "/resume-builder"]:
+        page.goto(base + path)
+        assert_prices("DE")
+        expect(picker).to_have_count(0)
+    page.get_by_role("link", name="Review 3-month plan in Germany").click()
+    expect(page.locator("#market")).to_contain_text("Germany")
+    expect(page.locator("#offers")).not_to_contain_text("₹")
+    expect(page.locator("#offers .selected")).to_contain_text("3 months")
+    expect(page.locator("#offers .selected")).to_contain_text("44,97")
+    assert page.evaluate("async () => (await fetch('/api/jobs')).status") == 402
+    score_tab = context.new_page()
+    score_tab.goto(base + "/ats-checker")
+    score_tab.locator("#jd").fill("My current job description")
+    receipt_tab = context.new_page()
+    order_id = subscribe(db, "new-customer")
+    receipt_tab.goto(base + "/plans?order=" + order_id)
+    expect(receipt_tab.locator("#welcome")).to_be_visible()
+    expect(receipt_tab.locator("#pricing")).to_be_hidden()
+    expect(receipt_tab.locator("#offers article")).to_have_count(0)
+    expect(page).to_have_url(base + "/home")
+    expect(score_tab.locator(".upgrade a")).to_have_attribute("href", "/enhance-cv")
+    expect(score_tab.locator("#jd")).to_have_value("My current job description")
+    score_tab.close()
+    receipt_tab.get_by_role("link", name="Tailor my résumé").click()
+    expect(receipt_tab.locator("main.studio")).to_be_visible()
+    expect(receipt_tab.locator(".tool-guide")).to_have_count(0)
+    receipt_tab.close()
+    for path in ["/plans", "/plans?market=DE&months=4", "/"]:
+        page.goto(base + path)
+        expect(page).to_have_url(base + "/home")
+    for path, _ in paths[:3]:
+        page.goto(base + path)
+        expect(page.locator("main.studio")).to_be_visible()
+        expect(page.locator(".tool-guide, #upgrade, a[href^='/plans']")).to_have_count(0)
+    for path in ["/jobs", "/germany", "/india", "/us"]:
+        page.goto(base + path)
+        expect(page.locator("#job-search")).to_be_visible()
+        expect(page.locator(".tool-guide, .billing, a[href^='/plans']")).to_have_count(0)
+    for path, selector in [("/ats-checker", "h1"), ("/jobs/prep", "main"), ("/profile#settings", "#settings")]:
+        page.goto(base + path)
+        expect(page.locator(selector)).to_be_visible()
+        expect(page.locator("a[href^='/plans'], .guide-billing")).to_have_count(0)
+    expect(page.locator("#billing-status")).to_contain_text("Pro paid upfront through")
+    expect(page.locator("#billing-action")).to_be_hidden()
+    page.goto(base + "/plans?order=missing")
+    expect(page.locator("#status")).to_contain_text("no matching order")
+    expect(page.locator("#pricing")).to_be_hidden()
+    if os.environ.get("TOOL_PREVIEW_SCREENSHOT"):
+        page.context.clear_cookies()
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.goto(base + "/enhance-cv")
+        page.screenshot(path=os.environ["TOOL_PREVIEW_SCREENSHOT"])
+    assert not errors, errors
+    browser.close()
+print("Tool previews, mobile layout, regional prices, plan selection and subscriber access passed.")

@@ -1,3 +1,4 @@
+import {connectAtsHandoff} from "/cv-assets/ats-handoff.js";
 import {freeDisplayScore} from "/cv-assets/ats-rules.js";
 import {readFile} from "/cv-assets/ats-upload.js";
 
@@ -8,7 +9,9 @@ function update(){
   $("run").disabled=busy || remaining===0 || remaining===null;
   if(remaining!==null)$("balance").textContent=remaining+" of 3 free checks remaining";
 }
+let scored=null;
 function changed(){
+  scored=null;
   attempt=crypto.randomUUID();
   $("results").hidden=true;
   $("message").textContent="";
@@ -34,6 +37,7 @@ async function request(path,body){
 async function loadPosting(){
   const url=$("url").value.trim();
   if(!url)throw Error("Enter a public job link or choose Paste description.");
+  changed();
   $("message").textContent="Reading the posting…";
   const data=await request("/api/ats-job-text",{url});
   $("jd").value=data.text;imported=url;
@@ -52,8 +56,9 @@ document.querySelector("form").onsubmit=e=>{
   run(async()=>{
     if(!$("link-box").hidden && (!imported || imported!==$("url").value.trim()))await loadPosting();
     $("message").textContent="Checking your résumé…";
-    const {text,facts}=await readFile($("file").files[0]);
+    const {text,facts,portrait}=await readFile($("file").files[0]);
     const data=await request("/api/ats-score",{id:attempt,resume:text,facts,job:$("jd").value});
+    scored={text,portrait,job:$("jd").value,url:$("link-box").hidden?"":imported,unreadablePages:facts.unreadablePages};
     remaining=data.remaining;
     $("overall").textContent=freeDisplayScore(data.score);
     $("scores").replaceChildren(...data.platforms.map(({name,score:estimate})=>{
@@ -66,6 +71,8 @@ document.querySelector("form").onsubmit=e=>{
     $("results").focus();attempt=crypto.randomUUID();
   });
 };
+const account = await document.querySelector(".op-header")?.accountReady;
+connectAtsHandoff(account?.storageKey, () => scored);
 update();
 try{remaining=(await request("/api/ats-score")).remaining;update();}
 catch{$("message").textContent="Unable to load your free checks. Refresh to retry.";}

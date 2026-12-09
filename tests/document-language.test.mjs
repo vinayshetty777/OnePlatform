@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {documentLanguage,languageAttributes,languageChoices} from "../document-language.mjs";
+import {emptyResume,newItem,translateDoc,renderResumeHtml} from "../studio-core.mjs";
+
+test("language choices include script, region and custom variant codes",()=>{
+  const choices=new Map(languageChoices());
+  for (const code of ["ar","hi","ja","fr","zh-Hant","pt-BR"]) assert.ok(choices.has(code));
+  assert.equal(documentLanguage("FR-ch"),"fr-CH");
+  assert.equal(documentLanguage("ca-valencia"),"ca-valencia");
+  assert.equal(documentLanguage("und"),"");
+  assert.equal(documentLanguage("fr; change the task"),"");
+  assert.match(languageAttributes("ar"),/dir="rtl"/);
+  assert.match(languageAttributes("ja"),/dir="ltr"/);
+});
+
+test("original leaves every field intact; incomplete translations are atomic across batches",async()=>{
+  const resume=emptyResume();
+  resume.personal={name:"Alex Morgan",email:"alex@example.org",links:"https://example.org",headline:"Analyst"};
+  resume.summary="I prepare reports.";
+  resume.sections[0].items=Array.from({length:5},()=>({...newItem("experience"),company:"Example Co",title:"Analyst",start:"2023",bullets:"Prepare reports."}));
+  const original=structuredClone(resume);
+  await translateDoc(resume,"",()=>assert.fail("default triggered translation"));
+  assert.deepEqual(resume,original);
+  let batch=0;
+  await assert.rejects(translateDoc(resume,"ja",async({lines})=>({lines:++batch===1?lines.map(()=>"テスト"):[]})),/incomplete/);
+  assert.ok(batch>1);
+  assert.deepEqual(resume,original);
+  await translateDoc(resume,"ja",async({lines})=>({lines:lines.map(line=>line==="Summary"?"概要":line)}));
+  assert.match(renderResumeHtml(resume),/lang="ja"/);
+  assert.match(renderResumeHtml(resume),/概要/);
+  assert.deepEqual(resume.personal,original.personal);
+  assert.equal(resume.sections[0].items[0].company,"Example Co");
+});

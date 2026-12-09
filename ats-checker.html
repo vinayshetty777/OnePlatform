@@ -44,99 +44,34 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--green);outline-o
 
 /* Results */
 .results{padding:30px 0 90px}
-.board{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.overall{font:400 40px/1.1 Georgia,serif}.board{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
 .board th,.board td{padding:0;border-bottom:1px solid var(--rule);text-align:left}
 .board tr:last-child td{border-bottom:0}
-.board button{display:grid;grid-template-columns:minmax(150px,1.2fr) 70px minmax(0,1fr) 120px;gap:14px;align-items:center;width:100%;padding:11px 16px;border:0;background:none;text-align:left;cursor:pointer}
-.board button:hover{background:#f7f4ea}
-.board tr.on button{background:#eef1e4}
-.board tr.on button b{text-decoration:underline;text-underline-offset:3px}
-.board .sys b{display:block;font-weight:600}.board .sys small{color:var(--faint);font-size:12px}
+.board .score-row{display:grid;grid-template-columns:minmax(150px,1.2fr) 70px minmax(0,1fr) 120px;gap:14px;align-items:center;width:100%;padding:11px 16px;border:0;background:none;text-align:left}
 .board .score{font:400 26px/1 Georgia,serif;text-align:right}
 .bar{height:6px;background:#e6e3d6;position:relative}
 .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
-.bar i.after{background:var(--pass);opacity:.35}
+
 .tag{font-size:12px;padding:2px 8px;border-radius:3px;white-space:nowrap;justify-self:start}
 .tag.g{background:var(--lime);color:var(--ink)}.tag.y{background:#f6e7c8;color:#6b4600}.tag.r{background:#f6d9d3;color:#7d2418}
-.detail{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:36px;margin-top:34px}
-.headline{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
-.headline .big{font:400 64px/1 Georgia,serif}
-.headline .of{color:var(--faint)}
-.notes{margin:14px 0 0;padding:0 0 0 18px;color:var(--soft)}
-.notes li{margin:4px 0}
-.first{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
-.first li{display:grid;grid-template-columns:1fr auto;gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--rule)}
-.first li b{font-weight:600}.first li p{grid-column:1;margin:0;color:var(--soft);font-size:14px}
-.first li .pts{grid-row:1/span 2;grid-column:2;font:400 20px/1 Georgia,serif;color:var(--pass);align-self:center}
-.checks{list-style:none;margin:0;padding:0}
-.checks li{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--rule);font-size:14px}
-.checks .mark{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:2px}
-.mark.pass{background:var(--lime);color:var(--ink)}.mark.warn{background:#f6e7c8;color:#6b4600}.mark.fail{background:#f6d9d3;color:#7d2418}.mark.skip{background:#ebe8de;color:var(--faint)}
-.checks b{font-weight:600}.checks span{display:block;color:var(--soft)}
-aside.side{align-self:start;position:sticky;top:calc(var(--menu-h,0px) + 18px)}
-.box{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:18px}
-.box+.box{margin-top:14px}
-.preview dl{display:grid;grid-template-columns:90px 1fr;gap:6px 12px;margin:0;font-size:14px}
-.preview dt{color:var(--faint)}.preview dd{margin:0;overflow-wrap:anywhere}
-.miss{color:var(--fail);font-style:italic}
-.jobs{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
-.jobs li{padding:7px 0;border-top:1px solid var(--rule)}
-.jobs li small{display:block;color:var(--faint)}
-.chips{display:flex;flex-wrap:wrap;gap:5px}
-.chip{font-size:13px;padding:3px 9px;border-radius:3px;background:#ebeee2}
-.chip.miss{background:#f6d9d3;color:#7d2418;font-style:normal}
-button.chip{border:1px dashed #c98e83;cursor:pointer}
-button.chip:hover{border-style:solid}
-button.chip.added{background:var(--lime);color:var(--ink);border-style:solid;border-color:transparent}
-
-/* Improve */
-.improve{margin-top:40px;padding:26px;border:1px solid var(--rule-strong);border-radius:10px;background:var(--card)}
-.improve .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-.compare{width:100%;border-collapse:collapse;margin-top:18px;font-size:14px}
-.compare th,.compare td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:left}
-.compare td.num,.compare th.num{text-align:right}
-.compare .up{color:var(--pass);font-weight:600}
-.changes{margin:14px 0 0;padding:0 0 0 18px}.changes li{margin:4px 0}
-.manual{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--rule)}
-.manual li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--rule);font-size:14px}
-.manual li span{color:var(--pass);font-weight:600;white-space:nowrap}
-.review{margin-top:20px;border:1px solid var(--rule);border-radius:8px;background:#fbf9f2}
-.review>summary{display:flex;justify-content:space-between;gap:12px;padding:14px 16px;cursor:pointer;font-weight:600;list-style:none}
-.review>summary::-webkit-details-marker{display:none}
-.review[open]>summary{border-bottom:1px solid var(--rule)}
-.review>p,.review #review-body{padding:0 16px}.review>p{padding-top:14px}
-#review-body{padding-bottom:16px}
-.flag-count{font-weight:500;font-size:13px;color:var(--warn)}.flag-count.ok{color:var(--pass)}
-.rgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px}
-.rgrid .wide{grid-column:1/-1}.rgrid .two{grid-column:span 2}
-.rfield label{display:block;font-size:13px;font-weight:600;margin-bottom:3px}
-.rfield input,.rfield textarea{font-size:14px;padding:7px 9px}
-.rfield textarea{min-height:70px}
-.rfield.flagged input,.rfield.flagged textarea{border-color:var(--warn);background:#fffaf0}
-.rfield .why{display:block;font-size:12px;color:var(--warn);margin-top:3px}
-.ritem{border-top:1px solid var(--rule);padding:12px 0 4px;margin-top:12px}
-.ritem-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
-.fixes label{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--rule);font-size:14px;cursor:pointer}
-.fixes label input{margin-top:3px;width:16px;height:16px;accent-color:var(--ink)}
-.fixes label small{display:block;color:var(--faint)}
-@media (max-width:700px){.rgrid{grid-template-columns:1fr}.rgrid .two{grid-column:auto}}
 .disclaimer{color:var(--faint);font-size:13px;margin-top:26px;max-width:80ch}
 .loading{display:flex;align-items:center;gap:10px;color:var(--soft)}
 .loading i{width:14px;height:14px;border:2px solid var(--rule-strong);border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (max-width:900px){
-  .start{grid-template-columns:1fr}.detail{grid-template-columns:1fr}aside.side{position:static}
-  .board button{grid-template-columns:1fr 60px;gap:6px 12px}.board .bar{grid-column:1/-1;grid-row:2}.board .tag{grid-column:1/-1}
+  .start{grid-template-columns:1fr}
+  .board .score-row{grid-template-columns:1fr 60px;gap:6px 12px}.board .bar{grid-column:1/-1;grid-row:2}.board .tag{grid-column:1/-1}
 }
 @media (prefers-reduced-motion:reduce){.loading i{animation:none}}
 #run{min-height:48px;padding-inline:24px;border-radius:12px;background:#154c40;color:#fff;box-shadow:0 3px 8px #18453925}
 #run:not(:disabled)::after{content:"\2192";display:inline-grid;place-items:center;margin-left:12px;border-radius:50%;width:26px;height:26px;background:#c9eb96;color:#183d30}
 #run:enabled:hover{background:#0b382e}@media(max-width:600px){#run{width:100%}}
-</style></head><body>__PLATFORM_MENU__
+</style><script type="module" src="/cv-assets/posting-history.js"></script>
+</head><body>__PLATFORM_MENU__
 <div class="mast"><div class="wrap">
   <p class="kicker">ATS checker</p>
   <h1>See your CV the way hiring software reads it</h1>
-  <p class="sub">Upload your CV to see how Workday, Greenhouse, Lever, Ashby, SmartRecruiters, iCIMS, Taleo, SuccessFactors, Personio and Darwinbox read it: what they extract, what they miss, and what to fix first. Add a job description to check keywords too.</p>
+  <p class="sub">Upload your résumé to see estimated scores across ten hiring platforms. Add a posting to include job-title and keyword matching.</p>
 </div></div>
 
 <div class="wrap">
@@ -155,57 +90,17 @@ button.chip.added{background:var(--lime);color:var(--ink);border-style:solid;bor
       <label class="l" for="job-link">Job posting <span class="hint" style="display:inline">optional, but it adds the keyword check</span></label>
       <div class="with-action"><input type="url" id="job-link" placeholder="Paste a job link (Greenhouse, Lever, Workday…)"><button class="btn" type="button" id="job-fetch">Read</button></div>
       <p class="hint" id="job-link-status" role="status"></p>
-      <textarea id="job" placeholder="…or paste the job description here" aria-label="Job description"></textarea>
-      <label for="target-title">Target job title for the download</label>
-      <input id="target-title" type="text" placeholder="Detected from the posting, or enter it here">
-      <p class="hint">Check the full title before building. Clear it to use your reviewed résumé headline. Past job titles stay in Experience.</p>
+      <textarea data-posting-history autocomplete="off" id="job" placeholder="…or paste the job description here" aria-label="Job description"></textarea>
       <div class="go"><button class="btn solid big" type="submit" id="run" disabled>Check my CV</button><span class="status" id="status" role="status" aria-live="polite">Choose a CV to start.</span></div>
     </div>
   </form>
 
-  <div class="results" id="results" hidden>
-    <h2>How each system reads your CV</h2>
-    <p id="score-basis"></p><p class="lede" id="summary"></p>
-    <table class="board num" id="board"><tbody></tbody></table>
+  <div class="results" id="results" tabindex="-1" hidden>
+    <h2>Your ATS score</h2>
+    <p><strong class="overall" id="overall"></strong> / 100</p>
+    <p id="score-basis"></p>
+    <table class="board num" id="board" aria-label="Estimated ATS scores by platform"><tbody></tbody></table>
 
-    <div class="detail">
-      <div>
-        <div class="headline"><span class="big num" id="d-score"></span><span class="of">/ 100</span><span class="tag" id="d-label"></span></div>
-        <h2 id="d-name" style="margin-top:8px"></h2>
-        <ul class="notes" id="d-notes"></ul>
-        <h3>Fix these first</h3>
-        <ul class="first" id="d-first"></ul>
-        <h3>All checks</h3>
-        <ul class="checks" id="d-checks"></ul>
-      </div>
-      <aside class="side">
-        <div class="box preview"><h3 style="margin-top:0" id="p-title">What the parser fills in</h3><dl id="p-contact"></dl>
-          <h3>Work history</h3><ul class="jobs" id="p-jobs"></ul>
-          <h3>Education</h3><ul class="jobs" id="p-schools"></ul>
-          <h3>Skills</h3><div class="chips" id="p-skills"></div></div>
-        <div class="box" id="kw-box" hidden><h3 style="margin-top:0">Job keywords</h3><p class="hint" style="margin:0 0 8px">Click a missing keyword you really have to add it to the improved version.</p><div class="chips" id="kw"></div></div>
-      </aside>
-    </div>
-
-    <div class="improve" id="improve">
-      <h2>Make an ATS-ready version</h2>
-      <p class="lede" style="margin-bottom:0">Rebuilds your CV as a clean, single-column DOCX with standard headings, applies the fixes your CV supports (nothing is invented), and adds the keywords you marked. Then compare the scores.</p>
-      <details class="review" id="review" open>
-        <summary><span>1. Check what we read from your CV</span> <span class="flag-count" id="review-count"></span></summary>
-        <p class="hint" style="margin:0 0 14px">PDFs do not store a CV's structure, so it is rebuilt from the text. Correct anything that is wrong; the new version is built only from what you see here, and the scores above update as you edit.</p>
-        <div id="review-body"></div>
-      </details>
-      <div class="fixes"><h3 style="margin-top:22px">2. Choose the changes</h3><div id="fix-options"></div></div>
-      <div class="row"><button class="btn solid" type="button" id="build">3. Build the ATS-ready version</button><span class="status err" id="build-blocked" role="alert"></span></div>
-      <div id="after" hidden>
-        <details><summary>Review the content of both downloads</summary><div id="export-preview" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></details>
-        <table class="compare num"><thead><tr><th>System</th><th class="num">Your file</th><th class="num">ATS-ready</th><th class="num">Change</th></tr></thead><tbody id="compare"></tbody></table>
-        <h3>What changed</h3><ul class="changes" id="changes"></ul>
-        <h3>Still worth doing yourself</h3><ul class="manual" id="manual"></ul>
-        <p class="hint" id="ready-note" role="status" style="margin-top:16px"></p>
-        <div class="row"><button class="btn solid" type="button" id="download">Download DOCX</button><button class="btn solid" type="button" id="download-pdf">Download PDF</button><button class="btn" type="button" id="save">Save to my résumés and edit</button><span class="status" id="save-status" role="status"></span></div>
-      </div>
-    </div>
     <p class="disclaimer">Scores are estimates based on how each system parses and searches CVs. Employers configure these systems differently, and a person usually makes the final decision, so a clear, honest CV matters more than any score.</p>
   </div>
 </div>

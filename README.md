@@ -4,7 +4,19 @@ The private Sites pilot runs public employer searches separately from the local 
 
 The email login and registration flow uses Supabase Auth. The Worker sends credentials to that provider and does not store passwords. Verified provider accounts get a D1 profile and an eight-hour browser session. Existing ChatGPT-based accounts are separate and are not linked by email.
 
+On localhost, new registrations receive an eight-digit code through Resend. Enter it in the same browser within 30 minutes. Registering again for the same address replaces the pending code. Expired registrations can start again, and existing accounts sign in as usual. Local signup needs a configured Resend sender; the browser verification test captures its own simulated mail. The hosted Supabase configuration uses a confirmation link and sets the provider’s shared email-token lifetime to 1,800 seconds.
+
 To enable email authentication, configure a Supabase project with email signups and email confirmation enabled. Set the project Site URL to the hosted app, allow the app's `/login` redirect, and configure email delivery for the intended audience. Add the project URL as `SUPABASE_URL` and its publishable key as `SUPABASE_PUBLISHABLE_KEY` in Sites runtime settings. The normal login page requires a public Site entry point while job search, billing, and account data stay protected by the app session. Test signup, confirmation, login, and logout before switching the Site audience.
+
+### One Platform service email
+
+Allow the hosted app's `/reset-password` URL in Supabase Auth redirect settings alongside `/login`. A repeat registration offers login and email recovery. The recovery link opens in the browser that requested it. After choosing a new password the user signs in again.
+
+The Worker sends account, payment, privacy and support messages as **One Platform <notifications@mail.oneplatformcareers.com>**. Customer replies go to **support@oneplatformcareers.com**. `SUPPORT_INBOX` selects the private destination for incoming support requests. Configure the support team's mailbox to send human replies as the public support address.
+
+Set `RESEND_API_KEY` as a Worker secret for the verified sending domain. Use `node preview.mjs --cv --mail-sink` for local tests. The first confirmed session receives a welcome email and later successful logins receive a sign-in notice. Support emails a reference to the signed-in customer when the form email matches their confirmed account address. Guests see their reference on screen.
+
+Supabase sends the verification email before the Worker opens a session. Run `node scripts/configure-auth-mail.mjs` to check the template setup locally. To activate it for a specific Supabase project, set `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` and `RESEND_API_KEY` in the operator environment or the ignored `.env.local`, then run `node scripts/configure-auth-mail.mjs --apply`. The command sets Resend SMTP and the English and German account-action templates, then reads them back. Keep the management token out of the Worker. Set up forwarding for the SMTP sender if customers should also be able to reply directly to provider-issued verification emails. [Supabase SMTP settings](https://supabase.com/docs/guides/auth/auth-smtp) · [Resend SMTP setup](https://resend.com/docs/send-with-supabase-smtp)
 
 `node build.mjs` builds the Worker entry point.
 
@@ -28,11 +40,15 @@ The following integrations use official provider APIs. Set the required values a
 | Naukri via SearchApi | `SEARCHAPI_API_KEY` |
 | TheirStack | `THEIRSTACK_API_KEY` |
 
-India aggregators use up to three pages per search, except JSearch, which defaults to five. Set `JSEARCH_MAX_PAGES` to an integer from 1 to 8. JSearch counts each fetched page against the provider account. Identical recent queries can reuse the edge cache for up to five minutes where supported. The interface reports partial results when more pages are available. Employer postings are preferred when a company, title and city match across feeds. Alternate source links are kept, along with available salary, experience and skills. NCS and direct site scrapers are outside the feed set.
+On the India and Germany search pages, enter a role or keyword, select a city, metro area or state, then choose a posting window and experience scope. The strict entry-level option includes ordinary titles with evidence of a zero-to-two-year minimum. The wider option also includes listings with unspecified experience.
+
+Google Jobs, Naukri (India), JSearch and the Federal Employment Agency (Germany) return a provider page at a time. When the first page has no visible matches, the interface checks one additional round if a provider has more results. **Load more matching jobs** continues the same search. Source coverage shows matches, duplicates, exclusions and failures. Repeating a query can reuse a successful page for five minutes. Continuations are tied to the query and expire after 30 minutes. Provider credentials and quotas determine which sources respond.
+
+Run `node build.mjs` and `node --test tests/regional-search.test.mjs` to test with fixtures. The optional `node scripts/benchmark-regional-jobs.mjs --live` samples Mumbai, Bengaluru, Berlin and Munich against a subset of configured sources with a hard limit of 20 external requests per run.
 
 ## Billing and drafting
 
-Set `STRIPE_SECRET_KEY` to a Stripe test secret and `STRIPE_PRICE_ID` to an active monthly test price on the same Stripe account. Enable Stripe's customer portal in test mode to exercise subscription management. The pilot intentionally rejects live Stripe keys. A signed-in subscriber is matched to a server-side Stripe subscription by a hash of the Sites account ID. Stripe's search index can take time to reflect a new subscription and is unavailable for Stripe merchants in India. Checkout does not accept a price supplied by the browser.
+India and Germany use Stripe Checkout for one upfront card payment covering the chosen Pro term, in INR or EUR respectively. The server selects the total and verifies payment. See [prepaid terms and production setup](SUBSCRIPTIONS.md) for pricing, webhook events, secrets and deployment commands. Existing test subscriptions can use the legacy portal when a test price is configured.
 
 For local development use the Python agent and local Ollama. The hosted Worker cannot reach Ollama on a laptop's localhost. A hosted Ollama pilot can use `OLLAMA_BASE_URL`, `OLLAMA_TOKEN` and optionally `OLLAMA_MODEL`.
 
@@ -134,9 +150,9 @@ The CV parser keeps the CV's own section order. It reads "type  role  stack" pro
 
 Keywords come from `jobKeywords`. Multi-word skills such as "Delta Lake" count as one term, terms the posting repeats weigh more, and verbs, gender tags and filler words are ignored. All coverage figures in the app use the same keywords, through `keywordCoverage`.
 
-**Target and optimizer.** Users set a target score (50–100%). "Optimize to my target" applies `atsFixes` with the largest gain first, and keeps a fix only if the measured layout still fits the page target. Undo restores the previous version. The fixes:
+**Target and optimizer.** Users can select any whole percentage from 50 to 100. The editor compares combinations of source-backed edits, measures their page fit and prefers the exact target. If an exact fit is unavailable, it prefers the smallest excess it found, followed by the highest improvement below target. With AI enhancement enabled, it can also request one section review and score verified replacements individually. The result shows the calculated score, changes applied and any remaining gap. Undo restores the previous draft.
 - add job keywords that the original CV supports to Skills
-- restore trimmed CV bullets that mention missing keywords
+- restore missing contact details and relevant or quantified achievements from the same role or project
 - use the job title as the headline (optional)
 - rename non-standard headings
 - switch the two-column layout to layout A
@@ -181,7 +197,7 @@ Undo is available. A new project name is suggested, so saving does not overwrite
 - **Application tracker:** each project has a status (Applied, Interview, Offer, Rejected) and an applied-on date. They are saved in the project body and shown in the project list via `json_extract`. A new project for a new job starts untracked.
 - **Plans:**
   - The free plan keeps up to `FREE_PROJECT_LIMIT` résumé projects (default 3). Updating an existing project is always allowed. The limit returns 402 with `upgrade: true`.
-  - Pro means an active Stripe subscription: unlimited projects and AI drafting.
+  - An active prepaid Pro pass unlocks projects and AI drafting.
   - `GET /api/plan` returns the plan and the projects used.
   - The local preview is unlimited; `node preview.mjs --cv --free-plan` turns on the free-plan limits for testing.
 - **Word (.docx):** `resumeDocx` writes a single-column document with Heading 1 sections and real Word bullets, without tables, text boxes or images. It is built in the browser as a stored ZIP, with no library.
@@ -298,7 +314,7 @@ Undo is available. A new project name is suggested, so saving does not overwrite
   - **Free plan:** auto-apply applications no longer use up résumé projects. They have their own allowance of `FREE_AUTO_APPLY_LIMIT` a month (default 10).
 - **Not done:**
   - **Direct submission into employers' application systems** (Greenhouse, Lever, Ashby) needs each employer's own API key.
-  - **A server-side daily run and a daily summary email** need résumé tailoring on the server and a Cron Trigger. The daily run currently starts when the page is opened.
+  - **A server-side daily run** needs résumé tailoring on the server and a Cron Trigger. The daily run currently starts when the page is opened.
 - **Daily auto-apply on the server:**
   - **Settings:** the Auto-apply page saves its search settings to `auto_apply_settings` (migration `drizzle/0007_auto_apply_settings.sql`) via `GET/PUT /api/auto-apply/settings`. Answers to form questions stay in the browser.
   - **The run:** a Cron Trigger calls `scheduled()` → `runDailyAutoApply(env)`. For each account with the daily run on and no run in 20 hours (2 accounts per call, so schedule it hourly: `crons = ["0 * * * *"]`), it:
@@ -308,10 +324,10 @@ Undo is available. A new project name is suggested, so saving does not overwrite
     - writes the cover letter (AI when connected and allowed by the plan)
     - saves the applications through the normal project endpoint, so plan allowances apply
     - in automatic mode with consent, sends email applications through `/api/auto-apply/send`, so the US/India rule, daily limit and idempotency apply
-    - emails the user a summary (`sendDailySummary`, through Resend)
+    - saves a summary for the application workspace
   - **Not on the server:** the page-length trim, which needs a browser to measure. Server-prepared résumés can be checked in Enhance CV.
   - **Testing locally:** `POST /__run-daily?force=1` (preview only) runs it now, and `--fake-jobs=<file>` gives it fixed jobs for tests.
-- **Account email:** sessions don't carry the email address, so `accountEmail()` reads it from `account_contacts`. It is used for the reply-to on sent applications (previously empty) and for the daily summary.
+- **Account email:** `accountEmail()` reads the verified contact address from `account_contacts` for replies to sent applications.
 - **SearchApi limits:** every SearchApi request goes through `searchApi()`, with at most `SEARCHAPI_DAILY_LIMIT` requests a day (default 40) and `SEARCHAPI_MAX_PAGES` pages per search (default 1).
   - The count is kept in memory per Worker instance. Use a shared counter (D1 or KV) before relying on it in production.
   - The local preview reuses identical searches for 15 minutes, and today's usage shows in the auto-apply status panel.
@@ -377,7 +393,7 @@ An original Chrome/Edge extension (Manifest V3) that fills job application forms
 
 ### Job search in any country
 
-- **The search page has a country picker:** Germany, the United States and India, plus about 50 more countries (`worldCountries` in `job-geo.mjs`). Each other country has its own page, such as `/gb`, `/ca` or `/ae`.
+- **The search page has a country picker:** Germany, the United States and India, plus the remaining ISO countries and territories (`worldCountries` in `job-geo.mjs`). Each other country has its own page, such as `/gb`, `/ca` or `/ae`.
 - **Germany, the US and India** keep their own sources and region-aware area matching.
 - **Every other country** uses `worldSearch`:
   - Google Jobs via SearchApi, with the place in the query and "posted within" as Google's date filter
@@ -406,7 +422,7 @@ An original Chrome/Edge extension (Manifest V3) that fills job application forms
   - about you and links
   - target titles, countries, cities, work mode, type, level, minimum salary and companies to skip
   - notice period and start date
-  - right to work for Germany, the US and India
+  - right to work for the countries on the profile
   - relocation and languages (with CEFR levels)
   - up to 40 saved question-and-answer pairs
   - optional voluntary (US equal-opportunity) answers
@@ -433,14 +449,8 @@ An original Chrome/Edge extension (Manifest V3) that fills job application forms
 - **Scoring** (`ats-rules.mjs`):
   - `cvChecks` runs one set of checks: readable text, file type, contact details in the body, name, LinkedIn, standard headings, month/year dates, single column, images and icons, length, file name, languages, and with a job description, keywords and title match.
   - `systemReport` weights them for each of 10 systems: Workday, Greenhouse, Lever, Ashby, SmartRecruiters, iCIMS, Oracle Taleo, SAP SuccessFactors, Personio, Darwinbox. Strict parsers fail tables and columns, PDF is marked down where DOCX parses better, and a scanned CV is capped at 15.
-  - The page also shows notes for the chosen system, the fixes ranked by points, and `parsePreview` (what a form-filling parser would take: contact, jobs, education, skills).
-- **Keywords:** an optional job description, pasted or read from a job link through `/api/job-text`. Missing keywords can be marked "I have this".
-- **ATS-ready version:**
-  - rebuilds the CV as a single-column DOCX with standard headings
-  - applies the `atsFixes` the CV itself supports
-  - adds only the keywords the user confirmed, and moves contact details out of the page header
-  - names the file Firstname-Lastname-CV.docx
-  - shows before and after scores, and can be downloaded or saved as a résumé project and opened in the builder
+- The result shows an overall estimate and a score for each platform. A pasted description or imported job posting adds title and keyword matching.
+- Selecting **Enhance CV** in the main menu opens the paid workspace with the checked résumé and posting. Free accounts see the plan options first. The handoff is tied to the account and browser tab and expires after 30 minutes.
 - **Recent checks** are kept in the browser (last 6).
 - **CV parser** (`parseCv`):
   - reads numeric month dates (03/2022, 03.2022), German month names and "heute"
@@ -457,21 +467,7 @@ An original Chrome/Edge extension (Manifest V3) that fills job application forms
 - **ATS-ready downloads:** `makeReady()` rebuilds the version from the current review fields, ticked changes and confirmed keywords for every comparison refresh and every download, so edits made after "Build" always reach the files. The layout is tidied into the standard section order, skills go on one comma-separated line, and languages read "English (C1)".
 - **DOCX and PDF both:** the PDF comes from `resume-pdf.mjs`, a dependency-free writer producing a single-column, real-text PDF in standard Helvetica (Windows-1252, so umlauts, €, dashes and bullets work). It has right-aligned dates, page breaks that keep a heading with its first line, and A4 or Letter. `tests/resume-pdf.test.mjs` reads it back with pdf.js.
 - **Parser:** `parseCv` picks up the location from the header (a city or country in a contact line).
-- **End-to-end checks** (`tests/browser/test_ats_checker_e2e.py`):
-  - Paths covered:
-    - signing in to reach the page
-    - wrong file types, empty files and PDFs over 4 pages
-    - scanned PDFs (scores capped, no empty rebuild)
-    - bad job links, and "check my current résumé" with nothing saved
-    - choosing the same file again
-    - a job description typed after checking (results update live)
-    - review edits kept when checking the same CV again
-    - every section editable (projects, certifications, custom), adding a missed job, removing entries
-    - keyboard focus in the score table
-    - a warning when the PDF can't show some characters (the DOCX keeps them)
-    - saving twice ("… (2)" instead of overwriting)
-    - the phone layout
-  - Separately probed: drag and drop, and checking the saved builder résumé.
+- Browser tests cover document uploads, scoring, the subscription gate, and transfer to Enhance CV with isolated test accounts.
 - **ATS-ready files in the Centred template:**
   - `centredBlocks()` in `studio-core.mjs` describes the résumé exactly as the builder's Centred template lays it out: capitalised name, green headline, contact lines, grey rules, bold capital headings, summary as bullets, bold job title with an italic "Company, City | dates" line, and bold key terms and figures.
   - `resumeDocxCentred()` (Cambria, the builder's serif) and `resumePdf()` (Times, the template's serif fallback, since Cambria/Caladea can't be redistributed) both draw from these blocks, with the template's sizes, colours and clickable links.

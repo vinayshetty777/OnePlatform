@@ -1,0 +1,10 @@
+<div class="city-field">
+  <label for="location" id="location-label">City or region <span class="muted">(optional)</span></label>
+  <span id="city-feedback" class="city-feedback" role="status"></span>
+  <div class="city-control">
+    <input id="location" class="role-field" name="location" maxlength="100" placeholder="All cities" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="city-options" aria-describedby="city-feedback" autocomplete="off" spellcheck="false">
+    <button class="city-toggle" type="button" aria-label="Browse cities" aria-controls="city-options" aria-expanded="false"><span aria-hidden="true">⌄</span></button>
+    <ul class="city-options" id="city-options" role="listbox" aria-label="Cities and regions" hidden></ul>
+  </div>
+  <input type="hidden" name="placeChoice" value="" disabled>
+</div>

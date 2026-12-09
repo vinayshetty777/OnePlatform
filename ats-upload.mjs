@@ -1,4 +1,4 @@
-import {extractCvText} from "/cv-assets/studio-ui.js";
+import {extractCvDocument} from "/cv-assets/studio-ui.js";
 import {parseCv,estimatePages} from "/cv-assets/studio-core.js";
 const privateUse = /[\uE000-\uF8FF]/g;  // icon fonts (Font Awesome and similar) put their symbols here
 
@@ -20,6 +20,7 @@ async function inspectPdf(file) {
   const task = pdfjs.getDocument({data: await file.arrayBuffer(), isEvalSupported: false, useWasm: false});
   try {
     const pdf = await task.promise;
+    const unreadablePages=[];
     let images = 0, iconGlyphs = 0, splitLines = 0, lines = 0, chars = 0;
     for (let i = 1; i <= Math.min(pdf.numPages, 4); i++) {
       const page = await pdf.getPage(i);
@@ -47,20 +48,22 @@ async function inspectPdf(file) {
         }
       }
       const ops = await page.getOperatorList();
-      images += ops.fnArray.filter(fn => fn === pdfjs.OPS.paintImageXObject || fn === pdfjs.OPS.paintInlineImageXObject).length;
+      const imageCount=ops.fnArray.filter(fn => fn === pdfjs.OPS.paintImageXObject || fn === pdfjs.OPS.paintInlineImageXObject).length;
+      images+=imageCount;
+      if(imageCount && !items.some(it=>/[\p{L}]/u.test(it.str||"")))unreadablePages.push(i);
     }
     // Contact rows ("email | phone | city") split across the page too, so a few split lines are normal.
-    return {pages: pdf.numPages, images, iconGlyphs, columns: lines > 10 && splitLines >= 8 && splitLines / lines > 0.3,
+    return {pages: pdf.numPages, unreadablePages, images, iconGlyphs, columns: lines > 10 && splitLines >= 8 && splitLines / lines > 0.3,
       tables: 0, textBoxes: 0, headerFooterText: "", scanned: chars / pdf.numPages < 150 && images > 0};
   } finally { await task.destroy(); }
 }
 
 export async function readFile(file) {
-  const text = await extractCvText(file);
+  const {text,portrait} = await extractCvDocument(file,{allowScan:true});
   const type = /\.pdf$/i.test(file.name) ? "pdf" : /\.docx$/i.test(file.name) ? "docx" : "txt";
   const extra = type === "docx" ? await inspectDocx(file) : type === "pdf" ? await inspectPdf(file) : {tables: 0, textBoxes: 0, images: 0, columns: false, iconGlyphs: 0, headerFooterText: "", pages: 0};
   const facts = {type, name: file.name, sizeKB: Math.round(file.size / 1024), chars: text.replace(/\s+/g, "").length, scanned: false, ...extra};
   // DOCX and TXT have no fixed pages: estimate from the parsed CV.
   if (!facts.pages) facts.pages = estimatePages(parseCv(text));
-  return {file, name: file.name, facts, text};
+  return {file, name: file.name, facts, text, portrait};
 }

@@ -82,8 +82,8 @@ with sync_playwright() as p:
     data = page.evaluate("async () => (await fetch('/api/profile/details')).json()")
     a = data["answers"]
     check("answers built for forms", a.get("aa-ans-notice") == "3 months" and a.get("aa-ans-salary") == "€70,000 a year" and "Germany" in a.get("aa-ans-permit", "") and a.get("aa-ans-languages") == "German (B2)", json.dumps(a))
-    page.locator('#uses a[href="/interview-prep"]').click()
-    page.wait_for_url("**/interview-prep")
+    page.locator('#uses a[href="/jobs/prep"]').click()
+    page.wait_for_url("**/jobs/prep")
     check("interview prep opens from profile", page.locator("#build-guide").is_visible())
 
     # ---- Validation ----

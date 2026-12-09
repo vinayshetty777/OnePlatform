@@ -1,3 +1,4 @@
+import {countryNames} from "./countries.mjs";
 const countryCodes = {germany: "DE", us: "US", india: "IN"};
 const countryLabels = {
   germany: /\b(?:germany|deutschland)\b/i,
@@ -12,7 +13,7 @@ const locations = {
 const usState = /,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY)(?:\s*\d{5})?(?:$|\s*\()/;
 const aliases = {bangalore:"bengaluru", bombay:"mumbai", gurgaon:"gurugram", calcutta:"kolkata", madras:"chennai", cochin:"kochi",
   mysore:"mysuru", baroda:"vadodara", trivandrum:"thiruvananthapuram", vizag:"visakhapatnam",
-  münchen:"munich", munchen:"munich", köln:"cologne", koln:"cologne", nürnberg:"nuremberg", nurnberg:"nuremberg", dusseldorf:"düsseldorf"};
+  münchen:"munich", munchen:"munich", muenchen:"munich", köln:"cologne", koln:"cologne", koeln:"cologne", nürnberg:"nuremberg", nurnberg:"nuremberg", nuernberg:"nuremberg", dusseldorf:"düsseldorf", hannover:"hanover", nyc:"new york"};
 const place = (name, address) => ({name: name || "", city: address?.addressLocality || address?.city || "",
   region: address?.addressRegion || address?.region || "", country: address?.addressCountry || address?.country || ""});
 const freeformPlaces = value => String(value ?? "").split(/;|\s+\|\s+|\s+\/\s+/).filter(Boolean).map(name => place(name));
@@ -33,7 +34,8 @@ function countryOf(value) {
 }
 
 function locationWords(value) {
-  return (String(value ?? "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).map(word => aliases[word] || word).join(" ").normalize("NFD").replace(/\p{M}/gu, "");
+  return (String(value ?? "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).map(word => aliases[word] || word).join(" ").normalize("NFD").replace(/\p{M}/gu, "")
+    .replace(/\bnew york city\b/g,"new york").replace(/\bfrankfurt am main\b/g,"frankfurt");
 }
 
 function indiaArea(query, searchable) {
@@ -128,6 +130,12 @@ const statesOf = {
     [["minnesota", "mn"], ["minneapolis", "st paul"]],
     [["ohio", "oh"], ["columbus", "cleveland", "cincinnati"]],
     [["maryland", "md"], ["baltimore", "bethesda", "rockville", "silver spring"]],
+    ...["Alabama|AL","Alaska|AK","Arkansas|AR","Connecticut|CT","Delaware|DE","Hawaii|HI",
+      "Idaho|ID","Indiana|IN","Iowa|IA","Kansas|KS","Kentucky|KY","Louisiana|LA","Maine|ME",
+      "Mississippi|MS","Missouri|MO","Montana|MT","Nebraska|NE","Nevada|NV","New Hampshire|NH",
+      "New Mexico|NM","North Dakota|ND","Oklahoma|OK","Rhode Island|RI","South Carolina|SC",
+      "South Dakota|SD","Tennessee|TN","Vermont|VT","West Virginia|WV","Wisconsin|WI",
+      "Wyoming|WY"].map(pair=>[pair.toLowerCase().split("|"),[]]),
   ],
   india: [
     [["karnataka", "ka"], ["bengaluru", "mysuru", "mangaluru", "hubli", "whitefield", "electronic city"]],
@@ -185,12 +193,15 @@ function matchedPlaces(job, country, location, area = "city") {
     const countryName = countryOf(value);
     if (countryName !== country) return false;
     if (!query) return true;
-    const city = locationWords(value.city);
+    const locality=s=>locationWords(s).replace(country==="germany"?/^\d{5} /:/^\d{6} /,"");
+    const city = locality(value.city);
     const region = locationWords(value.region);
-    const components = String(value.name || "").split(/[,;()]/).map(locationWords).filter(Boolean);
+    const components = String(value.name || "").split(/[,;()]/).map(locality).filter(Boolean);
     const labels = new Set([city, region, ...components]);
-    const state = (statesOf[country] || []).find(([names,cities]) =>
-      names.some(n => labels.has(locationWords(n))) || cities.some(c => labels.has(locationWords(c))));
+    const states=statesOf[country] || [];
+    const explicitRegions=new Set([region,...components.slice(1)].filter(Boolean));
+    const state = states.find(([names])=>names.some(n=>explicitRegions.has(locationWords(n)))) ||
+      states.find(([names,cities])=>[...names,...cities].some(n => labels.has(locationWords(n))));
     const qualifierMatches = part => labels.has(part) || countryLabels[country].test(part) ||
       part===countryCodes[country].toLowerCase() || state?.[0].some(n => locationWords(n)===part);
     if (!qualifiers.every(qualifierMatches)) return false;
@@ -200,6 +211,10 @@ function matchedPlaces(job, country, location, area = "city") {
       if (country === "india" && indiaArea(query,components.join(" "))) return true;
     }
     if (city) return city === query;
+    // Explicit neighbourhood + parent city, never infer a city merely from a nearby town.
+    if(country==="india" && components[1]===query &&
+      ((query==="bengaluru" && /^(?:whitefield|electronic city|koramangala|indiranagar|hsr layout)$/.test(components[0])) ||
+       (query==="mumbai" && /^(?:andheri(?: west| east)?|powai|bandra(?: west| east)?|dadar|worli)$/.test(components[0]))))return true;
     // The first location component is the locality. A listing in Buffalo, New York
     // must not match a city-only search for New York.
     return components[0] === query || (components[0] === "remote" && components[1] === query);
@@ -264,6 +279,12 @@ const worldCountries = {
 };
 // The three markets with their own sources keep their own codes.
 const deepMarkets = {DE: "germany", US: "us", IN: "india"};
+for (const [country,name] of Object.entries(countryNames)) {
+  const code=country.toUpperCase();
+  if (!Object.hasOwn(countryCodes,country) && !Object.hasOwn(worldCountries,code))
+    worldCountries[code]={name,names:[name],cities:[]};
+}
+const countryTerms=Object.entries(worldCountries).map(([code,c])=>({code,names:c.names.map(locationWords),cities:c.cities.map(locationWords)}));
 const hasWord = (text, phrase) => (" " + text + " ").includes(" " + phrase + " ");
 
 // The country a place is in, as an ISO code, or "" when it cannot be told. Explicit country fields win; otherwise the
@@ -271,18 +292,33 @@ const hasWord = (text, phrase) => (" " + text + " ").includes(" " + phrase + " "
 function worldPlaceCountry(value) {
   const explicit = String(value.country || "").trim();
   if (/^[A-Za-z]{2}$/.test(explicit)) return explicit.toUpperCase();
+  if(explicit){
+    const name=locationWords(explicit);
+    const match=countryTerms.find(c=>c.names.includes(name));
+    if(match)return match.code;
+    const domestic=countryOf({country:explicit});
+    if(domestic)return countryCodes[domestic];
+  }
+  const last=String(value.name || "").split(",").at(-1).trim();
+  if(last){
+    const trailing=locationWords(last);
+    const exact=countryTerms.find(c=>c.names.includes(trailing));
+    if(exact)return exact.code;
+    const domestic=countryOf({country:last});
+    if(domestic)return countryCodes[domestic];
+  }
   const words = locationWords([value.name, value.city, value.region, explicit].filter(Boolean).join(" "));
-  const named = Object.entries(worldCountries).filter(([, c]) => c.names.some(n => hasWord(words, locationWords(n)))).map(([code]) => code);
+  const named = countryTerms.filter(c=>c.names.some(n=>hasWord(words,n))).map(c=>c.code);
   if (named.length === 1) return named[0];
   const deep = countryOf(value);
   if (deep) return countryCodes[deep];
-  const byCity = Object.entries(worldCountries).filter(([, c]) => c.cities.some(city => hasWord(words, locationWords(city)))).map(([code]) => code);
+  const byCity = countryTerms.filter(c=>c.cities.some(city=>hasWord(words,city))).map(c=>c.code);
   return byCity.length === 1 ? byCity[0] : "";
 }
 
 // The places of a job that are in the chosen country (and region and city, when given). A job from a source that was
 // asked for this country (sourceCountry) counts as in the country when its places do not say otherwise.
-function matchedWorldPlaces(job, code, {region = "", city = ""} = {}) {
+function matchedWorldPlaces(job, code, {region = "", city = "", requireRegion = false} = {}) {
   const places = job.places?.length ? job.places : freeformPlaces(job.location);
   const regionWords = locationWords(region), cityWords = locationWords(city);
   return places.filter(value => {
@@ -290,9 +326,9 @@ function matchedWorldPlaces(job, code, {region = "", city = ""} = {}) {
     if (country ? country !== code : job.sourceCountry !== code) return false;
     const words = locationWords([value.name, value.city, value.region].filter(Boolean).join(" "));
     if (cityWords && !hasWord(words, cityWords)) return false;
-    if (regionWords && !hasWord(words, regionWords) && !(cityWords && hasWord(words, cityWords))) return false;
+    if (regionWords && !hasWord(words, regionWords) && (requireRegion || !(cityWords && hasWord(words, cityWords)))) return false;
     return true;
   });
 }
 
-export {countryCodes, place, freeformPlaces, countryOf, locationWords, statesOf, matchedPlaces, worldCountries, deepMarkets, worldPlaceCountry, matchedWorldPlaces};
+export {countryNames, countryCodes, place, freeformPlaces, countryOf, locationWords, statesOf, metroAreas, aliases, matchedPlaces, worldCountries, deepMarkets, worldPlaceCountry, matchedWorldPlaces};

@@ -6,6 +6,7 @@
 <title>Enhance CV | One Platform</title>
 <link rel="stylesheet" href="/cv-assets/cv.css">
 <script type="module" src="/cv-assets/cv.js"></script>
+<script type="module" src="/cv-assets/posting-history.js"></script>
 </head>
 <body>
 __PLATFORM_MENU__
@@ -25,7 +26,7 @@ __PLATFORM_MENU__
 <p class="hint">Upload an English or German résumé as a text-based PDF (up to 3 pages), DOCX, or TXT file. The file limit is 5 MB. You can also paste your résumé.</p>
 <textarea id="resume" rows="8" maxlength="24000" required></textarea>
 <label for="jd">Job description</label>
-<textarea id="jd" rows="6" maxlength="9000" required placeholder="Paste the requirements and responsibilities"></textarea>
+<textarea data-posting-history autocomplete="off" id="jd" rows="6" maxlength="9000" required placeholder="Paste the requirements and responsibilities"></textarea>
 <label for="page-target">Résumé length</label>
 <select id="page-target">
 <option value="1">1 page</option>
@@ -43,7 +44,7 @@ __PLATFORM_MENU__
 <option value="original">Keep the original language</option>
 <option value="en">English</option>
 <option value="de">German (Deutsch)</option>
-</select>
+__DOCUMENT_LANGUAGES__</select>
 </div>
 <label id="consent-label" hidden><input id="consent" type="checkbox"> Send my résumé text and job description to the configured model for this request.</label>
 <button id="tailor">Tailor résumé</button>

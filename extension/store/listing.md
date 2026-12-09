@@ -7,8 +7,8 @@ Use this text for the Chrome Web Store (developer dashboard) and Microsoft Edge 
 - **Short description (132 characters max):** Fill job applications on Greenhouse, Lever, Workday and more with your One Platform résumé, cover letter and answers.
 - **Category:** Productivity (Chrome: "Workflow & Planning"; Edge: "Productivity")
 - **Language:** English
-- **Website:** https://YOUR-DOMAIN/ · **Support:** vinaychayapathi1@gmail.com
-- **Privacy policy URL:** https://YOUR-DOMAIN/copilot/privacy
+- **Website:** https://oneplatformcareers.com/ · **Support:** support@oneplatformcareers.com
+- **Privacy policy URL:** https://oneplatformcareers.com/copilot/privacy
 
 ## Detailed description
 One Platform Copilot fills job application forms for you, so you spend your time on the applications that matter instead of retyping the same details.

@@ -34,7 +34,7 @@ with sync_playwright() as p:
     check("email application sent by the daily run", bool(mine) and mine[0]["sent"] == 1)
     new = log()[len(before):]
     check("application email went to the posting's address", '"to":"jobs@northwind.example"' in new)
-    check("summary email sent to the account", "[mail sink] summary" in new and "Your daily applications: 2 prepared, 1 sent" in new and '"to":"regression-' in new.split("[mail sink] summary")[-1])
+    check("application activity stays in the workspace", "[mail sink] summary" not in new)
     check("employer replies go to the applicant", '"reply_to":"regression-' in new)
     page.reload(); page.wait_for_selector("#aa-role"); page.evaluate("document.querySelectorAll('details.aa-group').forEach(d => d.open = true)"); page.wait_for_timeout(2000)
     check("last server run shown on the page", "Last daily run on the server" in page.locator("#aa-server-run").inner_text(), page.locator("#aa-server-run").inner_text())

@@ -1,0 +1,22 @@
+{
+  "name": "one-platform-production",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "workers_dev": false,
+  "observability":{"enabled":true,"logs":{"enabled":true,"invocation_logs":false}},
+  "preview_urls": false,
+  "routes": [{"pattern":"app.oneplatformcareers.com","custom_domain":true}],
+  "triggers": {"crons":["*/15 * * * *"]},
+  "build": {"command":"node build.mjs"},
+  "d1_databases": [{
+    "binding":"DB","database_name":"one-platform-customers",
+    "database_id":"28a30a5f-215e-45ac-8e56-1b3b7a605360","jurisdiction":"eu","migrations_dir":"drizzle"
+  }],
+  "vars": {
+    "STRIPE_MODE":"live","STRIPE_LIVE_ORIGIN":"https://app.oneplatformcareers.com",
+    "STRIPE_AUTOMATIC_TAX":"1","STRIPE_PRODUCT_TAX_CODE":"txcd_10103000",
+    "OPS_MONITORING":"1","AI_DAILY_CALL_LIMIT":"200","JOB_API_DAILY_CALL_LIMIT":"100",
+    "ARBEITNOW_ENABLED":"0","DRAFT_PROVIDER":"openai","MODEL_API_MODEL":"gpt-6-luna"
+  }
+}

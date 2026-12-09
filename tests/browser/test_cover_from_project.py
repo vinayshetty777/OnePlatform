@@ -18,7 +18,7 @@ with sync_playwright() as p:
         "I built Kafka and Spark Structured Streaming pipelines that delivered two million events a day into Delta Lake. I also worked on Power BI dashboards. Building models in dbt gave me a way to test and document their assumptions before sharing the results. Moving jobs to Azure Data Factory cut runtime by thirty percent. Working across these parts of the process gave me a clear view of how an upstream change affects a report. I used Docker to package batch jobs so the environment was consistent. I would welcome the opportunity to discuss how that experience relates to your team's pipeline work.",
         "I would be glad to walk you through the streaming pipeline and the tests behind the dbt models. Thank you for considering my application."
     ]
-    page.route("**/api/draft", lambda r: r.fulfill(json={"cover_letter":"\n\n".join(paragraphs),"warnings":[]}))
+    page.route("**/api/draft", lambda r: r.fulfill(json={"validated":True,"language":"en","cover_letter":"\n\n".join(paragraphs),"warnings":[]}))
     page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
     page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build").click(); page.wait_for_timeout(1800)
     page.get_by_label("Location").first.fill("Hamburg, Germany"); page.wait_for_timeout(300)
@@ -27,7 +27,7 @@ with sync_playwright() as p:
     page.locator("#generate").evaluate("b=>b.closest('details').open=true")
     page.wait_for_function("() => /ready|did not fill|could not|Add your/i.test(document.getElementById('draft-status').textContent)", timeout=30000)
     assert "ready" in page.locator("#draft-status").inner_text(),page.locator("#draft-status").inner_text()
-    check("URL cleaned after loading", "project=" not in page.url, page.url)
+    check("Project stays linked after loading", "workspace=1" in page.url and "generate=" not in page.url, page.url)
     check("job description loaded", "Zalando" in page.locator("#job").input_value())
     check("résumé loaded with latest edit", "Hamburg" in page.locator("#cv-text").input_value())
     sheet = page.locator("#sheet").inner_text()

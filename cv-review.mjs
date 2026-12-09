@@ -1,4 +1,4 @@
-import {SECTION_TYPES, newItem, newSection, parseCv, resumeText} from "/cv-assets/studio-core.js";
+import {postingTerms,keywordTokens,SECTION_TYPES, newItem, newSection, parseCv, resumeText} from "/cv-assets/studio-core.js";
 
 export function importReview({$, h, button, input, area, onChange}) {
   let raw = "", doc;
@@ -14,12 +14,18 @@ export function importReview({$, h, button, input, area, onChange}) {
   function draw() {
     const cv = get();
     const update = () => { draw(); onChange(); };
+    const contactTitle=h("summary", {});
+    function showContactStatus(){
+      const missing=["name","email","phone"].filter(key=>!cv.personal[key].trim());
+      contactTitle.textContent="Contact and summary"+(missing.length?" · No "+missing.join(", ")+" entered":"");
+    }
+    showContactStatus();
     const field = (object, key, label, multiline) => {
-      const edit = value => { object[key] = value; onChange(); };
+      const edit = value => { object[key] = value; if(object===cv.personal)showContactStatus(); onChange(); };
       return h("label", {}, label, multiline ? area(object[key], edit) : input(object[key], edit));
     };
     const blocks = [];
-    blocks.push(h("details", {}, h("summary", {}, "Contact and summary"),
+    blocks.push(h("details", {}, contactTitle,
       ...Object.keys(cv.personal).map(key => field(cv.personal,key,key,false)),field(cv,"summary","Summary",true)));
     for (const section of cv.sections) {
       const entries = [];
@@ -75,30 +81,7 @@ export function importReview({$, h, button, input, area, onChange}) {
   return {get,reset};
 }
 
-export async function translateDoc(doc, language, ask) {
-  if (!language) return;
-  doc.language=language;
-  const fields=[];
-  const add=(obj,key)=>{if(obj[key]?.trim()) fields.push([obj,key]);};
-  const germanTitles = {experience:"Berufserfahrung",education:"Ausbildung",projects:"Projekte",skills:"Kenntnisse",
-    achievements:"Erfolge",certifications:"Zertifikate",languages:"Sprachen"};
-  add(doc.personal,"headline"); add(doc,"summary");
-  for (const section of doc.sections) {
-    const standard=[SECTION_TYPES[section.type]?.label,germanTitles[section.type]].filter(Boolean);
-    if (germanTitles[section.type] && standard.some(title=>title.toLowerCase()===section.title.toLowerCase())) {
-      section.title=language==="de"?germanTitles[section.type]:standard[0];
-    } else add(section,"title");
-    add(section,"text");
-    for (const item of section.items || []) for (const [key] of SECTION_TYPES[section.type].fields) {
-      if (!["company","school","issuer","location","link"].includes(key)) add(item,key);
-    }
-  }
-  for (let i=0;i<fields.length;i+=12) {
-    const batch=fields.slice(i,i+12);
-    const data=await ask({kind:"translate",language,lines:batch.map(([obj,key])=>obj[key])});
-    batch.forEach(([obj,key],index)=>{obj[key]=data.lines[index];});
-  }
-}
+export {translateDoc} from "/cv-assets/studio-core.js";
 
 export function evidenceLines(doc, report, source) {
   const draft=resumeText(doc).split(/\r?\n/), original=String(source || "").split(/\r?\n/);
@@ -108,15 +91,33 @@ export function evidenceLines(doc, report, source) {
     const line=draft.find(contains);
     if(line) return [term,line];
     const other=original.find(contains);
-    return [term,other ? "Source CV only — "+other : "No matching line. Add experience only if you can support it."];
+    return [term,other ? "Source CV only: "+other : "No matching line. Add experience only if you can support it."];
   });
 }
-export function reviewChanges(source, generated, current, {h,button,apply}) {
-  const rows=[];
+export function reviewChanges(source, generated, current, {h,button,apply,job="",onHighlights=()=>{}}) {
+  const rows=[],changes=[];
+  const requirements=job.split(/\n+|(?<=[.!?])\s+/).map(s=>s.trim()).filter(s=>s.length>=15);
+  const originalLines=resumeText(source).split(/\n+/).filter(Boolean);
+  function bestLine(lines,terms){
+    return lines.map(line=>{
+      const tokens=new Set(keywordTokens(line));
+      return {line,matched:terms.filter(t=>tokens.has(t))};
+    }).sort((a,b)=>b.matched.length-a.matched.length)[0];
+  }
   function field(label, original, proposed, obj, key) {
     if ((original || "") === (proposed || "")) return;
     const reverted=obj[key]===original;
-    rows.push(h("section",{},h("h4",{},label),h("small",{},"Original"),h("blockquote",{},original || "Empty"),
+    const terms=postingTerms(proposed || original || "");
+    const requirement=bestLine(requirements,terms);
+    const evidence=bestLine(originalLines,requirement?.matched || []);
+    const note={label,terms:requirement?.matched || [],original:original || "",proposed:proposed || "",
+      requirement:requirement?.matched.length?requirement.line:"",
+      evidence:evidence?.matched.length?evidence.line:""};
+    changes.push({note,weight:requirement?.matched.length || 0,index:rows.length});
+    rows.push(h("section",{},h("h4",{},label),
+      note.terms.length?h("p",{},"Addresses "+note.terms.join(", ")+"."):"",
+      note.requirement?h("p",{},h("b",{},"Posting excerpt "),note.requirement):"",
+      note.requirement?h("p",{},h("b",{},"Source résumé "),note.evidence || "No matching source line. Verify this wording before using it."):"",h("small",{},"Original"),h("blockquote",{},original || "Empty"),
       h("small",{},"Tailored"),h("blockquote",{},proposed || "Omitted"),
       button(reverted?"Use tailored wording":"Restore original",()=>apply(()=>{obj[key]=reverted?proposed:original;}))));
   }
@@ -128,7 +129,7 @@ export function reviewChanges(source, generated, current, {h,button,apply}) {
     if (!active && after) continue;
     if (section.text!==undefined && active) field(section.title,section.text,after?.text,active,"text");
     for (const [index,item] of (section.items || []).entries()) {
-      const match=i=>i.reviewId===item.reviewId;
+      const match=(candidate,position)=>item.reviewId?candidate.reviewId===item.reviewId:position===index;
       const proposed=after?.items?.find(match);
       const entry=active?.items?.find(match);
       const title=item.name || item.title || item.degree || section.title;
@@ -146,5 +147,14 @@ export function reviewChanges(source, generated, current, {h,button,apply}) {
       }
     }
   }
-  return rows.length?rows:[h("p",{},"No wording or entry changes.")];
+  const top=changes.sort((a,b)=>b.weight-a.weight).slice(0,3);
+  onHighlights(top.map(x=>x.note));
+  const selected=new Set(top.map(x=>x.index));
+  const other=rows.filter((_,i)=>!selected.has(i));
+  const sourceTokens=new Set(keywordTokens(resumeText(source)));
+  const missing=postingTerms(job).filter(term=>!sourceTokens.has(term));
+  const result=top.map(x=>rows[x.index]);
+  if(other.length)result.push(h("details",{},h("summary",{},"Other changes ("+other.length+")"),...other));
+  if(missing.length)result.push(h("p",{},"Posting terms without a source match: "+missing.join(", ")+"."));
+  return result.length?result:[h("p",{},"No wording or entry changes.")];
 }

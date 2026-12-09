@@ -1,4 +1,5 @@
 import {parseCv, postingTerms} from "./studio-core.mjs";
+import {generatedText} from "./generated-text.mjs";
 
 const action = /^(built|led|developed|implemented|designed|reduced|increased|created|improved|managed|analyzed|analysed|validated|tested|coordinated|delivered|automated|resolved|reconciled|identified|introduced|migrated|launched|negotiated|trained|supported|reviewed|partnered|collaborated|worked|maintained|found|fixed|engineered|modelled|modeled|orchestrated|ingested|discovered|noticed|traced|investigated|debugged|owned|negotiated|presented|aligned|paired|proposed|documented|verified|checked|audited|streamlined|processed|handled|prepared)\b/i;
 const noise = /@|https?:\/\/|cookie policy|equal opportunity|privacy policy|apply now|competitive salary|we offer|our benefits/i;
@@ -121,5 +122,5 @@ export function answerFor(question,source,role){
   }else{
     tip=stories[round]?"Add a real incident to your experience notes, including your decision and what happened. Then rebuild the guide.":"Add a concrete example to your résumé or experience notes, including your action and its outcome. Then rebuild the guide.";
   }
-  return {spoken,tip,fact,requirement:requirement?.line || "",role};
+  return {spoken:generatedText(spoken),tip:generatedText(tip),fact,requirement:requirement?.line || "",role};
 }

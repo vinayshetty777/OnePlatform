@@ -1,16 +1,15 @@
-import time, itertools
-_counter = itertools.count()
+import os
+from pathlib import Path
+from uuid import uuid4
+from ats_fixture import sign_in
+
 def fresh_context(browser, **kwargs):
-    """A new browser context signed in as a brand-new local account."""
+    """Seed a fresh synthetic session for tests of the already-signed-in local workspace."""
     ctx = browser.new_context(**kwargs)
-    page = ctx.new_page()
-    page.goto("http://127.0.0.1:8766/register")
-    page.fill('input[name="display_name"]', "Regression")
-    page.fill('input[name="email"]', f"regression-{int(time.time()*1000)}-{next(_counter)}@example.com")
-    page.fill('input[name="password"]', "a-long-test-password-123")
-    page.locator('form button[type="submit"], form input[type="submit"]').first.click()
-    page.wait_for_load_state()
-    page.close()
+    db = Path(os.environ.get("LOCALAPPDATA") or Path.home(), "DataRoleDesk", "preview", "accounts.sqlite")
+    if not db.is_file():
+        raise RuntimeError("Start the local Feature 1 preview before running workspace browser tests.")
+    sign_in(ctx, "http://127.0.0.1:8766", db, "regression-" + uuid4().hex)
     return ctx
 # Clears the browser cache and resets the account's synced resume and cover letter to blank documents.
 RESET_JS = """async () => {

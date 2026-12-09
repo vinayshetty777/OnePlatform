@@ -164,6 +164,15 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
   .auth th,.auth td{padding:8px 6px}
 }
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+.mast{background:linear-gradient(112deg,#123f34,#245947);color:#fff;padding:clamp(23px,3vw,40px) 0}
+.mast .kicker,.mast .status-caption,.mast .sub{color:#d9e8d9}.mast h1{overflow-wrap:anywhere}
+.status-switch{color:var(--ink)}.status-switch label:has(input:checked){background:#daf0b1;color:#163f33}
+.layout{padding-inline:clamp(16px,3vw,36px);gap:clamp(16px,3vw,40px)}
+#content{min-width:0}#content>section{background:var(--card);border:1px solid var(--rule);border-radius:18px;padding:clamp(16px,3vw,32px);margin:0;box-shadow:0 6px 24px #15382e08}
+.index ol{border:0}.index a{align-items:center;min-height:42px;padding:8px 12px;border:0;border-radius:9px}
+.index a:hover{background:#e8ebe1}.index a.here{color:#184936;background:#dfebd8}
+.profile-jump{display:none}.support-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+@media(max-width:899px){.layout{display:block;padding-top:12px}.index{padding:8px 0;margin-bottom:12px}.index ol{display:none}.profile-jump{display:flex;align-items:center;gap:8px;font-weight:600}.profile-jump select{flex:1;min-width:0;padding:8px;border:1px solid var(--rule-strong);border-radius:8px;background:var(--card)}.index .saved:not(:empty){display:block;font-size:.78rem;margin:4px 0 0;min-height:0}}
 </style></head><body>__PLATFORM_MENU__
 <noscript><main class="wrap" style="padding:30px 0"><form method="post" action="/profile">__PROFILE_FIELDS__<button type="submit">Save changes</button></form></main></noscript>
 
@@ -179,6 +188,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 
 <div class="wrap layout">
   <nav class="index" aria-label="Profile sections">
+    <label class="profile-jump">Profile section <select id="profile-jump"></select></label>
     <ol id="index"></ol>
     <p class="saved" id="saved" role="status" aria-live="polite"></p>
   </nav>
@@ -222,7 +232,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
       <div class="field wide"><label for="headline">Headline</label><input type="text" id="headline" data-p="headline" maxlength="140" placeholder="e.g. Data engineer · Python, Spark, dbt · 4 years in fintech"></div>
       <div class="field"><label for="location">Where you live</label><input type="text" id="location" data-p="location" maxlength="100" placeholder="e.g. Berlin, Germany" autocomplete="address-level2"></div>
       <div class="field"><label for="phone">Phone</label><input type="tel" id="phone" data-account="phone" maxlength="32" placeholder="+49 151 23456789" autocomplete="tel"><span class="hint">With the country code.</span></div>
-      <div class="field wide"><label for="email">Account email</label><input type="text" id="email" readonly><span class="hint">Change it by signing in with the new address.</span></div>
+      <div class="field wide"><label for="email">Account email</label><input type="text" id="email" readonly><span class="hint">Used for sign-in and account notifications.</span></div>
       <div class="field wide"><label for="summary">Short pitch <span class="counter num" data-count="summary"></span></label><textarea id="summary" data-p="summary" maxlength="600" placeholder="Two or three sentences on what you do and what you want next. Used for “Tell us about yourself” questions."></textarea></div>
     </div>
     <h3>Links</h3>
@@ -281,7 +291,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
   <section id="voluntary" data-title="Voluntary questions">
     <header><h2>Voluntary questions</h2></header>
     <p class="lede">Some employers, mostly in the US, ask about gender, ethnicity, veteran status and disability for equal-opportunity reporting. Answering is always optional. One Platform never uses these answers for matching or ranking.</p>
-    <label class="switch"><input type="checkbox" id="eeo-share" data-p="eeo.share"><div><b>Save my voluntary answers</b><span>Optional. Choose whether to keep these answers in your profile.</span></div></label>
+    <label class="switch"><input type="checkbox" id="eeo-share" data-p="eeo.share"><div><b>I explicitly consent to storing my voluntary answers</b><span>Optional, including ethnicity or disability if entered. Switch off and save to erase these answers.</span></div></label>
     <fieldset id="eeo-fields"><div class="grid">
       <div class="field"><label for="eeo-gender">Gender</label><select id="eeo-gender" data-p="eeo.gender"><option value="">Not set</option><option>Woman</option><option>Man</option><option>Non-binary</option><option>Prefer not to say</option></select></div>
       <div class="field"><label for="eeo-ethnicity">Race or ethnicity</label><input type="text" id="eeo-ethnicity" data-p="eeo.ethnicity" maxlength="60" placeholder="As you would describe it, or “Prefer not to say”"></div>
@@ -293,7 +303,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
   <section id="settings" data-title="Account & data">
     <header><h2>Account and data</h2></header>
     <div class="grid">
-      <div class="field"><label for="market">Home job market</label><select id="market" data-account="country"></select><span class="hint">Job search opens here by default.</span></div>
+      <div class="field"><label for="market">Billing country</label><input id="market" readonly><span class="hint">Set when you registered.</span></div>
     </div>
     <h3>Saved résumés</h3>
     <ul class="plain" id="projects"></ul>
@@ -303,8 +313,16 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     <button class="btn" id="billing-action" hidden type="button"></button>
     <h3>Your data</h3>
     <p style="margin:0 0 10px;color:var(--soft)">Download everything stored for your account as one file: profile, résumés, applications, cover letters and settings.</p>
+    <p><a href="/privacy">Datenschutz und Betroffenenrechte</a> · <a href="/privacy?lang=en">Privacy and your rights</a></p>
+    <button class="btn" type="button" id="privacy-summary">Email my GDPR data summary</button>
+    <p id="privacy-summary-status" role="status"></p>
     <a class="btn" href="/api/profile/export" download id="export">Download my data (.json)</a>
     <div class="danger-zone"><b>Delete account</b><p>Removes your account and all of its data for good.</p><button class="btn danger" type="button" id="delete-open">Delete my account…</button></div>
+  </section>
+  <section id="support" data-title="Help &amp; support">
+    <header><h2>Help &amp; support</h2></header>
+    <p class="lede">Need help with a résumé, your subscription or your account? Send the team a message.</p>
+    <div class="support-actions"><a class="btn" href="/support">Contact support</a><a href="mailto:support@oneplatformcareers.com">support@oneplatformcareers.com</a></div>
   </section>
 </template>
 
@@ -315,10 +333,10 @@ let state = null, worldCountries = {};
 const get = (obj, path) => path.split(".").reduce((o, k) => o?.[k], obj);
 const set = (obj, path, value) => { const keys = path.split("."); const last = keys.pop(); keys.reduce((o, k) => o[k] ??= {}, obj)[last] = value; };
 const countryLabel = code => state.countries[code] || worldCountries[code]?.name || code;
-const statusText = {active: "You are applying now. Everything runs as set up.", open: "Open to the right role. Everything still runs; only you see this.", closed: "Not looking. Your preferences are saved."};
+const statusText = {active: "You’re actively looking for your next role.", open: "You’re open to hearing about the right role.", closed: "Not looking. Your preferences are saved."};
 
 // ---------- Saving ----------
-// Every change saves on its own after a short pause; the account fields (name, phone, home market) go with it.
+// Save profile and contact edits together after a short pause.
 let timer = null, saving = false, again = false, accountDirty = false, revision = 0, savedRevision = 0;
 function saved(text, error = false) {
   const box = $("saved"); box.className = "saved" + (error ? " err" : ""); box.textContent = text;
@@ -336,7 +354,7 @@ async function save() {
   const version = revision;
   saving = true; saved("Saving…");
   const body = {profile: state.profile};
-  if (accountDirty) body.account = {displayName: $("displayName").value, phone: $("phone").value, country: $("market").value};
+  if (accountDirty) body.account = {displayName: $("displayName").value, phone: $("phone").value};
   document.querySelectorAll("[aria-invalid=true]").forEach(n => { n.removeAttribute("aria-invalid"); n.closest(".field")?.querySelector(".error")?.remove(); });
   try {
     const r = await fetch("/api/profile/details", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -374,7 +392,7 @@ const checks = [
   ["Countries", p => p.prefs.countries.length, "looking", "countries", "Your preferred job-search markets."],
   ["Minimum salary", p => p.prefs.salaryMin > 0, "looking", "salary", "Fills salary-expectation questions."],
   ["Notice period", p => p.availability.notice, "availability", "notice", "Asked on most German and Indian forms."],
-  ["Right to work", p => p.auth.germany || p.auth.us || p.auth.india, "availability", "auth", "Answers work-permit and sponsorship questions."],
+  ["Right to work", p => Object.entries(p.auth).some(([c,v])=>c!=="note" && v), "availability", "auth", "Answers work-permit and sponsorship questions."],
   ["Languages", p => p.languages.length, "availability", "languages", "Asked on most applications in Germany."],
   ["Three saved answers", p => p.answers.length >= 3, "answers", "add-qa", "Keep frequently used answers together."],
 ];
@@ -389,7 +407,7 @@ function refreshDerived() {
   const missing = checks.filter(c => !c[1](p)).slice(0, 4);
   $("todo").replaceChildren(...missing.map(([name, , section, focus, why]) => {
     const go = el("button", {type: "button", className: "btn quiet", textContent: "Add"});
-    go.onclick = () => { $(section).scrollIntoView(); setTimeout(() => { const t = $(focus); const input = t.matches("input,textarea,select,button") ? t : t.querySelector("input") || t.parentElement.querySelector("input"); input?.focus({preventScroll: true}); }, 350); };
+    go.onclick = () => { openProfileSection(section); setTimeout(() => { const t = $(focus); const input = t.matches("input,textarea,select,button") ? t : t.querySelector("input") || t.parentElement.querySelector("input"); input?.focus({preventScroll: true}); }, 350); };
     return el("li", {}, el("div", {}, el("b", {textContent: name}), el("br"), el("span", {textContent: why})), go);
   }));
   $("todo").hidden = !missing.length;
@@ -430,6 +448,11 @@ function bindField(input) {
     const value = get(state.profile, path);
     if (input.type === "checkbox") input.checked = Boolean(value); else input.value = input.dataset.number !== undefined ? (value || "") : (value ?? "");
     input.addEventListener(input.tagName === "SELECT" || input.type === "checkbox" ? "change" : "input", () => {
+      if(path==="eeo.share" && input.checked)state.profile.eeo.notice="voluntary-2026-12";
+      if(path==="eeo.share" && !input.checked){
+        state.profile.eeo={share:false,gender:"",ethnicity:"",veteran:"",disability:""};
+        document.querySelectorAll("#eeo-fields [data-p]").forEach(field=>{field.value="";});
+      }
       set(state.profile, path, input.type === "checkbox" ? input.checked : input.dataset.number !== undefined ? Number(input.value) || 0 : input.value);
       updateCounter(input); changed();
     });
@@ -492,21 +515,22 @@ function toggles(box, many) {
 }
 function renderCountries() {
   const box = $("countries"), list = state.profile.prefs.countries;
-  const shown = [...new Set(["germany", "us", "india", ...list])];
+  const shown = [...new Set([state.account.country,"germany","us","india",...list])];
   box.replaceChildren(...shown.map(code => {
     const input = el("input", {type: "checkbox", value: code, checked: list.includes(code)});
     input.onchange = () => {
       const now = state.profile.prefs.countries;
       if (input.checked) { if (now.length >= 6) { input.checked = false; saved("Up to 6 countries.", true); return; } now.push(code); }
       else now.splice(now.indexOf(code), 1);
-      changed();
+      renderAuth(); changed();
     };
     return el("label", {}, input, countryLabel(code));
   }));
 }
 function renderAuth() {
   const body = $("auth").querySelector("tbody");
-  body.replaceChildren(...["germany", "us", "india"].map(c => {
+  const countries=[...new Set([state.account.country,...state.profile.prefs.countries,...Object.keys(state.profile.auth).filter(c=>c!=="note")])];
+  body.replaceChildren(...countries.map(c => {
     const cells = ["citizen", "permit", "sponsor"].map(v => {
       const input = el("input", {type: "radio", name: "auth-" + c, value: v, checked: state.profile.auth[c] === v});
       input.setAttribute("aria-label", state.countries[c] + ": " + {citizen: "citizen or resident", permit: "have a work permit", sponsor: "need sponsorship"}[v]);
@@ -591,7 +615,7 @@ function renderUses() {
   const home = countryLabel(state.profile.prefs.countries[0] || state.account.country);
   const uses = [
     ["Job search", "Opens in " + home + (state.profile.prefs.titles[0] ? " with “" + state.profile.prefs.titles[0] + "”" : "") + ".", el("a", {href: $("search-now").href, textContent: "Open"})],
-    ["Interview Prep", "Practice with a résumé or job posting.", el("a", {href:"/interview-prep",textContent:"Open"})],
+    ["Interview studio", "Prepare for a company or practise from a job posting.", el("a", {href:"/jobs/prep",textContent:"Open"})],
     ["Résumé", state.resume ? "Your current résumé" + (state.resume.headline ? ": " + state.resume.headline : "") + "." : "Create a résumé to use it in your interview guide.", el("a", {href: "/resume-builder", textContent: state.resume ? "Edit" : "Create"})],
   ];
   $("uses").replaceChildren(...uses.map(([name, text, action]) => el("li", {}, el("b", {textContent: name}), el("span", {textContent: text}), action)));
@@ -599,22 +623,16 @@ function renderUses() {
 
 // ---------- Account ----------
 function renderAccount() {
-  $("market").replaceChildren(...Object.entries(state.countries).map(([id, label]) => el("option", {value: id, textContent: label, selected: state.account.country === id})));
+  $("market").value=countryLabel(state.account.country);
   $("projects").replaceChildren(...(state.projects.length ? state.projects.map(project => {
-    const query = "?" + new URLSearchParams({project:project.name});
-    return el("li", {}, el("a", {href:"/resume-builder" + query,textContent:project.name}),
+    const query = "?" + new URLSearchParams({project:project.name,workspace:'1'});
+    return el("li", {}, el("a", {href:"/application" + query,textContent:project.name}),
       el("span", {className:"num",textContent:new Date(project.updatedAt).toLocaleDateString()}),
       el("a", {href:"/cover-letter" + query,textContent:"Write cover letter",ariaLabel:"Write cover letter for " + project.name}),
-      el("a", {href:"/interview-prep" + query,textContent:"Interview prep",ariaLabel:"Prepare for interview with " + project.name}));
+      el("a", {href:"/jobs/prep" + query,textContent:"Interview prep",ariaLabel:"Prepare for interview with " + project.name}));
   })
     : [el("li", {}, "No saved résumés yet.")]));
-  fetch("/api/profile/billing").then(r => r.ok ? r.json() : Promise.reject()).then(data => {
-    $("billing-status").textContent = data.message;
-    if (!data.action) return;
-    const b = $("billing-action"); b.hidden = false; b.textContent = data.action === "portal" ? "Manage payment details" : "Choose a plan";
-    b.onclick = async () => { if(data.action==="checkout"){location.assign("/plans");return;} b.disabled = true; try { const r = await fetch("/api/" + data.action, {method: "POST", headers: {"X-Data-Role-Desk": "session"}}); if (!r.ok) throw 0; location.assign((await r.json()).url); }
-      catch { $("billing-status").textContent = "Could not open Stripe. Try again."; b.disabled = false; } };
-  }).catch(() => { $("billing-status").textContent = "Billing details are unavailable right now."; });
+  loadBilling();
   const dialog = $("delete-dialog"), confirmBox = $("delete-confirm"), go = $("delete-go");
   $("delete-open").onclick = () => { confirmBox.value = ""; go.disabled = true; $("delete-error").textContent = ""; dialog.showModal(); confirmBox.focus(); };
   confirmBox.oninput = () => { go.disabled = confirmBox.value.trim() !== "DELETE"; };
@@ -624,7 +642,13 @@ function renderAccount() {
       const r = await fetch("/api/profile/delete", {method: "POST", headers: {"Content-Type": "application/json", "X-Data-Role-Desk": "session"}, body: JSON.stringify({confirm: "DELETE"})});
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw Error(data.error || "Could not delete the account.");
-      clearTimeout(timer); timer = null; location.assign("/?deleted=1");
+      clearTimeout(timer); timer = null;
+      if(/^[a-f0-9]{64}$/.test(data.storageKey)){
+        try { for(const storage of [localStorage,sessionStorage])for(const key of Object.keys(storage)){
+          if(key.includes(data.storageKey))storage.removeItem(key);
+        }}catch{}
+      }
+      location.assign("/?deleted=1");
     } catch (e) { $("delete-error").textContent = e.message; go.disabled = false; go.textContent = "Delete everything"; }
   };
 }
@@ -647,19 +671,52 @@ function setupResumeCopy() {
 }
 
 // ---------- Section index ----------
-function buildIndex() {
-  const sections = [...document.querySelectorAll("main section")];
-  $("index").replaceChildren(...sections.map(s => el("li", {}, Object.assign(el("a", {href: "#" + s.id}, s.dataset.title, el("small")), {}))));
-  $("index").querySelectorAll("a").forEach((a, i) => a.dataset.section = sections[i].id);
-  const mark = id => $("index").querySelectorAll("a").forEach(a => { const on = a.dataset.section === id; a.classList.toggle("here", on); if (on && innerWidth < 900) a.scrollIntoView({block: "nearest", inline: "center"}); });
-  const seen = new Map();
-  const io = new IntersectionObserver(entries => {
-    entries.forEach(e => seen.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
-    const top = sections.find(s => seen.get(s.id) > 0);
-    if (top) mark(top.id);
-  }, {rootMargin: "-10% 0px -60% 0px", threshold: [0, .01, .5]});
-  sections.forEach(s => io.observe(s));
-  mark("overview");
+async function loadBilling(){
+  const country=state.account.country, button=$("billing-action"), status=$("billing-status");
+  button.hidden=true;
+  try{
+    const response=await fetch("/api/profile/billing");
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(state.account.country!==country)return;
+    status.textContent=data.message;
+    if(!data.action)return;
+    button.hidden=false;
+    button.textContent=data.action==="portal"?"Manage payment details":"Choose a plan";
+    button.onclick=async()=>{
+      if(data.action==="checkout"){location.assign("/plans");return;}
+      button.disabled=true;
+      try{
+        const portal=await fetch("/api/portal",{method:"POST",headers:{"X-Data-Role-Desk":"session"}});
+        if(!portal.ok)throw Error();
+        location.assign((await portal.json()).url);
+      }catch{status.textContent="Could not open Stripe. Try again.";button.disabled=false;}
+    };
+  }catch{if(state.account.country===country)status.textContent="Billing details are unavailable right now.";}
+}
+function openProfileSection(id,push=true){
+  const sections=[...$("content").querySelectorAll(":scope > section")];
+  const selected=sections.find(s=>s.id===id) || sections[0];
+  if(!selected)return;
+  for(const section of sections)section.hidden=section!==selected;
+  for(const a of $("index").querySelectorAll("a")){
+    const on=a.dataset.section===selected.id;
+    a.classList.toggle("here",on);
+    if(on)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");
+  }
+  $("profile-jump").value=selected.id;
+  if(push && location.hash!=="#"+selected.id)history.pushState(null,"","#"+selected.id);
+}
+function buildIndex(){
+  for(const section of $("content").querySelectorAll(":scope > section")){
+    const a=el("a",{href:"#"+section.id},section.dataset.title,el("small"));
+    a.dataset.section=section.id;
+    a.onclick=e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();openProfileSection(section.id);};
+    $("index").append(el("li",{},a));$("profile-jump").add(new Option(section.dataset.title,section.id));
+  }
+  $("profile-jump").onchange=e=>openProfileSection(e.target.value);
+  const fromLocation=()=>openProfileSection(location.hash.slice(1),false);
+  addEventListener("hashchange",fromLocation);fromLocation();
 }
 
 // The shared menu stays at the top of the window; sticky parts of this page sit below it.
@@ -681,6 +738,15 @@ if (window.ResizeObserver && document.querySelector(".op-header")) new ResizeObs
   }
   $("content").replaceChildren($("t-content").content.cloneNode(true));
   document.querySelectorAll("[data-p],[data-account]").forEach(bindField);
+  $("privacy-summary").onclick=async()=>{
+    const button=$("privacy-summary"),status=$("privacy-summary-status");button.disabled=true;
+    try{
+      const response=await fetch("/api/profile/privacy-summary",{method:"POST",headers:{"X-Data-Role-Desk":"session"}});
+      const result=await response.json();if(!response.ok)throw Error(result.error);
+      const labels={accepted:"Submitted to the email provider.",preview:"Local preview only.",queued:"Queued for email delivery.",expired:"Delivery expired. Request a new summary tomorrow."};
+      status.textContent=labels[result.state]+" "+result.summary;
+    }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  };
   $("email").value = state.account.email;
   document.querySelectorAll("[data-tokens]").forEach(tokenInput);
   document.querySelectorAll("[data-many]").forEach(b => toggles(b, true));
@@ -699,16 +765,16 @@ if (window.ResizeObserver && document.querySelector(".op-header")) new ResizeObs
     const geo = await import("/cv-assets/job-geo.js");
     worldCountries = geo.worldCountries;
     const select = $("more-country");
-    select.append(...Object.entries(worldCountries).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([code, c]) => el("option", {value: code, textContent: c.name})));
+    select.append(...Object.entries(worldCountries).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([code, c]) => el("option", {value: code.toLowerCase(), textContent: c.name})));
     select.onchange = () => {
       const code = select.value; select.value = "";
       const list = state.profile.prefs.countries;
       if (!code || list.includes(code)) return;
       if (list.length >= 6) { saved("Up to 6 countries.", true); return; }
-      list.push(code); renderCountries(); changed();
+      list.push(code); renderCountries(); renderAuth(); changed();
     };
     renderCountries(); renderOverview();
   } catch { $("more-country").hidden = true; }
-  if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+
 })();
 </script></body></html>

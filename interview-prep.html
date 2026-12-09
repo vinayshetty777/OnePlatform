@@ -1,43 +1,45 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interview Prep | One Platform</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#173b33;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:28px clamp(16px,4vw,48px) 60px}.mast,.card{border-radius:18px;padding:clamp(20px,3vw,36px)}.mast{background:#123d34;color:#fff}.mast h1{font:normal clamp(38px,6vw,64px)/1.1 Georgia,serif;margin:0}.mast p{margin:9px 0 0;color:#e0ecca}.grid{display:grid;grid-template-columns:minmax(260px,.78fr) minmax(0,1.22fr);gap:18px;margin-top:18px;align-items:start}.card{background:#fffef9;border:1px solid #ccd6c8}.card h2,.card h3{line-height:1.2}.card h2{margin:0 0 14px;font:normal 30px Georgia,serif}.card h3{margin:22px 0 8px;font-size:1.05rem}.card label{display:block;font-weight:600;margin:12px 0 4px}.card input,.card select,.card textarea{width:100%;font:inherit;color:inherit;padding:9px;border:1px solid #9fae9f;border-radius:8px;background:white}.card textarea{resize:vertical}.card button{font:600 .94rem/1.4 "Segoe UI",sans-serif;padding:9px 14px;border:1px solid #1c5141;border-radius:8px;color:white;background:#1c5141;cursor:pointer}.card button.secondary{background:white;color:#1c5141}.card button:disabled{opacity:.55;cursor:default}.card summary{cursor:pointer;font-weight:600}.card details{padding:10px 0;border-bottom:1px solid #dfe5da}.card ol,.card ul{padding-left:22px}.card li+li{margin-top:5px}.card :focus-visible{outline:3px solid #bc842d;outline-offset:2px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.status,.muted{color:#486153;font-size:.9rem}.status:empty{display:none}.question{background:#eef3e8;border-radius:12px;padding:18px;margin-top:12px}.question h3{margin-top:5px;font:normal 23px/1.25 Georgia,serif}.question blockquote{margin:10px 0;padding-left:12px;border-left:3px solid #83a780}.check{margin:7px 0!important;font-weight:400!important}.check input{width:auto}.card hr{border:0;border-top:1px solid #d3ddce;margin:22px 0}.card p{overflow-wrap:anywhere}.guide-title{overflow-wrap:anywhere}@media(max-width:780px){.grid{grid-template-columns:1fr}}
-#star dt{font-weight:700;margin-top:12px}#star dd{margin:2px 0 0}
-main{max-width:1020px}.grid{display:block}.grid>[hidden],main>[hidden]{display:none}
-#materials{max-width:760px;margin:auto}.mast{max-width:760px;margin:auto}
-.practice-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.practice-head h1{font:normal clamp(30px,5vw,52px)/1.1 Georgia,serif;margin:4px 0}
-.practice-head p{margin:4px 0}.card a{color:#205544;font-weight:600;text-underline-offset:3px}
-#practice-view{border-top:5px solid #33745a}.practice-layout{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,2.4fr);gap:clamp(16px,3vw,36px);margin-top:22px}
-.practice-layout aside{border-top:1px solid #ccd6c8}.practice-layout aside h2{margin-top:18px;font-size:21px}
-.question{margin:0;background:#e8f1e4;padding:clamp(16px,3vw,30px)}.question h3{font-size:clamp(23px,3vw,32px)}
-#meter{width:100%;height:8px;accent-color:#33745a}.practice-layout select{max-width:100%}
-@media(max-width:700px){main{padding:12px 10px 40px}.practice-layout{display:block}.practice-layout aside{margin-bottom:16px}.practice-layout aside h2{display:none}.practice-layout aside details{padding:6px 0}.card{padding:18px 14px}.practice-head h1{font-size:30px}}
-
-.practice-step{margin:8px 0}.card details.practice-step{border:1px solid #ccd6c8;border-radius:10px;padding:0;background:#fff}
-.practice-step>summary{padding:11px 14px}.step-body{padding:0 14px 14px}.step-body p:last-child{margin-bottom:0}
-#prompt{margin-bottom:0;scroll-margin-top:100px}#posting-excerpt{margin-bottom:0}.step-body p:empty{display:none}
-</style></head>
-<body>__PLATFORM_MENU__<main><header id="setup-banner" class="mast"><h1>Interview Prep</h1><p>Turn the role requirements and your own experience into answers you can rehearse.</p></header>
-<div class="grid"><section class="card" id="materials"><h2 id="materials-heading" tabindex="-1">Your materials</h2>
-<label for="source">Load a résumé</label><select id="source"><option value="">Paste text or start with a posting</option><option value="current">Current résumé</option></select>
-<label for="resume-file">Upload your résumé</label><input id="resume-file" type="file" accept=".pdf,.docx,.txt"><label for="resume">Résumé or experience notes</label><textarea id="resume" rows="4" maxlength="30000" placeholder="Include a project, what you did, and what changed."></textarea>
-<label for="link">Job posting link</label><input id="link" type="url" placeholder="https://…"><div class="row"><button id="read" class="secondary">Get description</button></div>
-<label for="jd">Job description</label><textarea id="jd" rows="5" maxlength="12000" placeholder="Paste the posting or read it from the link above."></textarea>
-<label for="role">Role title (optional)</label><input id="role" maxlength="140" placeholder="e.g. Product Analyst">
-<p class="muted">Add both your résumé and the job description for AI questions about your experience and this role. Building the guide sends their text to the configured model.</p>
-<div class="row"><button id="build-guide">Build practice guide</button><a href="#practice" id="resume-practice" hidden>Resume practice</a></div><p id="status" class="status" role="status"></p></section>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interview studio · Job Search | One Platform</title>
+<link rel="stylesheet" href="/cv-assets/interview-studio.css"><script type="module" src="/cv-assets/posting-history.js"></script>
+</head>
+<body>__PLATFORM_MENU__<main>
+<nav class="desk-tabs" aria-label="Job search workspace"><a id="back-jobs" href="/jobs">Find jobs</a><a href="/jobs/prep" aria-current="page">Interview studio</a></nav>
+<header id="setup-banner"><h1>Interview studio</h1><p>Choose your next role. Practise the decisions you’ll be asked to make.</p></header>
+<section id="materials" aria-labelledby="materials-heading">
+<div class="launch-grid"><form class="card target" id="target-form">
+<h2 id="materials-heading" tabindex="-1">Build your practice session</h2>
+<div class="pair"><label>Role<input id="role" list="known-roles" maxlength="140" placeholder="Job title, e.g. Data Analyst"></label><label>Company <small>optional</small><input id="employer" list="known-companies" maxlength="140" placeholder="Company or team"></label></div>
+<datalist id="known-roles"></datalist><datalist id="known-companies"></datalist>
+<label for="level">Interview level</label><select id="level"><option>Entry</option><option selected>Mid-career</option><option>Senior</option><option>Lead / manager</option></select>
+<details id="materials-input"><summary>Tailor with a résumé or posting <small id="attachment-info"></small></summary>
+<label for="source">Saved résumé or project</label><select id="source"><option value="">Choose a source</option><option value="current">Current résumé</option></select>
+<label for="resume-file">Upload a résumé</label><input id="resume-file" type="file" accept=".pdf,.docx,.txt">
+<label for="resume">Résumé or experience notes</label><textarea id="resume" rows="3" maxlength="30000"></textarea>
+<label for="link">Job posting link</label><div class="url-row"><input id="link" type="url" placeholder="https://…"><button id="read" type="button" class="secondary">Read link</button></div>
+<label for="jd">Job description</label><textarea data-posting-history autocomplete="off" id="jd" rows="4" maxlength="__POSTING_LIMIT__"></textarea>
+<p class="muted">Building with both materials sends their text to your configured model for tailored questions and sample answers.</p></details>
+<div class="row"><button id="build-guide" type="submit">Start practice <span aria-hidden="true">→</span></button><a href="#practice" id="resume-practice" hidden>Resume saved session</a></div>
+<p id="status" class="status" role="status"></p></form>
+<aside class="first-look" aria-label="Session preview"><div class="look-top"><span id="peek-label">Example question</span><span class="look-icon" aria-hidden="true">“</span></div><h2 id="peek-title">Pick a role to preview a question.</h2><p id="peek-prompt"></p><div id="peek-topics" class="pills"></div><div class="source-links" id="prep-reading"></div></aside></div>
+<section id="previous-sessions" hidden><h2>Recent sessions</h2><div class="chips" id="session-list"></div></section>
+<section class="catalog"><div class="catalog-head"><div><h2>Explore practice tracks</h2><p>Pick a starting point or enter any job title above.</p></div><label class="catalog-search">Find a track<input type="search" id="find-track" placeholder="Search role or skill"></label></div>
+<div class="chips" id="track-groups" role="group" aria-label="Filter practice tracks"></div>
+<p id="track-count" class="muted" role="status"></p><div class="track-grid" id="track-grid"></div><button type="button" class="secondary" id="more-tracks" hidden>Show all tracks</button>
+</section>
+<section class="featured"><div><h2>Trending in AI</h2><p>Roles featured in Dataford’s public AI collection. Select one to practise here.</p><a href="https://dataford.io/" rel="noopener noreferrer" target="_blank">View Dataford’s collection ↗</a></div><div id="featured-roles" class="chips"></div></section>
+</section>
 <section class="card" id="practice-view" aria-label="Interview guide" hidden><div id="guide">
-<header class="practice-head"><div><small>Interview practice</small><h1 class="guide-title" id="heading" tabindex="-1"></h1><p class="muted" id="context"></p></div><a href="#materials">Edit materials</a></header>
+<header class="practice-head"><div><small>Practice session</small><h1 class="guide-title" id="heading" tabindex="-1"></h1><p class="muted" id="context"></p></div><a href="#materials">Change session</a></header>
 <p id="practice-status" class="status" role="status"></p>
+<div class="rehearsal-bar"><div><strong>Rehearse aloud</strong><small>Two minutes per answer</small></div><output id="clock" aria-label="Time remaining">2:00</output><button type="button" id="clock-toggle" class="secondary">Start timer</button><button type="button" id="clock-reset" class="text-btn">Reset</button><span id="clock-status" role="status"></span></div>
 <div class="practice-layout"><aside><h2>Your session</h2><label for="question-index">Choose a question</label><select id="question-index"></select>
 <details><summary>Role briefing and evidence</summary><div id="brief"></div></details>
 <details><summary>Interview checklist</summary><ol id="plan"></ol></details>
-</aside><div>
+<div class="source-links" id="session-reading"></div></aside><div>
 <div class="question"><small id="round"></small><h3 id="prompt" tabindex="-1"></h3><blockquote id="posting-excerpt" hidden></blockquote></div>
 <details class="practice-step" id="guidance"><summary>How to answer</summary><div class="step-body"><p id="cue"></p><p id="coach" class="muted"></p><p id="follow"></p></div></details>
 <details class="practice-step" id="example"><summary id="sample-heading">Sample answer</summary><div class="step-body"><p id="spoken"></p><dl id="star" hidden></dl><details id="citations"><summary>See supporting excerpts</summary><p id="job-source"></p><p id="resume-source"></p></details><div class="row"><button id="use-answer" class="secondary">Copy to my notes</button></div></div></details>
 <label for="answer">My practice notes</label><textarea id="answer" rows="3" maxlength="4000" placeholder="Jot down what you want to say aloud."></textarea>
 <details class="practice-step" id="self-review"><summary>Review my answer</summary><div class="step-body" id="checks"></div></details>
 <progress id="meter" aria-labelledby="progress"></progress><p id="progress" role="status" class="muted"></p><div class="row"><button id="prev" class="secondary">Previous</button><button id="next">Next question</button></div>
-<p id="saved" class="status" role="status"></p><button class="secondary" id="clear-practice" type="button">Clear saved practice</button></div></div></div></section></div></main><script type="module" src="/cv-assets/interview-prep.js"></script></body></html>
+<p id="saved" class="status" role="status"></p><button class="secondary" id="clear-practice" type="button">Clear saved practice</button></div></div></div></section></main><script type="module" src="/cv-assets/interview-prep.js"></script></body></html>

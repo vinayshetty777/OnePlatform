@@ -2,10 +2,93 @@ import {freeDisplayScore} from "../ats-rules.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {readFileSync} from "node:fs";
+import {readdirSync,readFileSync} from "node:fs";
 import {createHash,createHmac,randomUUID} from "node:crypto";
 import worker from "../dist/server/index.js";
-import {offer,accessEnd} from "../prepaid.mjs";
+import {offer,accessEnd,enabled} from "../prepaid.mjs";
+import {reserveCall,flushAlerts,mailEvent} from "../service-ops.mjs";
+import {reconcilePayments} from "../prepaid.mjs";
+
+test("24 concurrent signed-in customers share a hard AI budget and retain individual account access",async t=>{
+  const {db,env}=setup();
+  Object.assign(env,{AI_DAILY_CALL_LIMIT:"12",JOB_API_DAILY_CALL_LIMIT:"8",OPS_MONITORING:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  const hash=s=>createHash("sha256").update(s).digest("hex");
+  let upstream=0;
+  t.mock.method(globalThis,"fetch",async()=>{
+    upstream++;
+    await new Promise(resolve=>setTimeout(resolve,8));
+    return Response.json({choices:[{message:{content:JSON.stringify({lines:["Daten"]})}}]});
+  });
+  const results=await Promise.all(Array.from({length:24},async(_,i)=>{
+    const user="load-"+i,token=hash("session"+i);
+    db.prepare("INSERT INTO accounts(user_id,display_name,country) VALUES(?,?,?)").run(user,user,"germany");
+    db.prepare("INSERT INTO email_sessions VALUES(?,?,unixepoch()+600)").run(hash(token),user);
+    db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,'DE',1,2299,'EUR',?,?)").run(user,hash(user),Date.now(),Date.now());
+    const options={method:"POST",headers:{cookie:"__Host-role-desk-session="+token,origin:"https://local.example","content-type":"application/json"},body:JSON.stringify({kind:"translate",language:"de",lines:["Data"]})};
+    const response=await worker.fetch(new Request("https://local.example/api/draft",options),env);
+    const account=await worker.fetch(new Request("https://local.example/api/account",{headers:options.headers}),env);
+    assert.equal((await account.json()).displayName,user);
+    return response.status;
+  }));
+  assert.equal(upstream,12);
+  assert.equal(results.filter(s=>s===200).length,12);
+  assert.equal(results.filter(s=>s===429).length,12);
+  const jobs=await Promise.allSettled(Array.from({length:24},()=>reserveCall(env,"jobs")));
+  assert.equal(jobs.filter(r=>r.status==="fulfilled").length,8);
+  const notices=[];
+  await flushAlerts(env,async row=>{notices.push(row.event);return "accepted";});
+  await flushAlerts(env,async()=>assert.fail("duplicate alert"));
+  assert.deepEqual(notices.sort(),["ai_daily_80_percent","ai_daily_limit","jobs_daily_80_percent","jobs_daily_limit"]);
+});
+
+test("closed launch serves legal pages and accepts an idempotent bilingual withdrawal",async()=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{STRIPE_MODE:"live",LOCAL_CV_PREVIEW:true,PREVIEW_MAIL_SINK:true});
+  assert.equal((await request("/register")).status,503);
+  for(const path of ["/terms?lang=en","/impressum","/terms","/withdraw"])assert.equal((await request(path)).status,200);
+  const form=await request("/withdraw?lang=en");
+  const cookie=form.headers.get("set-cookie").split(";")[0],token=cookie.split("=")[1];
+  const body=new URLSearchParams({token,customer:"Example",contract:"March pass",email:"test@example.invalid"}).toString();
+  const headers={cookie,"content-type":"application/x-www-form-urlencoded"};
+  assert.equal((await request("/withdraw?lang=en",body,{...headers,origin:"https://other.invalid"})).status,403);
+  for(let i=0;i<2;i++)assert.match(await (await request("/withdraw?lang=en",body,headers)).text(),/Withdrawal received/);
+  assert.deepEqual({...db.prepare("SELECT COUNT(*) AS n,acknowledged,forwarded FROM withdrawal_requests").get()},{n:1,acknowledged:1,forwarded:1});
+});
+
+test("signed Resend failure events alert without keeping message or recipient",async()=>{
+  const {db,env}=setup();
+  const key=Buffer.from("synthetic webhook secret"),ts=Math.floor(Date.now()/1000),body=JSON.stringify({type:"email.bounced",data:{to:["private@example.invalid"]}});
+  Object.assign(env,{RESEND_WEBHOOK_SECRET:"whsec_"+key.toString("base64"),OPS_MONITORING:"1"});
+  const signature=createHmac("sha256",key).update("test."+ts+"."+body).digest("base64");
+  const event=sig=>mailEvent(new Request("https://local.example/api/webhooks/resend",{method:"POST",headers:{"svix-id":"test","svix-timestamp":String(ts),"svix-signature":sig},body}),env);
+  assert.equal((await event("v1,invalid")).status,400);
+  assert.equal((await event("v1,"+signature)).status,200);
+  assert.deepEqual(db.prepare("SELECT event FROM service_alerts").all().map(row=>row.event),["email_bounced"]);
+});
+
+test("tax-inclusive checkout preserves totals and cron recovers a paid order missing its webhook",async t=>{
+  const {request,db,env}=setup("us"),id=randomUUID(),origin="https://local.example";
+  Object.assign(env,{STRIPE_LIVE_ORIGIN:origin,STRIPE_AUTOMATIC_TAX:"1",OPS_MONITORING:"1"});
+  const order={id:"cs_fixture",url:"https://checkout.stripe.com/example",client_reference_id:id,mode:"payment",amount_total:1799,currency:"eur",livemode:false,payment_status:"paid",automatic_tax:{enabled:true,status:"complete"}};
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(opts.method==="POST"){
+      assert.equal(opts.body.get("automatic_tax[enabled]"),"true");
+      assert.equal(opts.body.get("line_items[0][price_data][tax_behavior]"),"inclusive");
+      assert.equal(opts.body.get("billing_address_collection"),"required");
+    }
+    return Response.json(order);
+  });
+  assert.equal((await request("/api/checkout",{id,market:"INTL",months:1})).status,200);
+  db.prepare("UPDATE prepaid_orders SET created=created-3600000").run();
+  await reconcilePayments(env);
+  assert.ok(db.prepare("SELECT paid FROM prepaid_orders WHERE id=?").get(id).paid);
+  assert.equal((await (await request("/api/offers")).json()).active,true);
+});
+
+test("Germany checkout accepts sandbox secret and restricted keys",()=>{
+  for(const key of ["sk_test_example","rk_test_example"])assert.equal(enabled({STRIPE_SECRET_KEY:key},"DE"),true);
+  for(const key of ["pk_test_example","rk_live_example","sk_live_example",""])assert.equal(enabled({STRIPE_SECRET_KEY:key},"DE"),false);
+});
 
 test("free display deducts ten points with a floor of zero",()=>{
   assert.deepEqual([0,5,10,11,85,100].map(freeDisplayScore),[0,0,0,1,75,90]);
@@ -13,24 +96,172 @@ test("free display deducts ten points with a floor of zero",()=>{
 
 test("upfront catalog and calendar terms",()=>{
   assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[39900,139600,255200,358800]);
-  assert.deepEqual([1,4,6,12].map(m=>offer("DE",m).amount),[2299,7196,8994,15588]);
+  assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[1799,4497,7794]);
   assert.equal(offer("IN",6),null);
   assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
 });
-function setup(){
+test("global account migration preserves identity, sessions, contacts and previous plan purchases",()=>{
+  const db=new DatabaseSync(":memory:");
+  const migrations=new URL("../drizzle/",import.meta.url);
+  for(const name of readdirSync(migrations).filter(n=>n.endsWith(".sql") && n<"0022").sort()){
+    db.exec(readFileSync(new URL(name,migrations),"utf8"));
+  }
+  db.exec("PRAGMA foreign_keys=ON");
+  db.exec("CREATE TABLE local_pro_grant(user_id TEXT REFERENCES accounts(user_id) ON DELETE CASCADE)");
+  db.exec("INSERT INTO accounts(user_id,display_name,country) VALUES('u','Example','india')");
+  db.exec("INSERT INTO email_sessions VALUES('session','u',2000000000)");
+  db.exec("INSERT INTO account_contacts(user_id,email) VALUES('u','name@example.invalid')");
+  db.exec("INSERT INTO local_pro_grant VALUES('u')");
+  db.exec("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES('order','account','IN',1,39900,'INR',1,2)");
+  db.exec("BEGIN;"+readFileSync(new URL("0022_global_account_country.sql",migrations),"utf8")+";COMMIT;");
+  assert.equal(db.prepare("SELECT country FROM accounts").get().country,"india");
+  db.exec("UPDATE accounts SET country='gh' WHERE user_id='u'");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts JOIN email_sessions USING(user_id) JOIN account_contacts USING(user_id) JOIN local_pro_grant USING(user_id)").get().n,1);
+  assert.equal(db.prepare("SELECT paid FROM prepaid_orders").get().paid,2);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+  db.close();
+});
+function setup(country="india"){
   const db=new DatabaseSync(":memory:"), token="f".repeat(64);
-  for(const name of ["0000_accounts","0002_email_sessions","0011_prepaid_orders","0012_ats_platform_scores"])
-    db.exec(readFileSync(new URL("../drizzle/"+name+".sql",import.meta.url),"utf8"));
-  db.prepare("INSERT INTO accounts(user_id,display_name,country) VALUES(?,?,?)").run("u","Example","india");
+  for(const file of readdirSync(new URL("../drizzle/",import.meta.url)).filter(s=>s.endsWith(".sql")).sort())
+    db.exec(readFileSync(new URL("../drizzle/"+file,import.meta.url),"utf8"));
+  db.prepare("INSERT INTO accounts(user_id,display_name,country) VALUES(?,?,?)").run("u","Example",country);
   db.prepare("INSERT INTO email_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").run(createHash("sha256").update(token).digest("hex"),"u",2e9);
-  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),run:()=>db.prepare(q).run(...args)})})},
+  const env={DB:{prepare:q=>({bind:(...args)=>({first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),run:()=>db.prepare(q).run(...args)})}),
+    batch(writes){db.exec("BEGIN");try{for(const write of writes)write.run();db.exec("COMMIT");}catch(error){db.exec("ROLLBACK");throw error;}}},
     STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_WEBHOOK_SECRET:"stripe_fixture",RAZORPAY_KEY_ID:"rzp_test_fixture",RAZORPAY_KEY_SECRET:"fixture",RAZORPAY_WEBHOOK_SECRET:"rz_fixture"};
-  const request=(path,body,headers={})=>worker.fetch(new Request("https://local.example"+path,{method:body?"POST":"GET",headers:{cookie:"__Host-role-desk-session="+token,origin:"https://local.example",...headers},body:typeof body==="string"?body:JSON.stringify(body)}),env);
+  const request=(path,body,headers={},method=body?"POST":"GET")=>worker.fetch(new Request("https://local.example"+path,{method,headers:{cookie:"__Host-role-desk-session="+token,origin:"https://local.example",...headers},body:typeof body==="string"?body:JSON.stringify(body)}),env);
   return {request,db,env};
 }
+test("registered country stays fixed for offers and checkout across profile and visitor requests",async t=>{
+  const provider=t.mock.method(globalThis,"fetch",()=>{throw Error("Unexpected payment request");});
+  for(const [country,code,currency,terms,foreign] of [
+    ["germany","DE","EUR",[1,3,6],"IN"],
+    ["india","IN","INR",[1,4,8,12],"DE"],
+    ["us","INTL","EUR",[1,3,6],"DE"],
+    ["gh","INTL","EUR",[1,3,6],"IN"],
+    ["jp","INTL","EUR",[1,3,6],"DE"],
+    ["cu",null,null,[],"INTL"],
+  ]){
+    const {request,db}=setup(country);
+    const other=country==="india"?"germany":"india";
+    assert.equal((await request("/api/profile/details",{account:{country:other}},{},"PUT")).status,409);
+    const formHeaders={"content-type":"application/x-www-form-urlencoded"};
+    assert.equal((await request("/profile","display_name=Example&country="+other,formHeaders)).status,409);
+    assert.equal((await request("/","country="+other,formHeaders)).status,409);
+    const {market,offers}=await (await request("/api/offers?market="+foreign)).json();
+    assert.equal(market,code);
+    assert.deepEqual(offers.map(o=>o.months),terms);
+    assert.ok(offers.every(o=>o.market===code && o.currency===currency));
+    if(currency==="EUR"){
+      assert.deepEqual(offers.map(o=>o.amount),[1799,4497,7794]);
+      for(const months of [4,12])assert.equal((await request("/api/checkout",{market:code,months,id:randomUUID()})).status,400);
+    }
+    assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,Boolean(code));
+    assert.equal((await request("/api/checkout",{market:foreign,months:1,id:randomUUID()})).status,409);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM prepaid_orders").get().n,0);
+  }
+  assert.equal(provider.mock.callCount(),0);
+});
+test("an active Stripe subscription opens the tools and keeps the billing portal in Profile",async t=>{
+  const {request,env}=setup("germany");
+  env.STRIPE_PRICE_ID="price_fixture";
+  t.mock.method(globalThis,"fetch",async url=>{
+    if(url.includes("/subscriptions/search?"))return Response.json({data:[{status:"active",customer:"cus_fixture",items:{data:[{price:{id:env.STRIPE_PRICE_ID}}]}}]});
+    assert.ok(url.includes("/customers/cus_fixture"));
+    return Response.json({invoice_settings:{}});
+  });
+  assert.equal((await request("/plans")).headers.get("location"),"https://local.example/home");
+  assert.deepEqual((await (await request("/api/offers")).json()).offers,[]);
+  assert.equal((await (await request("/api/profile/billing")).json()).action,"portal");
+  assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,false);
+  const letter=await (await request("/cover-letter")).text();
+  assert.match(letter,/<main class="studio">/);
+  assert.doesNotMatch(letter,/guide-prices|guide-member/);
+});
+test("live checkout requires its configured origin, live credentials and a hosted environment",()=>{
+  const origin="https://app.oneplatformcareers.com";
+  const env={STRIPE_MODE:"live",STRIPE_SECRET_KEY:"rk_live_fixture",STRIPE_WEBHOOK_SECRET:"whsec_fixture",STRIPE_LIVE_ORIGIN:origin};
+  assert.ok(enabled(env,"DE",origin));
+  for(const other of ["http://localhost:8766","https://one-platform-testing.workers.dev",undefined])assert.equal(enabled(env,"DE",other),false);
+  for(const changes of [{STRIPE_MODE:"staging"},{STRIPE_SECRET_KEY:"sk_test_fixture"},{STRIPE_WEBHOOK_SECRET:""},{LOCAL_CV_PREVIEW:true},{localAuth:{}}])assert.equal(enabled({...env,...changes},"DE",origin),false);
+  assert.ok(enabled(env,"IN",origin));
+  assert.equal(enabled(env,"IN","http://localhost:8766"),false);
+  assert.equal(enabled(env,"US",origin),false);
+});
+
+test("the German one-month preview offer and Stripe checkout both use EUR 17.99",async t=>{
+  const {request,env}=setup("germany");
+  Object.assign(env,{LOCAL_CV_PREVIEW:true,PREVIEW_FREE_PLAN:true});
+  const {offers}=await (await request("/api/offers")).json();
+  assert.equal(offers.find(p=>p.market==="DE" && p.months===1).amount,1799);
+  const stripe=t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.equal(url,"https://api.stripe.com/v1/checkout/sessions");
+    assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"1799");
+    assert.equal(options.body.get("line_items[0][price_data][currency]"),"eur");
+    return Response.json({id:"cs_test_fixture",livemode:false,url:"https://checkout.stripe.com/example"});
+  });
+  assert.equal((await request("/api/checkout",{market:"DE",months:1,id:randomUUID(),amount:100})).status,200);
+  assert.equal(stripe.mock.callCount(),1);
+});
+
+for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(market+" live checkout isolates test orders and handles a full refund "+(refundFirst?"before":"after")+" fulfillment",async t=>{
+  const {request,db,env}=setup(market==="DE"?"germany":"india"), id=randomUUID(),key=createHash("sha256").update("u").digest("hex");
+  const {amount,currency}=offer(market,1);
+  Object.assign(env,{STRIPE_MODE:"live",STRIPE_SECRET_KEY:"rk_live_fixture",STRIPE_WEBHOOK_SECRET:"whsec_fixture",STRIPE_LIVE_ORIGIN:"https://local.example",RESEND_API_KEY:"fixture"});
+  assert.equal((await request("/")).status,503);
+  assert.equal((await request("/api/checkout",{id,market,months:1})).status,503);
+  env.PUBLIC_LAUNCH="open";
+  db.prepare("INSERT INTO account_contacts(user_id,email) VALUES('u','buyer@example.com')").run();
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES('legacy',?,'DE',1,100,'EUR',?,?)").run(key,Date.now(),Date.now());
+  const info=async()=>(await request("/api/offers?order="+id)).json();
+  const obj={id:"cs_live_fixture",client_reference_id:id,mode:"payment",livemode:true,payment_status:"unpaid",amount_total:amount,currency:currency.toLowerCase(),url:"https://checkout.stripe.com/example",payment_intent:"pi_fixture"};
+  let emails=0;
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url.includes("api.resend.com")){
+      const mail=JSON.parse(opts.body);
+      assert.match(mail.text,market==="DE"?/17,99/:/₹399/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
+      emails++;return Response.json({id:"message"});
+    }
+    return Response.json(obj);
+  });
+  const event=async(type,object,live=true)=>{
+    const body=JSON.stringify({type,livemode:live,data:{object}}),time=Math.floor(Date.now()/1000);
+    const signature=createHmac("sha256",env.STRIPE_WEBHOOK_SECRET).update(time+"."+body).digest("hex");
+    return request("/api/webhooks/stripe",body,{"stripe-signature":"t="+time+",v1="+signature});
+  };
+  assert.equal((await info()).active,false);
+  assert.equal((await request("/api/checkout",{id,market,months:1})).status,200);
+  assert.equal((await event("checkout.session.completed",obj,false)).status,400);
+  assert.equal((await event("checkout.session.completed",obj)).status,200);
+  assert.equal((await info()).paymentStatus,"pending");
+  obj.payment_status="paid";obj.amount_total=100;
+  assert.equal((await info()).active,false);
+  obj.amount_total=amount;
+  obj.currency=market==="DE"?"inr":"eur";
+  assert.equal((await info()).active,false);
+  obj.currency=currency.toLowerCase();
+  const charge={payment_intent:obj.payment_intent,amount,amount_refunded:amount,currency:obj.currency,refunded:true,metadata:{oneplatform_order_id:id}};
+  if(!refundFirst){
+    for(let i=0;i<2;i++)assert.equal((await event("checkout.session.async_payment_succeeded",obj)).status,200);
+    assert.equal((await info()).receipt.sandbox,false);
+    assert.equal((await event("charge.refunded",{...charge,amount_refunded:100,refunded:false})).status,200);
+    assert.equal((await info()).active,true);
+  }
+  for(let i=0;i<2;i++)assert.equal((await event("charge.refunded",charge)).status,200);
+  assert.equal((await event("checkout.session.completed",obj)).status,200);
+  const result=await info();
+  assert.equal(result.active,false);assert.equal(result.paymentStatus,"refunded");assert.equal(result.receipt,null);
+  assert.equal(emails,refundFirst?0:1);
+});
+
 test("Free only scores three times, including simultaneous requests",async()=>{
   const {request}=setup();
-  assert.equal((await request("/resume-builder")).headers.get("location"),"https://local.example/plans");
+  for(const [path,name] of [["/resume-builder","Fresh Resume Builder"],["/enhance-cv","Enhance CV"],["/cover-letter","Cover Letter"],["/jobs","Job Search"],["/india","Job Search"]]){
+    const response=await request(path);assert.equal(response.status,200);
+    const content=await response.text();assert.ok(content.includes('<p class="guide-name">'+name+'</p>'));
+    assert.match(content,/One pass for all four tools/);assert.doesNotMatch(content,/id="job-search"|id="cv-text"/);
+  }
   assert.equal((await request("/api/jobs")).status,402);
   const input={id:randomUUID(),resume:"Experience: Created monthly sales reports and validated financial records for the finance team.",job:""};
   assert.equal((await request("/api/ats-score",{...input,resume:""})).status,400);
@@ -42,73 +273,167 @@ test("Free only scores three times, including simultaneous requests",async()=>{
   const tries=await Promise.all(Array.from({length:3},()=>request("/api/ats-score",{...input,id:randomUUID()})));
   assert.deepEqual(tries.map(r=>r.status).sort(),[200,200,402]);
 });
-for(const market of ["DE","IN"])test(market+" one-time checkout and verified access",async t=>{
-  const {db,request,env}=setup(),id=randomUUID(),india=market==="IN",amount=india?139600:7196;
-  let payment=false;
-  const obj=()=>india?{id:"plink_1",reference_id:id,short_url:"https://example.com/pay",status:payment?"paid":"created",amount_paid:payment?amount:0,currency:"INR"}:{id:"cs_1",client_reference_id:id,url:"https://example.com/pay",mode:"payment",payment_status:payment?"paid":"unpaid",amount_total:amount,currency:"eur"};
+for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",false]])test(market+(legacy?" legacy Razorpay":" Stripe")+" one-time checkout and verified access",async t=>{
+  const india=market==="IN", {db,request,env}=setup(india?"india":market==="INTL"?"gh":"germany"),id=randomUUID();
+  const months=india?4:3, {amount,currency}=offer(market,months);
+  if(legacy){
+    db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,payment_provider) VALUES(?,?,'IN',4,?,'INR',?,'razorpay')")
+      .run(id,createHash("sha256").update("u").digest("hex"),amount,Date.now());
+  }
+  db.prepare("INSERT INTO account_contacts(user_id,email) VALUES(?,?)").run("u","buyer@example.com");
+  Object.assign(env,{BILLING_FROM_EMAIL:"billing@example.com",RESEND_API_KEY:"fixture"});
+  let payment=false,emails=0;
+  const obj=()=>legacy?{id:"plink_1",reference_id:id,short_url:"https://example.com/pay",status:payment?"paid":"created",amount_paid:payment?amount:0,currency:"INR"}:{id:"cs_1",client_reference_id:id,url:"https://example.com/pay",livemode:false,mode:"payment",payment_status:payment?"paid":"unpaid",payment_intent:"pi_fixture",amount_total:amount,currency:currency.toLowerCase()};
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url==="https://api.resend.com/emails"){
+      const mail=JSON.parse(opts.body);
+      assert.deepEqual(mail.to,["buyer@example.com"]);
+      assert.equal(opts.headers["Idempotency-Key"],"pro-confirmation-"+id);
+      assert.ok(mail.text.includes(months+(market==="DE"?" Monate":" months")));
+      if(india)assert.match(mail.text,/₹1,396/);
+      if(market==="INTL")assert.match(mail.text,/€44\.97/);
+      assert.equal(mail.from,"One Platform <notifications@mail.oneplatformcareers.com>");
+      assert.equal(mail.reply_to,"support@oneplatformcareers.com");
+      assert.ok(mail.html.includes(market==="DE"?"kein Geld abgebucht":"No money was charged"));emails++;
+      return Response.json({id:"message"});
+    }
+    assert.equal(new URL(url).hostname,legacy?"api.razorpay.com":"api.stripe.com");
     if(url.includes("?reference_id"))return Response.json({payment_links:[]});
     if(opts.method==="POST"){
-      if(india){const p=JSON.parse(opts.body);assert.equal(p.amount,amount);assert.equal(p.accept_partial,false);assert.equal(p.options.checkout.method.emi,false);}
-      else{assert.equal(opts.body.get("mode"),"payment");assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),String(amount));}
+      if(legacy){const p=JSON.parse(opts.body);assert.equal(p.amount,amount);assert.equal(p.accept_partial,false);assert.equal(p.options.checkout.method.emi,false);}
+      else{assert.equal(opts.body.get("mode"),"payment");assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),String(amount));assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());assert.equal(opts.body.get("customer_email"),"buyer@example.com");}
     }
     return Response.json(obj());
   });
-  assert.equal((await request("/api/checkout",{market,months:4,id,amount:1})).status,200);
+  assert.equal((await request("/api/checkout",{market,months,id,amount:1})).status,200);
   assert.equal((await (await request("/api/offers?order="+id)).json()).active,false);
+  assert.equal(emails,0);
   payment=true;
-  const event=JSON.stringify(india?{event:"payment_link.paid",payload:{payment_link:{entity:obj()}}}:{type:"checkout.session.completed",data:{object:obj()}});
+  const event=JSON.stringify(legacy?{event:"payment_link.paid",payload:{payment_link:{entity:obj()}}}:{type:"checkout.session.completed",livemode:false,data:{object:obj()}});
   const time=Math.floor(Date.now()/1000);
-  const signature=createHmac("sha256",india?env.RAZORPAY_WEBHOOK_SECRET:env.STRIPE_WEBHOOK_SECRET).update(india?event:time+"."+event).digest("hex");
-  const hook="/api/webhooks/"+(india?"razorpay":"stripe");
+  const signature=createHmac("sha256",legacy?env.RAZORPAY_WEBHOOK_SECRET:env.STRIPE_WEBHOOK_SECRET).update(legacy?event:time+"."+event).digest("hex");
+  const hook="/api/webhooks/"+(legacy?"razorpay":"stripe");
   assert.equal((await request(hook,event)).status,400);
-  const signed=india?{"x-razorpay-signature":signature}:{"stripe-signature":"t="+time+",v1="+signature};
+  const signed=legacy?{"x-razorpay-signature":signature}:{"stripe-signature":"t="+time+",v1="+signature};
   assert.equal((await request(hook,event,signed)).status,200);
   const before=await (await request("/api/offers?order="+id)).json();
   assert.equal(before.active,true);
+  assert.deepEqual(before.offers,[]);
+  assert.equal((await request("/plans?market="+market+"&months="+months)).headers.get("location"),"https://local.example/home");
+  assert.equal((await request("/api/checkout",{market,months,id:randomUUID()})).status,409);
+  assert.equal(before.receipt.emailStatus,"sent");assert.equal(before.receipt.amount,amount);
   assert.equal((await request(hook,event,signed)).status,200);
   assert.equal((await (await request("/api/offers")).json()).until,before.until);
   assert.equal((await request("/resume-builder")).status,200);
+  assert.equal(emails,1);
   db.prepare("UPDATE prepaid_orders SET paid=1").run();
   assert.equal((await request("/api/jobs")).status,402);
+  assert.equal((await (await request("/api/offers")).json()).offers.length,india?4:3);
 });
 test("OpenAI cover drafting checks quotes and separately reviews the candidate claims before releasing a letter",async t=>{
   const {request,db,env}=setup();
   Object.assign(env,{DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
   db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
     .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
-  const profile="I reconciled SQL ledger totals and reviewed discrepancies with Finance. I documented the checks and traced duplicate transactions to their source.";
+  const profile="Earlier work on reporting. ".repeat(500)+"I reconciled SQL ledger totals and reviewed discrepancies with Finance. I documented the checks and traced duplicate transactions to their source.";
   const job="Reporting Analyst at Example Co. Investigate reporting discrepancies and maintain financial controls.";
   const blocks=[
     {text:"I am applying for the Reporting Analyst role at Example Co.",resumeQuote:"",jobQuote:"Reporting Analyst at Example Co"},
     {text:"I reconciled SQL ledger totals and would bring the same discipline to investigating reporting discrepancies.",resumeQuote:"I reconciled SQL ledger totals",jobQuote:"Investigate reporting discrepancies"},
     {text:"I would welcome the opportunity to discuss how I approach financial controls.",resumeQuote:"",jobQuote:"maintain financial controls"}
   ];
-  let veto=false,calls=0;
+  let veto=false,calls=0, drafts=0,outputLanguage="en",wrongOnce=false,offline=false;
+  const germanText=[
+    "Ich bewerbe mich bei Example Co auf die Position als Reporting Analyst.",
+    "Ich habe die Summen im SQL-Hauptbuch abgeglichen und würde diesen Ansatz bei der Prüfung von Abweichungen einsetzen.",
+    "Gerne erläutere ich Ihnen im Gespräch, wie ich bei der Prüfung von Finanzdaten vorgehe."
+  ];
   t.mock.method(globalThis,"fetch",async(url,options)=>{
     const payload=JSON.parse(options.body), schema=payload.response_format.json_schema;
     const source=JSON.parse(payload.messages[1].content);
     assert.equal(source.profile,profile);assert.equal(source.job,job);
-    let doc={paragraphs:blocks};
+    assert.equal(source.language,outputLanguage);
+    if(offline)return new Response(null,{status:503});
+    let doc;
     if(schema.name==="cover_review"){
       calls++;
-      assert.ok(source.letter.includes("SQL ledger"));
+      assert.ok(source.letter.includes("SQL"));assert.doesNotMatch(source.letter,/\u2014/);
       doc=Object.fromEntries(schema.schema.required.map(k=>[k,true]));
       doc.candidateClaimsSupported=!veto;
+    }else{
+      drafts++;
+      assert.deepEqual(schema.schema.properties.language.enum,[outputLanguage]);
+      assert.ok(source.sections.length);assert.equal(source.targetCompany,"Example Co");
+      doc={language:outputLanguage,paragraphs:blocks.map((b,i)=>({...b,text:outputLanguage==="de" && !wrongOnce?germanText[i]:b.text.replace(" and would"," — and would")}))};
+      if(outputLanguage==="fr")doc={...doc,...frame,paragraphs:blocks.map((b,i)=>({...b,text:frenchText[i]}))};
+      if(wrongOnce)wrongOnce=false;
     }
     return Response.json({choices:[{message:{content:JSON.stringify(doc)}}]});
   });
-  const generate=()=>request("/api/draft",{kind:"cover_letter",profile,job,role:"Reporting Analyst",company:"Example Co",language:"en"});
-  const approved=await (await generate()).json();
-  assert.equal(approved.validated,true);assert.equal(approved.cover_letter,blocks.map(p=>p.text).join("\n\n"));
+  const generate=async()=>{const r=await request("/api/draft",{kind:"cover_letter",profile,job,role:"Reporting Analyst",company:"Example Co",language:outputLanguage});assert.equal(r.status,200);return r.json();};
+  const approved=await generate();
+  assert.equal(approved.validated,true);assert.equal(approved.cover_letter,blocks.map(p=>p.text.replace(" and would",", and would")).join("\n\n"));
+  outputLanguage="de";wrongOnce=true;
+  const german=await generate();assert.equal(german.validated,true);assert.equal(german.cover_letter,germanText.join("\n\n"));
+  assert.equal(drafts,3);assert.equal(calls,2);
+  outputLanguage="en";
   veto=true;
-  const rejected=await generate();assert.equal(rejected.status,422);assert.equal((await rejected.json()).cover_letter,undefined);
+  const starter=await generate();assert.equal(starter.source,"starter");assert.equal(starter.validated,false);
+  assert.equal(drafts,5);assert.equal(calls,4);assert.notEqual(starter.cover_letter,approved.cover_letter);
   veto=false;
   blocks[1].text="I reconciled SQL ledger totals for 500 accounts.";
-  assert.equal((await generate()).status,422);
+  assert.doesNotMatch((await generate()).cover_letter,/500 accounts/);
   blocks[1].text="I reconciled SQL ledger totals.";blocks[1].resumeQuote="Investigate reporting discrepancies";
-  assert.equal((await generate()).status,422);
-  assert.equal(calls,2);
+  assert.equal((await generate()).source,"starter");
+  assert.equal(calls,4);
+  outputLanguage="de";offline=true;
+  const unavailable=await generate();assert.equal(unavailable.language,"de");assert.match(unavailable.cover_letter,/Ich bewerbe mich/);
+  assert.doesNotMatch(unavailable.cover_letter,/I reconciled|I am applying/);
+  offline=false; outputLanguage="fr";
+  const frenchText=["Je vous propose ma candidature au poste de Reporting Analyst chez Example Co.",
+    "Je rapproche les soldes du grand livre avec SQL et je vérifie les écarts.",
+    "Je serais heureuse de discuter de vos contrôles financiers en entretien."];
+  const frame={subject:"Candidature au poste de Reporting Analyst",greeting:"Madame, Monsieur,",closing:"Cordialement,"};
+  blocks[1].resumeQuote="reconciled SQL ledger totals";
+  const french=await generate();
+  assert.equal(french.language,"fr");assert.equal(french.validated,true);
+  assert.equal(french.closing,frame.closing);assert.equal(french.cover_letter,frenchText.join("\n\n"));
+  delete env.MODEL_API_KEY;
+  const next={kind:"cover_letter",language:"original",role:"Former Assistant",company:"Former Employer",
+    profile:"Berufserfahrung\nIch habe mit SQL die Daten für das monatliche Berichtswesen ausgewertet und die Ergebnisse im Team besprochen.\nKenntnisse\nSQL, Python",
+    job:"Data Analyst\nCompany: Next Company\nPrepare financial reports using SQL and Python."};
+  const localized=await (await request("/api/draft",next)).json();
+  assert.equal(localized.language,"de");assert.equal(localized.role,"Data Analyst");assert.equal(localized.company,"Next Company");
+  assert.match(localized.cover_letter,/monatliche Berichtswesen/);assert.doesNotMatch(localized.cover_letter,/Former/);
+  assert.equal((await request("/api/draft",{...next,language:"fr"})).status,503);
+  assert.equal((await request("/api/draft",{...next,language:"invalid language"})).status,400);
+});
+test("draft API applies the punctuation rule to summaries, translations, bullets and interview prose",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const profile="I developed SQL reports — and reconciled monthly ledger totals.";
+  const job="Maintain SQL reports — and document the monthly checks.";
+  let reply;
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.match(JSON.parse(options.body).messages[0].content,/without em dashes/);
+    return Response.json({choices:[{message:{content:JSON.stringify(reply)}}]});
+  });
+  const draft=async fields=>{
+    const r=await request("/api/draft",{profile,job,...fields});assert.equal(r.status,200);return r.json();
+  };
+  reply={summary:profile};
+  assert.equal((await draft({kind:"summary"})).summary,"I developed SQL reports, and reconciled monthly ledger totals.");
+  reply={lines:["Ich prüfe Berichte — jeden Monat."]};
+  assert.deepEqual((await draft({kind:"translate",language:"de",lines:[profile]})).lines,["Ich prüfe Berichte, jeden Monat."]);
+  reply={bullet:"Developed SQL reports — reconciled monthly ledger totals."};
+  assert.doesNotMatch((await draft({kind:"bullets",bullets:[profile]})).bullets[0],/\u2014/);
+  reply={questions:Array.from({length:9},(_,i)=>({question:"How do you check totals — in scenario "+i+"?",
+    answer:"I would review the ledger — and compare the totals in scenario "+i+".",resumeEvidence:profile,jobEvidence:job}))};
+  for(const q of (await draft({kind:"interview"})).questions){
+    assert.doesNotMatch(q.question+q.answer,/\u2014/);assert.equal(q.resumeEvidence,profile);assert.equal(q.jobEvidence,job);
+  }
 });
 test("section request plans then writes a validated edit under the selected block rules",async t=>{
   const {request,db,env}=setup();
@@ -128,4 +453,116 @@ test("section request plans then writes a validated edit under the selected bloc
   const result=await request("/api/draft",{kind:"section",type:"experience",heading:"Recent roles",alignment:"Ledger · main column",job:"SQL analyst",units:[{id:0,field:"bullets",source:"Built monthly billing reports in SQL.",context:"Finance analyst"}]});
   assert.equal(result.status,200);assert.equal((await result.json()).edits[0].text,"Built billing reports in SQL.");
   assert.deepEqual(calls,["section_plan","section_edits"]);
+});
+
+test("section drafting returns verified siblings and retains source after an unsuccessful repair",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const good={id:0,text:"Built billing reports in SQL.",quote:"billing reports"};
+  const bad={id:1,text:"Reduced costs by 90% using SAP.",quote:"ledger checks"};
+  const input={kind:"section",type:"experience",focus:"concision",heading:"Experience",alignment:"Main column",job:"Maintain finance reports.",units:[
+    {id:0,field:"bullets",source:"Built monthly billing reports in SQL.",context:"Analyst"},
+    {id:1,field:"bullets",source:"Documented the monthly ledger checks.",context:"Analyst"}]};
+  const replies=[];
+  t.mock.method(globalThis,"fetch",async(_url,options)=>{
+    const payload=JSON.parse(options.body), block=JSON.parse(payload.messages[1].content);
+    assert.ok(block.units.every(unit=>unit.maxWords===26));
+    assert.ok(replies.length,"unexpected extra model call");
+    const reply=replies.shift();
+    if(reply===null)return new Response(null,{status:429});
+    return Response.json({choices:[{message:{content:reply}}]});
+  });
+  async function check(proposals, expected){
+    replies.push(...proposals.map(proposal=>proposal===null || typeof proposal==="string"?proposal:JSON.stringify({edits:proposal})));
+    const response=await request("/api/draft",input);
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),expected);
+    assert.equal(replies.length,0);
+  }
+  await check([[good,bad]],{edits:[good],keptOriginal:true});
+  await check([[bad],[good]],{edits:[good],keptOriginal:false});
+  await check([[bad],[bad]],{edits:[],keptOriginal:true});
+  await check([[bad],null],{edits:[],keptOriginal:true});
+  await check(["truncated JSON",[]],{edits:[],keptOriginal:true});
+  await check([[]],{edits:[],keptOriginal:false});
+});
+
+test("application workspaces reopen by posting and keep letters and practice notes separate",async()=>{
+  const {request,db}=setup();
+  const job={title:"Analyst",company:"Example",url:"https://example.com/jobs/1",description:"Analyze financial reporting data with SQL."};
+  assert.equal((await request("/api/application",job)).status,402);
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("active",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const open=async posting=>{
+    const response=await request("/api/application",posting);
+    assert.equal(response.status,200);return (await response.json()).url;
+  };
+  const path=await open(job), other=await open({...job,url:"https://example.com/jobs/2"});
+  assert.notEqual(path,other);
+  const hub=await (await request(path)).text();
+  for(const tool of ["enhance-cv","cover-letter","jobs/prep"])assert.ok(hub.includes('/'+tool+'?project='));
+  const api="/api"+path+"&kind=";
+  const artifacts={cover:{sender:{},paragraphs:["My saved letter."]},prep:{data:{role:"Analyst"},notes:{0:"Use reconciliation example."}}};
+  for(const [kind,document] of Object.entries(artifacts)){
+    assert.equal((await request(api+kind,{document},{},"PUT")).status,200);
+    assert.equal((await (await request("/api"+other+"&kind="+kind)).json()).document,null);
+  }
+  assert.equal(await open(job),path);
+  for(const [kind,document] of Object.entries(artifacts))
+    assert.deepEqual((await (await request(api+kind)).json()).document,document);
+  const submissions=async()=>(await (await request("/api/application?submitted=1")).json()).applications;
+  assert.deepEqual(await submissions(),[]);
+  const project=new URL("https://example.com"+path).searchParams.get("project");
+  const projectApi="/api/resume-projects?"+new URLSearchParams({name:project});
+  const draft=await (await request(projectApi)).json();
+  draft.document.builtFor=job.description;
+  draft.document.personal.name="Candidate Example";
+  assert.equal((await request(projectApi,draft,{},"PUT")).status,200);
+  const record=await (await request("/api/application",{...job,recordSubmitted:true})).json();
+  const retried=await (await request("/api/application",{...job,title:"Updated title",recordSubmitted:true})).json();
+  assert.equal(retried.project,project);
+  assert.equal(retried.submitted,record.submitted);
+  assert.deepEqual((await submissions()).map(x=>[x.project,x.description]),[[project,job.description]]);
+  await request(api+"cover",{document:{sender:{},paragraphs:["Edited after submission."]}},{},"PUT");
+  const receipt=await (await request(path)).text();
+  assert.ok(receipt.includes("Candidate Example") && receipt.includes("My saved letter.") && !receipt.includes("Edited after submission."));
+  assert.equal((await (await request(projectApi)).json()).status,"applied");
+  assert.equal((await (await request("/api/profile/details")).json()).stats.applied,1);
+  const second=await (await request("/api/application",{...job,url:"https://example.com/jobs/2",recordSubmitted:true,submittedAt:"2025-01-03T08:30:00Z"})).json();
+  assert.equal(second.submitted,"2025-01-03T08:30:00.000Z");
+  await request("/api"+other+"&kind=cover",{document:artifacts.cover},{},"PUT");
+  const after=await (await request(other)).text();
+  assert.ok(after.includes("Open saved cover letter") && !after.includes("Cover letter saved at submission"));
+  assert.equal((await request("/api/application?submitted=1",undefined,{"X-Workspace-Account":"another-account"})).status,409);
+});
+
+test("a link-only listing retains the imported requirements and employer for every editor",async t=>{
+  const {request,db}=setup(),key=createHash("sha256").update("u").digest("hex");
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("active",key,"DE",1,2299,"EUR",Date.now(),Date.now());
+  const url="https://careers.example.org/jobs/123",title="Product Analyst";
+  const full="Review weekly product metrics 📊. ".repeat(480)+"Investigate the last requirement with SQL.";
+  t.mock.method(globalThis,"fetch",async()=>new Response('<script type="application/ld+json">'+JSON.stringify({
+    "@type":"JobPosting",title,description:full,hiringOrganization:{"@type":"Organization",name:"Example"}
+  })+'</script>',{headers:{"Content-Type":"text/html"}}));
+  const {project}=await (await request("/api/application",{title,url})).json();
+  const projectUrl="/api/resume-projects?"+new URLSearchParams({name:project});
+  const imported=await (await request("/api/job-text",{url,project})).json();
+  assert.ok(imported.text.length>12000 && imported.text.endsWith("with SQL."));
+  const {posting}=await (await request(projectUrl)).json();
+  assert.equal(posting.description,imported.text);
+  assert.equal(posting.company,"Example");
+  const summary=await (await request("/api/application?view=activity&summary=1")).json();
+  assert.deepEqual(summary.applications.map(r=>[r.project,r.resumeReady,r.letterReady,r.description,r.descriptionLength]),
+    [[project,false,false,undefined,imported.text.length]]);
+  const pasted="Review the company’s monthly figures for Köln.";
+  await request("/api/application",{title,description:pasted});
+  const updated=await (await request("/api/application?view=activity&summary=1")).json();
+  const unlinked=updated.applications.find(row=>!row.url);
+  assert.equal(unlinked.description,pasted);
+  assert.equal(unlinked.descriptionLength,pasted.length);
+  await request("/api/application",{title,url,description:"Different role and description."});
+  assert.deepEqual((await (await request(projectUrl)).json()).posting,posting);
 });

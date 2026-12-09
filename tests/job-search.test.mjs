@@ -31,6 +31,10 @@ test("a city search can widen to its metro area or state, and stays inside the c
   const at = location => ({location});
   const where = (job, country, query, area) => matchedPlaces(job, country, query, area).length > 0;
   assert.ok(where(at("Munich, Germany"), "germany", "München", "city"));
+  assert.ok(where(at("Frankfurt, Germany"),"germany","Frankfurt am Main","city"));
+  assert.ok(where(at("New York, NY, United States"),"us","New York City","city"));
+  assert.ok(where(at("Portland, ME, United States"),"us","Portland, Maine","city"));
+  assert.ok(!where(at("Portland, ME, United States"),"us","Portland, Oregon","city"));
   assert.ok(!where(at("Garching, Germany"), "germany", "Munich", "city"), "city only: nearby towns are not included");
   assert.ok(where(at("Garching, Germany"), "germany", "Munich", "metro"));
   assert.ok(!where(at("Nuremberg, Germany"), "germany", "Munich", "metro"));

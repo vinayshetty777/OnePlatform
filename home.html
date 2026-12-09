@@ -33,9 +33,9 @@
 <a class="tool" href="/cover-letter"><span class="icon" aria-hidden="true" style="--tone:#f5dcd5">✉</span><div><h3>Cover Letter</h3><p>Write a letter from your résumé and a job posting.</p></div><span aria-hidden="true">↗</span></a>
 <a class="tool" href="/resume-builder#manual"><span class="icon" aria-hidden="true" style="--tone:#d9e8f1">＋</span><div><h3>Fresh Resume Builder</h3><p>Pick a template and build your résumé section by section.</p></div><span aria-hidden="true">↗</span></a>
 <a class="tool" href="/jobs"><span class="icon" aria-hidden="true" style="--tone:#e6e1f4">⌕</span><div><h3>Job Search</h3><p>Find openings by role, country, and city.</p></div><span aria-hidden="true">↗</span></a>
-<a class="tool" href="/interview-prep"><span class="icon" aria-hidden="true" style="--tone:#d6eadd">↗</span><div><h3>Interview Prep</h3><p>Build a practice guide from your résumé or a job posting.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/jobs/prep"><span class="icon" aria-hidden="true" style="--tone:#d6eadd">↗</span><div><h3>Interview studio</h3><p>Rehearse a role, prepare for a company or practise from a job you found.</p></div><span aria-hidden="true">↗</span></a>
 </nav></section>
-<section class="search" aria-labelledby="search-title"><h2 class="section-title" id="search-title">Find your next role</h2><form id="quick-search" action="/india"><label>Country<select id="search-country"><option value="/india">India</option><option value="/germany">Germany</option><option value="/us">United States</option></select></label><label>Job title or keyword<input name="role" required maxlength="100" placeholder="e.g. Product analyst"></label><label>City (optional)<input name="location" maxlength="100" placeholder="City"></label><button>Search jobs →</button></form>
+<section class="search" aria-labelledby="search-title"><h2 class="section-title" id="search-title">Find your next role</h2><form id="quick-search" action="__DEFAULT_JOB_PATH__"><label>Country<select id="search-country">__SEARCH_COUNTRIES__</select></label><label>Job title or keyword<input name="role" required maxlength="100" placeholder="e.g. Product analyst"></label>__CITY_PICKER__<button type="submit">Search jobs →</button></form>
 <div class="markets"><a href="/india">Browse India</a><a href="/germany">Browse Germany</a><a href="/us">Browse United States</a></div></section>
 </main><script>
 const features={
@@ -57,5 +57,11 @@ for(const button of buttons)button.addEventListener("click",()=>{
   document.getElementById("paper-"+choice.dataset.view).hidden=!active;
  }
 });
-document.getElementById("quick-search").onsubmit=event=>{event.currentTarget.action=document.getElementById("search-country").value};
+</script><script type="module">
+import {attachCityPicker} from "/cv-assets/city-picker.js";
+const form=document.getElementById("quick-search"),market=document.getElementById("search-country");
+const cityPicker=attachCityPicker(form.elements.namedItem("location"));
+function changeMarket(){form.action=market.value;cityPicker.setCountry(market.value.slice(1));}
+market.addEventListener("change",changeMarket);
+changeMarket();
 </script></body></html>

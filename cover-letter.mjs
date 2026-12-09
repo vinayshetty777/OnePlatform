@@ -1,10 +1,13 @@
+import {documentLanguage,bindLanguagePicker} from "./document-language.mjs";
 import {
   coverReference, postingTitle, coverPageFraction, COVER_TEMPLATES, emptyCover, migrateCover, migrateResume, parseCv, renderCoverHtml,
-  resumeText, localCoverLetter, keywordMatch, postingCompany,
+  resumeText, keywordMatch, postingCompany,
 } from "/cv-assets/studio-core.js";
-import {loadDocument, createSaver, makeReorderable, moveInList, readLocal, extractCvText, applyPrintSize} from "/cv-assets/studio-ui.js";
+import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, readLocal, extractCvDocument, applyPrintSize} from "/cv-assets/studio-ui.js";
 
+import {POSTING_LIMIT,projectPosting} from "./posting-context.mjs";
 const $ = id => document.getElementById(id);
+const letterLanguage=bindLanguagePicker($("letter-language"));
 
 function h(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -30,22 +33,57 @@ const button = (label, onClick, className = "ghost", extra = {}) =>
   h("button", {type: "button", class: className, onclick: onClick, ...extra}, label);
 const handle = title => h("span", {class: "handle", title: title + " (drag to reorder)", "aria-hidden": "true"}, "⋮⋮");
 
+const editorNav=editorNavigation($("enhance-editor-nav"),{
+  setup:[
+    ["letter-style","Template and style","Choose a layout, portrait and paper size"],
+    ["letter-draft","Résumé and job posting","Choose a length and generate your letter"]
+  ],
+  edit:[
+    ["letter-details","Letter details","Contact information, subject and sign-off"],
+    ["letter-body","Letter body","Edit, move or remove individual paragraphs"]
+  ],
+  review:[
+    ["letter-checks","Letter checks","Check the content before sending"],
+    ["letter-files","Files and backups","Download text or manage a backup"]
+  ]
+},h);
+$("edit-letter").onclick=()=>{
+  editorNav.select("edit");
+  $("letter-body").open=true;
+  $("letter-body").querySelector("summary").focus();
+};
+
 // ---------- Startup: local cache and account copy ----------
 
-let storageKey = "local";
+let sourcePortrait;
+let storageKey = "";
 try {
   const account = await document.querySelector(".op-header")?.accountReady;
-  if (account) storageKey = account.storageKey || "local";
+  if (account) storageKey = account.storageKey || "";
 } catch {}
-const localKey = "studio:cover:" + storageKey;
-const resumeLocalKey = "studio:resume:" + storageKey;
+const localKey = storageKey && "studio:cover:" + storageKey+(applicationProject?"|"+applicationProject:"");
+const resumeLocalKey = storageKey && "studio:resume:" + storageKey;
 let coverFit = {fits: true};
 
-const saver = createSaver("cover", localKey, text => { $("save-status").textContent = text; });
-let cover;
+const saver = createSaver("cover", localKey, (text,{retryable=false}={}) => {
+  $("save-status").textContent=text;
+  $("retry-save").hidden=!retryable;
+},storageKey);
+let generatedSaveFailed=false;
+$("retry-save").onclick=async()=>{
+  $("retry-save").disabled=true;
+  try{
+    if(await saver.flush() && generatedSaveFailed){
+      draftStatus("Your cover letter is ready and saved to your account.");
+      generatedSaveFailed=false;
+    }
+  }finally{$("retry-save").disabled=false;}
+};
+let cover, restoredWorkspaceCover;
 {
   const loaded = await loadDocument("cover", localKey, migrateCover, emptyCover);
   cover = loaded.doc;
+  restoredWorkspaceCover=Boolean(applicationProject && loaded.updatedAt);
   if (loaded.needsPush) saver(cover);
   if (!loaded.synced) $("save-status").textContent = "Saved in this browser. Sign in to sync across devices.";
 }
@@ -89,40 +127,107 @@ function sampleForLength(mode) {
     job:{role:"Product Analyst"},recipient:{company:"Northbridge Market",address:"Berlin"},subject:"Application: Product Analyst",greeting:"Dear Northbridge team,",paragraphs};
 }
 
+const letterMeasure=h("div",{class:"length-measure sheet no-print","aria-hidden":"true"});
+document.body.append(letterMeasure);
+
 // Measure from the top of the printed sheet to the end of the signature.
-function fitLetter(letter) {
-  const sheet = $("sheet");
+function fitLetter(letter,sheet=letterMeasure) {
   const paper = letter.settings.paper === "letter" ? "letter" : "a4";
+  sheet.classList.toggle("letter",paper==="letter");
   const height = paper === "letter" ? 279.4 : 297;
-  const reference = coverReference(letter.settings.lengthMode);
-  const targetMm = height * reference.baseline / 841.89 - 15 + 1;
-  const limit = targetMm * 96 / 25.4 + 8;
+  const fraction=coverPageFraction(letter.settings.lengthMode);
+  // The print frame reserves 15 mm at each edge. Leave 1 mm for print rounding.
+  const limit=(Math.min(height*fraction,height-16)-15)*96/25.4;
   sheet.innerHTML = renderCoverHtml(letter);
   const doc = sheet.querySelector(".doc");
   const measured = doc.offsetHeight;
   const fit = {size:Number(letter.settings.size), leading:Number(letter.settings.leading), height:measured, limit,
     fill:measured/limit, fits:measured <= limit};
-  fit.onTarget = fit.fits && measured >= limit - 28 &&
-    letter.paragraphs.join(" ").trim().split(/\s+/).length >= reference.words * 0.8;
+  fit.onTarget = fit.fits && measured >= limit - 18;
   return fit;
+}
+
+function fitGeneratedBody(letter,options,reference) {
+  const initial=fitLetter(letter);
+  if(initial.fits && initial.limit-initial.height<=3 && letter.paragraphs.length===reference.blocks)return false;
+  const segmenter=new Intl.Segmenter(letter.language,{granularity:"sentence"});
+  const split=p=>Array.from(segmenter.segment(p),s=>s.segment.trim()).filter(Boolean);
+  const original=letter.paragraphs.flatMap(split);
+  if(original.length<2)return false;
+  const opening=original.shift();
+  const closingParts=split(letter.paragraphs.at(-1));
+  // Preserve a normal closing as a unit so supporting examples precede the sign-off.
+  const closing=closingParts.length && closingParts.length<=3 && closingParts.length<original.length
+    ? original.splice(-closingParts.length).join(" ") : original.pop();
+  const seen=new Set([opening,...original,closing].map(s=>s.toLowerCase()));
+  const sentences=original.slice();
+  for(const p of options){
+    for(const sentence of split(p)){
+      const key=sentence.toLowerCase();
+      if(!seen.has(key)){seen.add(key);sentences.push(sentence);}
+    }
+  }
+  // Compose contiguous sentences into the selected format. Reserve a closing
+  // paragraph and prefer the reviewed text before any additional material.
+  function compose(count){
+    const body=[opening,...sentences.slice(0,count)];
+    const blocks=[];
+    for(let left=Math.min(reference.blocks-1,body.length);left>0;left--){
+      const goal=body.join(" ").length/left;
+      let block=body.shift();
+      while(body.length>=left && (left===1 || block.length+body[0].length/2<goal))block+=" "+body.shift();
+      blocks.push(block);
+    }
+    return [...blocks,closing];
+  }
+  let best=initial.fits?{blocks:letter.paragraphs,fit:initial,extra:false}:null;
+  let low=0,high=initial.onTarget && letter.paragraphs.length===reference.blocks?-1:sentences.length;
+  while(low<=high){
+    const n=Math.floor((low+high)/2);
+    const blocks=compose(n), fit=fitLetter({...letter,paragraphs:blocks});
+    if(fit.fits){
+      if(!best || fit.height>best.fit.height || fit.onTarget && blocks.length===reference.blocks && best.blocks.length!==reference.blocks)
+        best={blocks,fit,extra:n>original.length};
+      low=n+1;
+    }else high=n-1;
+  }
+  if(!best)return false;
+  letter.paragraphs=best.blocks;
+  // Reconcile sub-paragraph differences with a small typographic adjustment.
+  // The signature follows actual text. No spacer is inserted.
+  if(best.fit.limit-best.fit.height>3){
+    const base=Number(letter.settings.leading)||1.3654;
+    let low=base,high=base+.18;
+    for(let step=0;step<7;step++){
+      const leading=(low+high)/2;
+      const fit=fitLetter({...letter,fitLeading:leading});
+      if(fit.fits){
+        low=leading;letter.fitLeading=leading;
+        if(fit.limit-fit.height<=2)break;
+      }else high=leading;
+    }
+  }
+  return best.extra;
 }
 
 function renderPreview() {
   const sample = $("sample-letter");
   sample.className = "sheet" + (cover.settings.paper === "letter" ? " letter" : "");
-  sample.innerHTML = renderCoverHtml({...sampleForLength(cover.settings.lengthMode), template:cover.template, settings:cover.settings});
+  sample.innerHTML = renderCoverHtml({...sampleForLength(cover.settings.lengthMode), template:cover.template, settings:{...cover.settings,portrait:""}});
   const sheet = $("sheet");
   sheet.className = "sheet" + (cover.settings.paper === "letter" ? " letter" : "");
   const defaults = emptyCover();
-  const showingSample = ![...Object.values(cover.sender), ...Object.values(cover.recipient),
-    cover.job.role, cover.subject, ...cover.paragraphs].some(value => String(value || "").trim()) &&
+  // Prefilling a posting doesn't make a blank letter ready to preview or print.
+  const onlyPosting=fromJobSearch && !cover.draftSource && (!cover.subject || cover.subject==="Application: "+cover.job.role);
+  const authoredFields=[...Object.values(cover.sender),cover.recipient.name,cover.recipient.address,...cover.paragraphs];
+  if(!onlyPosting)authoredFields.push(cover.recipient.company,cover.job.role,cover.subject);
+  const showingSample = !authoredFields.some(value => String(value || "").trim()) &&
     cover.greeting === defaults.greeting && cover.closing === defaults.closing;
-  const preview = showingSample ? {...sampleForLength(cover.settings.lengthMode), template:cover.template, settings:cover.settings} : cover;
+  const preview = showingSample ? {...sampleForLength(cover.settings.lengthMode), template:cover.template, settings:{...cover.settings,portrait:""}} : cover;
   sheet.classList.toggle("no-print", showingSample);
   $("sample-panel").hidden = showingSample;
-  sheet.innerHTML = renderCoverHtml(preview);
   const paper = cover.settings.paper === "letter" ? "letter" : "a4";
-  const fit = fitLetter(preview);
+  const fit = fitLetter(preview,sheet);
   coverFit = fit;
   const paperName = paper === "letter" ? "US Letter" : "A4";
   $("page-meta").textContent = showingSample ? "Sample cover letter in your selected template. Write or generate a letter to see yours here." : fit.onTarget
@@ -130,6 +235,8 @@ function renderPreview() {
     : fit.fits ? "Below the " + Math.round(100 * coverPageFraction(cover.settings.lengthMode)) + "% target. Add another relevant example to fill the selected length."
     : "Too long for the selected length on " + paperName + ". Shorten the letter. Printing is paused until it fits.";
   applyPrintSize(paper);
+  if(cover.draftSource==="starter" && !showingSample)$("page-meta").textContent="Starter letter for your review. "+$("page-meta").textContent;
+  if(cover.draftSource==="assisted" && !showingSample)$("page-meta").textContent="Includes additional suggested wording for your review. "+$("page-meta").textContent;
   $("print").disabled = showingSample || !fit.fits;
 }
 
@@ -204,13 +311,17 @@ $("use-layout").onclick=()=>{cover.template=comparing;renderGallery();refresh();
 function renderGallery() {
   $("choose-letter").textContent="Compare templates · "+COVER_TEMPLATES.find(t=>t.id===cover.template).name;
   $("letter-length").value=cover.settings.lengthMode || "full";
-  $("letter-photo").hidden=!COVER_TEMPLATES.find(t=>t.id===cover.template).portrait;
+  letterLanguage.set(cover.settings.language || "en");
+  const portrait=sourcePortrait ?? cover.settings.portrait;
+  showPortraitThumbnail($("photo-thumb"),portrait);
+  $("clear-image").disabled=!portrait;
   $("photo-side").value=cover.settings.portraitSide || "left";$("photo-shape").value=cover.settings.portraitShape || "round";
 }
 $("letter-length").onchange=e=>{cover.settings.lengthMode=e.target.value;refresh();};
+$("letter-language").onchange=e=>{if(e.target.value!=="other"){cover.settings.language=e.target.value;saver(cover);}};
 $("photo-side").onchange=e=>{cover.settings.portraitSide=e.target.value;refresh();};
 $("photo-shape").onchange=e=>{cover.settings.portraitShape=e.target.value;refresh();};
-$("clear-image").onclick=()=>{delete cover.settings.portrait;$("letter-image").value="";refresh();};
+$("clear-image").onclick=()=>{sourcePortrait="";delete cover.settings.portrait;$("letter-image").value="";renderGallery();refresh();};
 $("letter-image").onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
   try {
@@ -218,7 +329,7 @@ $("letter-image").onchange=async e=>{
     const image=await createImageBitmap(file),size=Math.min(image.width,image.height);
     const canvas=document.createElement("canvas");canvas.width=canvas.height=144;
     canvas.getContext("2d").drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,144,144);
-    image.close();cover.settings.portrait=canvas.toDataURL("image/jpeg",.76);refresh();
+    image.close();cover.settings.portrait=canvas.toDataURL("image/jpeg",.76);sourcePortrait=cover.settings.portrait;renderGallery();refresh();
   } catch(error){draftStatus(error.message);}
 };
 function bindStyle() {
@@ -229,11 +340,12 @@ function bindStyle() {
   $("accent").oninput = e => { cover.settings.accent = e.target.value; refresh(); };
   $("paper").onchange = e => { cover.settings.paper = e.target.value; refresh(); };
   $("size").onchange = e => { cover.settings.size = Number(e.target.value); refresh(); };
-  $("leading").onchange = e => { cover.settings.leading = Number(e.target.value); refresh(); };
+  $("leading").onchange = e => { delete cover.fitLeading; cover.settings.leading = Number(e.target.value); refresh(); };
 }
 
 // ---------- Details ----------
 
+let rolePosting="", companyPosting="";
 function renderDetails() {
   const field = (label, value, onChange, type = "text") => h("label", {}, label, input(value, onChange, {type}));
   $("details").replaceChildren(
@@ -244,9 +356,9 @@ function renderDetails() {
     field("Your location", cover.sender.location, v => { cover.sender.location = v; refresh(); }),
     field("Date", cover.date, v => { cover.date = v; refresh(); }, "date"),
     field("Hiring manager or team (optional)", cover.recipient.name, v => { cover.recipient.name = v; refresh(); }),
-    field("Company", cover.recipient.company, v => { cover.recipient.company = v; refresh(); }),
+    field("Company", cover.recipient.company, v => { cover.recipient.company = v; companyPosting=jobText(); refresh(); }),
     field("Company address (optional)", cover.recipient.address, v => { cover.recipient.address = v; refresh(); }),
-    field("Job title you are applying for", cover.job.role, v => { cover.job.role = v; refresh(); }),
+    field("Job title you are applying for", cover.job.role, v => { cover.job.role = v; rolePosting=jobText(); refresh(); }),
     field("Subject line (optional)", cover.subject, v => { cover.subject = v; refresh(); }),
     field("Greeting", cover.greeting, v => { cover.greeting = v; refresh(); }),
     field("Closing", cover.closing, v => { cover.closing = v; refresh(); }),
@@ -256,19 +368,25 @@ function renderDetails() {
 // ---------- Body paragraphs ----------
 
 function renderBody() {
+  const active=$("body").querySelector("details[open] textarea")?.value;
   const paragraphs = cover.paragraphs;
+  $("edit-letter").hidden=!paragraphs.some(p=>p.trim());
   $("body").replaceChildren(
     ...paragraphs.map((text, index) => {
       const paragraphHandle = handle("Paragraph");
-      const card = h("div", {class: "card"},
-        h("div", {class: "card-head"}, paragraphHandle, h("strong", {}, "Paragraph " + (index + 1))),
-        area(text, value => { paragraphs[index] = value; refresh(); }, 4),
+      const hint=h("small",{},text.slice(0,68));
+      const fields=h("div",{class:"outline-fields"},
+        area(text,value=>{paragraphs[index]=value;hint.textContent=value.slice(0,68);refresh();},4),
         h("div", {class: "row-actions"},
           button("Up", () => { moveInList(paragraphs, index, index - 1); refresh({structure: true}); }, "ghost", {disabled: index === 0}),
           button("Down", () => { moveInList(paragraphs, index, index + 1); refresh({structure: true}); }, "ghost", {disabled: index === paragraphs.length - 1}),
           button("Remove", () => { paragraphs.splice(index, 1); refresh({structure: true}); }, "danger", {disabled: paragraphs.length <= 1}),
         ),
       );
+      const fold=h("details",{class:"outline-item",name:"letter-paragraphs"},
+        h("summary",{},paragraphHandle,h("span",{class:"outline-caption"},h("strong",{},"Paragraph "+(index+1)),hint)),fields);
+      if(text===active)fold.open=true;
+      const card=h("div",{class:"card"},fold);
       makeReorderable(card, paragraphHandle, () => ({group: "paragraphs", index}),
         (from, to) => { moveInList(paragraphs, from, to); refresh({structure: true}); });
       return card;
@@ -277,19 +395,27 @@ function renderBody() {
       if (paragraphs.length >= 12) return;
       paragraphs.push("");
       refresh({structure: true});
+      const fold=$("body").querySelectorAll(".outline-item")[paragraphs.length-1];
+      fold.open=true;fold.querySelector("textarea").focus();
     }, "ghost")),
   );
 }
 
 // ---------- Drafting ----------
 
+$("cv-text").addEventListener("paste",e=>{
+  const field=e.currentTarget;
+  if(field.selectionStart===0 && field.selectionEnd===field.value.length)sourcePortrait="";
+});
+$("cv-text").addEventListener("input",()=>{if(!$("cv-text").value.trim())sourcePortrait="";});
 const draftStatus = text => { $("draft-status").textContent = text; };
 const jobText = () => $("job").value.trim();
 
 $("use-saved").onclick = () => {
   const resume = savedResume();
   if (!resume) return draftStatus("No saved résumé found. Upload a file or paste the text.");
-  $("cv-text").value = resumeText(resume);
+  sourcePortrait=resume.settings.portrait || "";renderGallery();
+  $("cv-text").value = resume.sourceCv || resumeText(resume);
   draftStatus("Saved résumé loaded.");
 };
 
@@ -299,8 +425,10 @@ $("cv-file").onchange = async event => {
   $("generate").disabled = true;
   $("cv-file").disabled = true;
   try {
-    $("cv-text").value = await extractCvText(file);
-    draftStatus($("cv-text").value.trim() ? "Résumé loaded." : "No readable text found. Paste your résumé below.");
+    const document=await extractCvDocument(file);
+    $("cv-text").value=document.text;
+    sourcePortrait=document.portrait;renderGallery();
+    draftStatus($("cv-text").value.trim() ? (sourcePortrait?"Résumé and profile photo loaded.":"Résumé loaded.") : "No readable text found. Paste your résumé below.");
   } catch (error) {
     $("cv-text").value = "";
     draftStatus(error.message);
@@ -320,7 +448,7 @@ async function readPosting(link) {
   status.textContent = "Reading the posting…";
   const previous = jobText();
   try {
-    const response = await fetch("/api/job-text", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url:link})});
+    const response = await fetch("/api/job-text", {method:"POST", headers:{"Content-Type":"application/json",...(storageKey?{"X-Workspace-Account":storageKey}:{})}, body:JSON.stringify({url:link,project:applicationProject})});
     const result = await response.json();
     if (!response.ok || !result.text?.trim()) throw Error(result.error || "Could not read the posting. Paste its description below.");
     if ($("job-url").value.trim() !== link || jobText() !== previous) {
@@ -329,11 +457,12 @@ async function readPosting(link) {
     }
     cover.job.role = postingTitle(result.text,result.title);
     cover.recipient.company = result.company || postingCompany(result.text);
-    $("job").value = result.text.trim().slice(0,9000);
+    $("job").value = result.text.trim().slice(0,POSTING_LIMIT);
+    companyPosting=rolePosting=jobText();
     importedUrl = link;
     renderDetails();
     refresh();
-    status.textContent = "Description added. You can edit it below.";
+    status.textContent = result.truncated?"Imported the first 24,000 characters. Review the requirements against the employer posting.":"Description added. You can edit it below.";
     return true;
   } catch (error) {
     status.textContent = error.message || "Could not read the posting. Paste its description below.";
@@ -365,122 +494,72 @@ $("generate").onclick = async () => {
   draftStatus("Writing your letter…");
   try {
     const resume = parseCv(profile);
-    const reference = coverReference(cover.settings.lengthMode);
+    const mode=cover.settings.lengthMode || "full", requested=letterLanguage.read();
+    const template=cover.template, reference=coverReference(mode);
     const originalRole=cover.job.role, originalCompany=cover.recipient.company;
-    const target = {...cover, job:{role:cover.job.role || postingTitle(job)}, recipient:{...cover.recipient,company:cover.recipient.company || postingCompany(job)}};
-    let paragraphs, fallback = false;
-    const requestDraft = async (targetWords) => {
-      const response = await fetch("/api/draft", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({kind:"cover_letter",targetWords,profile,job,role:target.job.role,company:target.recipient.company,language:"en",lengthMode:cover.settings.lengthMode || "full",format:cover.template}),
-      });
-      const data = await response.json();
-      if (!response.ok || data.validated!==true) {
-        const error=Error(data.error || "The letter did not pass source validation.");
-        error.validation=response.status===422 || response.ok;
-        throw error;
-      }
-      return data.cover_letter.trim().split(/\n+/).map(p => p.trim().replace(/\bi\b/g,"I")).filter(Boolean);
+    const belongs=(value,lastPosting)=>value && (lastPosting===job || job.toLowerCase().includes(value.toLowerCase()));
+    const submittedRole=belongs(originalRole,rolePosting)?originalRole:postingTitle(job);
+    const submittedCompany=belongs(originalCompany,companyPosting)?originalCompany:postingCompany(job);
+    const requestDraft=async (targetWords,resize)=>{
+      const response=await fetch("/api/draft",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({kind:"cover_letter",profile,job,role:submittedRole,company:submittedCompany,language:requested,lengthMode:mode,format:template,targetWords,fitPage:true,resize})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error || "Could not load your draft.");
+      if(!documentLanguage(data.language) || (requested!=="original" && data.language!==requested) ||
+          !(data.validated===true || data.source==="starter") || typeof data.cover_letter!=="string" || !data.cover_letter.trim())
+        throw Error("The letter service returned an incomplete response. Your current letter is saved.");
+      const frame=Object.fromEntries(["subject","greeting","closing"].map(key=>[key,data[key]]));
+      if (!["en","de"].includes(data.language) && !Object.values(frame).every(value=>typeof value==="string" && value.trim()))
+        throw Error("The letter service returned an incomplete translation. Please try again.");
+      return {frame,role:data.role??submittedRole,company:data.company??submittedCompany,language:data.language,starter:data.validated!==true,
+        options:Array.isArray(data.lengthOptions)?data.lengthOptions:[],paragraphs:data.cover_letter.trim().split(/\n+/).map(p=>p.trim()).filter(Boolean)};
     };
-    try {
-      paragraphs = await requestDraft(reference.words);
-      if (!paragraphs.length) throw Error();
-    } catch(error) {
-      if(error.validation)return draftStatus(error.message);
-      fallback = true;
-      paragraphs = localCoverLetter(target,resume,job);
-    }
-    const candidate = {...target,sender:{...cover.sender,links:resume.personal.links || cover.sender.links},paragraphs};
-    for (const key of ["name","email","phone","location"]) {
-      if (resume.personal[key]) candidate.sender[key] = resume.personal[key];
-    }
-    let fit = fitLetter(candidate);
-    if (!fallback && (candidate.paragraphs.length < 3 || (fit.fits && !fit.onTarget))) {
-      const header = fitLetter({...candidate,paragraphs:[]}).height;
-      const doc = $("sheet").querySelector(".doc");
-      const style = getComputedStyle(doc);
-      const canvas = document.createElement("canvas").getContext("2d");
-      canvas.font = style.fontSize + " " + style.fontFamily;
-      const vocabulary = profile.split(/\s+/).filter(w => /^[A-Za-z]{2,20}[.,]?$/.test(w)).slice(0,250);
-      const sample = vocabulary.length ? vocabulary : ["working","with","the","team"];
-      const wordWidth = canvas.measureText(sample.join(" ") + " ").width / sample.length;
-      const lines = (fit.limit - header - 4 * 8 * 96 / 72) / parseFloat(style.lineHeight);
-      const targetWords = Math.ceil(lines * doc.clientWidth / wordWidth);
-      try {
-        const expanded = await requestDraft(Math.min(650, Math.max(80,targetWords)));
-        const revised = fitLetter({...candidate,paragraphs:expanded});
-        if (expanded.length >= 3 && Math.abs(1-revised.fill) < Math.abs(1-fit.fill)) {
-          candidate.paragraphs = expanded;
-          fit = revised;
-        }
-      } catch { /* Continue with evidence from the uploaded résumé. */ }
-    }
-    if (fallback && fit.fits && !fit.onTarget) {
-      const evidence = localCoverLetter(target,resume,job,32).slice(1,-1);
-      for (const paragraph of evidence) {
-        if (fit.onTarget) break;
-        if (candidate.paragraphs.some(p => p.toLowerCase().includes(paragraph.toLowerCase()))) continue;
-        const extended = [...candidate.paragraphs];
-        if (extended.length < reference.blocks) extended.splice(-1,0,paragraph);
-        else {
-          const shortest = extended.slice(1,-1).reduce((best,p,i) => p.length < extended[best].length ? i + 1 : best,1);
-          extended[shortest] += " " + paragraph;
-        }
-        const next = fitLetter({...candidate,paragraphs:extended});
-        if (next.fits && (next.onTarget || next.fill > fit.fill)) {
-          candidate.paragraphs = extended;
-          fit = next;
-        }
+    const draft=await requestDraft(reference.words);
+    const {role,company}=draft;
+    const de=draft.language==="de", sameLanguage=(cover.language||"en")===draft.language;
+    const sameTarget=originalCompany===company && originalRole===role;
+    const candidate={...cover,sourceCv:profile,sourceJob:job,postingUrl:$("job-url").value.trim(),fitLeading:null,language:draft.language,draftSource:draft.starter?"starter":"model",job:{role},recipient:sameTarget?{...cover.recipient,company}:{...emptyCover().recipient,company},
+      settings:{...cover.settings,...(sourcePortrait!==undefined?{portrait:sourcePortrait}:{})},paragraphs:draft.paragraphs,
+      subject:sameTarget && sameLanguage && cover.subject && !["Application: "+role,"Bewerbung als "+role].includes(cover.subject)?cover.subject:draft.frame.subject || (role?(de?"Bewerbung als ":"Application: ")+role:""),
+      greeting:sameTarget && sameLanguage && cover.greeting && !["Dear Hiring Manager,","Sehr geehrte Damen und Herren,"].includes(cover.greeting)?cover.greeting:draft.frame.greeting || (de?"Sehr geehrte Damen und Herren,":"Dear Hiring Manager,"),
+      closing:sameLanguage && cover.closing && !["Kind regards,","Mit freundlichen Grüßen"].includes(cover.closing)?cover.closing:draft.frame.closing || (de?"Mit freundlichen Grüßen":"Kind regards,"),
+      sender:{...cover.sender}};
+    const sameSender=resume.personal.name && resume.personal.name===cover.sender.name;
+    for(const key of ["name","email","phone","location","links"])candidate.sender[key]=resume.personal[key] || (sameSender?cover.sender[key]:"") || "";
+    let fit=fitLetter(candidate);
+    // One size adjustment for a reviewed letter. A temporary outage during resizing must preserve the first result.
+    if(!draft.starter && !fit.onTarget){
+      const header=fitLetter({...candidate,paragraphs:[]}).height;
+      const words=Array.from(new Intl.Segmenter(draft.language,{granularity:"word"}).segment(candidate.paragraphs.join(" "))).filter(word=>word.isWordLike).length;
+      const targetWords=Math.max(80,Math.min(650,Math.round(words*(fit.limit-header-10)/Math.max(1,fit.height-header))));
+      if(Math.abs(targetWords-reference.words)>12){
+        try {
+          const second=await requestDraft(targetWords,{direction:fit.fits?"expand":"shorten",previousBody:candidate.paragraphs.join("\n\n")});
+          if(!second.starter && second.language===draft.language){
+            const resized=fitLetter({...candidate,paragraphs:second.paragraphs});
+            if((!fit.fits && resized.height<fit.height) || (resized.fits && Math.abs(1-resized.fill)<Math.abs(1-fit.fill))){
+              candidate.paragraphs=second.paragraphs;fit=resized;
+            }
+          }
+        } catch { /* Keep the reviewed draft. */ }
       }
     }
-    const completeDraft = [...candidate.paragraphs];
-    while (!fit.fits) {
-      const sentences = candidate.paragraphs.map(p => p.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) || [p]);
-      const longest = sentences.reduce((best,parts,i) => parts.length > 1 &&
-        (best < 0 || candidate.paragraphs[i].length > candidate.paragraphs[best].length) ? i : best,-1);
-      if (fallback && longest >= 0) candidate.paragraphs[longest] = sentences[longest].slice(0,-1).join("").trim();
-      else if (candidate.paragraphs.length > 2) candidate.paragraphs.splice(-2,1);
-      else {
-        renderPreview();
-        return draftStatus("The letter could not fit. Shorten the header details or choose a smaller font and generate again.");
-      }
-      fit = fitLetter(candidate);
-    }
-    if (!fit.onTarget || candidate.paragraphs.length !== reference.blocks) {
-      // Compose complete sentences into the same number of blocks as the selected PDF.
-      // Measure each version at the selected type size. A longer letter needs more evidence.
-      const source = fallback ? [...candidate.paragraphs.slice(0,-1),...completeDraft.slice(0,-1),...localCoverLetter(target,resume,job,80).slice(1,-1)] : candidate.paragraphs.slice(0,-1);
-      const segmenter = new Intl.Segmenter("en", {granularity:"sentence"});
-      const closing = candidate.paragraphs.at(-1);
-      const sentences = [...new Set(source.flatMap(p => [...segmenter.segment(p)].map(s => s.segment.trim())).filter(Boolean))];
-      let best = null;
-      for (let count = fallback ? reference.blocks - 1 : Math.max(reference.blocks - 1,sentences.length); count <= sentences.length; count++) {
-        const used = sentences.slice(0,count);
-        const blocks = [];
-        for (let left = reference.blocks - 1; left > 0; left--) {
-          const goal = used.join(" ").length / left;
-          let block = used.shift();
-          while (used.length >= left && (left === 1 || block.length + used[0].length / 2 < goal)) block += " " + used.shift();
-          blocks.push(block);
-        }
-        blocks.push(closing);
-        const result = fitLetter({...candidate,paragraphs:blocks});
-        if (result.onTarget && (!best || result.height > best.fit.height)) best = {blocks,fit:result};
-      }
-      if (best) { candidate.paragraphs = best.blocks; fit = best.fit; }
-    }
-    if (!fit.onTarget || candidate.paragraphs.length !== reference.blocks) {
-      renderPreview();
-      return draftStatus("The generated text did not fill the selected reference format. Your previous letter is preserved. Add more experience or project details, or choose a shorter letter.");
-    }
-    if($("cv-text").value.trim()!==profile || jobText()!==job || cover.job.role!==originalRole || cover.recipient.company!==originalCompany){
+    const supplemented=fitGeneratedBody(candidate,draft.options,reference);
+    if(supplemented && !draft.starter)candidate.draftSource="assisted";
+    if($("cv-text").value.trim()!==profile || jobText()!==job || cover.job.role!==originalRole || cover.recipient.company!==originalCompany ||
+       $("letter-language").value!==requested || (cover.settings.lengthMode||"full")!==mode || cover.template!==template){
       renderPreview();return draftStatus("Your inputs changed. Generate again using the updated details.");
     }
+    companyPosting=rolePosting=job;
     cover = candidate;
     $("sample-panel").open = false;
     rebuildAll();
-    draftStatus(!coverFit.onTarget ? "Draft saved below the selected length. Add more relevant résumé details or edit the paragraphs." : fallback ? "Draft ready using local résumé matching." : "Your letter was checked against your résumé and the posting.");
-  } finally {
+    generatedSaveFailed=!await saver.flush();
+    if(generatedSaveFailed)return draftStatus("Your letter is ready. Reconnect and choose Retry save beside the preview.");
+    draftStatus(draft.starter ? "Starter letter ready. Review the wording and add a specific example before sending." :
+      supplemented?"Your letter is ready. Review the additional suggested wording before sending.":
+      "Your letter is ready and was checked against your résumé and the posting."+(!coverFit.onTarget?" See the preview for the page-length check.":""));
+  } catch(error){renderPreview();draftStatus(error.message || "Letter generation failed. Please retry.");} finally {
     $("generate").disabled = $("cv-file").disabled = false;
   }
 };
@@ -501,6 +580,7 @@ $("import-json").onchange = async event => {
   try {
     if (file.size > 2 * 1024 * 1024) throw Error("Choose a JSON file under 2 MB.");
     cover = migrateCover(JSON.parse(await file.text()));
+    sourcePortrait=undefined;
     $("io-status").textContent = "Imported.";
     rebuildAll();
   } catch (error) {
@@ -524,6 +604,8 @@ $("download-txt").onclick = () => {
 
 $("reset").onclick = () => {
   if (!confirm("Start over? This clears the cover letter saved for your account.")) return;
+  sourcePortrait=undefined;
+  $("cv-text").value="";
   cover = emptyCover();
   $("job-url").value = importedUrl = "";
   $("job-link-status").textContent = "";
@@ -564,25 +646,43 @@ async function openFromProject() {
   }
   $("letter-project").value = name;
   const loaded = await loadProject(name);
-  history.replaceState(null, "", location.pathname);
-  if (loaded && params.get("generate") === "1") $("generate").click();
+  const generate=params.get("generate")==="1";
+  params.delete("generate");
+  if(applicationProject)history.replaceState(null,"",location.pathname+"?"+params);
+  else history.replaceState(null,"",location.pathname);
+  if(loaded && generate)$("generate").click();
 }
 openFromProject().catch(() => {});
 
 async function loadProject(name) {
   $("letter-project").disabled = true;
   try {
-    const response = await fetch("/api/resume-projects?"+new URLSearchParams({name}));
+    const response = await fetch("/api/resume-projects?"+new URLSearchParams({name}),{headers:storageKey?{"X-Workspace-Account":storageKey}:{}});
     if (!response.ok) throw Error();
     const project = await response.json();
+    const posting=projectPosting(project);
     const doc = migrateResume(project.document);
-    $("job-url").value = importedUrl = "";
+    const saved=restoredWorkspaceCover && name===applicationProject ? cover : null;
+    $("job-url").value = saved?.postingUrl || posting.url;
     $("job-link-status").textContent = "";
-    $("cv-text").value = resumeText(doc);
-    $("job").value = project.job || project.matchJob || "";
+    $("cv-text").value = saved?.sourceCv || project.cv || doc.sourceCv || resumeText(doc);
+    $("job").value = saved?.sourceJob || (fromJobSearch?posting.description:project.job || posting.description);
+    importedUrl=$("job").value ? $("job-url").value : "";
+    companyPosting=rolePosting=jobText();
+    if(applicationProject){
+      const panel=$("letter-draft");
+      panel.open=true;
+      if(fromJobSearch){
+        editorNav.select("setup");
+        panel.querySelector("summary small").textContent=[posting.title,posting.company].filter(Boolean).join(" · ");
+      }
+      if(!$("job").value && $("job-url").value)await readPosting($("job-url").value);
+    }
+    if(saved?.paragraphs?.some(p=>p.trim())){renderDetails();renderChecks();return true;}
+    sourcePortrait=doc.settings.portrait || "";renderGallery();
     // The role is the résumé's headline, which is the posting's title for a tailored résumé.
-    cover.job.role = doc.personal.headline || postingTitle($("job").value);
-    const company = postingCompany($("job").value);
+    cover.job.role = posting.title || postingTitle($("job").value) || doc.personal.headline;
+    const company = posting.company || postingCompany($("job").value);
     if (cover.recipient.company !== company) {
       cover.recipient = {...emptyCover().recipient,company};
       cover.greeting = emptyCover().greeting;
@@ -601,16 +701,17 @@ async function loadProject(name) {
   }
 }
 $("letter-project").onchange = async event => {
-  if (event.target.value) await loadProject(event.target.value);
+  if(event.target.value)location.assign("/cover-letter?"+new URLSearchParams({project:event.target.value,workspace:"1"}));
 };
 
 const incomingPosting = new URLSearchParams(location.search).get("posting");
 if (/^posting-[a-f0-9-]{36}$/.test(incomingPosting || "")) {
   const raw = sessionStorage.getItem(incomingPosting);
-  if (raw) {
-    const posting = JSON.parse(raw);
+  const posting=raw && JSON.parse(raw);
+  if (storageKey && posting?.account==="desk-applications:"+storageKey) {
     $("job-url").value = posting.url || "";
-    $("job").value = (posting.description || "").trim().slice(0,9000);
+    $("job").value = (posting.description || "").trim().slice(0,POSTING_LIMIT);
+    companyPosting=rolePosting=jobText();
     importedUrl = $("job").value ? $("job-url").value : "";
     cover.job.role = posting.title || postingTitle($("job").value);
     cover.recipient = {...emptyCover().recipient, company:posting.company || ""};

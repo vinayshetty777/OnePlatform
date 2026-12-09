@@ -8,15 +8,16 @@ A signed-in Free account receives three lifetime ATS score checks. A successful 
 | India | 4 months | INR 349 | INR 1,396 |
 | India | 8 months | INR 319 | INR 2,552 |
 | India | 12 months | INR 299 | INR 3,588 |
-| Germany | 1 month | EUR 22.99 | EUR 22.99 |
-| Germany | 4 months | EUR 17.99 | EUR 71.96 |
-| Germany | 6 months | EUR 14.99 | EUR 89.94 |
-| Germany | 12 months | EUR 12.99 | EUR 155.88 |
+| Germany | 1 month | EUR 17.99 | EUR 17.99 |
+| Germany | 3 months | EUR 14.99 | EUR 44.97 |
+| Germany | 6 months | EUR 12.99 | EUR 77.94 |
+
+The international preview uses the same EUR totals and terms as Germany. International card checkout requests a billing address, uses the existing Stripe webhook and sends the receipt in English. Job inventory and payment-provider eligibility vary by location.
 
 ```mermaid
 flowchart TD
     A["Choose billing country and term"] --> B{"Country"}
-    B -->|India| C["Razorpay payment link in INR"]
+    B -->|India| C["Stripe one-time card checkout in INR"]
     B -->|Germany| D["Stripe one-time Checkout in EUR"]
     C --> E["Verify payment with provider"]
     D --> E
@@ -31,4 +32,18 @@ The monthly equivalent is for comparison. Each checkout requests the full term a
 
 Run `node build.mjs` and `node preview.mjs --cv --mail-sink`. Sign in and open `/plans`. The preview applies its local SQLite migration on startup. The explicit `--pro-preview` option enables the existing paid-tool development shortcut.
 
-Use test credentials in the ignored local environment file. Germany uses `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` with `checkout.session.completed` at `/api/webhooks/stripe`. India uses `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` with `payment_link.paid` at `/api/webhooks/razorpay`. Only test payment keys are accepted in this implementation. A signed-in return to the purchaser's order also checks provider payment status. Apply migration 0011 before any future hosted release.
+Use Stripe test credentials in the ignored local environment file. India and Germany share `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and the `/api/webhooks/stripe` endpoint. Select India on a free account to test the INR checkout. Local checkout uses the sandbox with the same prices as production.
+
+Production requests tax-inclusive Stripe Checkout with a full billing address. The seller has confirmed that no VAT, GST or commercial register entries are active as of 8 December 2026. Tax registrations, live payout status and country-specific release decisions are tracked separately. See [paid launch operations](LAUNCH-OPERATIONS.md).
+
+## Production checkout for Germany and India
+
+The `one-platform-production` Worker serves `app.oneplatformcareers.com` and uses its own EU D1 database. Its production configuration selects live mode. While launch is closed, the public can view the launch page and the privacy notice. The signed Stripe webhook is reachable before opening registration.
+
+1. Activate the live Stripe account and verify that card payments and payouts are enabled. Confirm the seller details, tax treatment of the listed totals and customer terms in the live account.
+2. In [Stripe Workbench](https://dashboard.stripe.com/workbench/webhooks), add the live destination `https://app.oneplatformcareers.com/api/webhooks/stripe`. Select `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `charge.refunded`. The app grants access after Stripe confirms a paid session with the expected order, amount and currency. A full refund removes the affected pass. A partial refund leaves its term active.
+3. Use Cloudflare Worker secrets for `STRIPE_SECRET_KEY` (live server key with access to create and retrieve Checkout Sessions) and `STRIPE_WEBHOOK_SECRET` (signing secret for this exact destination). For example, run `npx wrangler secret put STRIPE_WEBHOOK_SECRET --config wrangler.production.jsonc` and enter the value at the hidden prompt. The prepaid flow creates prices inline.
+4. Configure production Supabase, including its confirmation email, 30-minute verification window, app redirect and account-deletion credentials. Supply production mail, model and search credentials in the production Worker. Verify the customer journey on a test deployment.
+5. Apply D1 migrations with `npx wrangler d1 migrations apply one-platform-production --remote --config wrangler.production.jsonc`. When ready to admit customers, add `"PUBLIC_LAUNCH":"open"` in the production configuration's `vars` and deploy with `npx wrangler deploy --config wrangler.production.jsonc`. Check the first genuine customer's order against its Stripe event, Pro access and receipt.
+
+All three pricing groups use the same German Stripe account. Indian customers pay the listed INR total by card. No additional product, price, key or webhook is required for India. Migration 0021 preserves the provider on earlier orders. Retain the old Razorpay test credentials if an outstanding sandbox payment link still needs to be reconciled. The free pilot has its own Worker and database. Production recognizes only live orders.

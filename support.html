@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Contact support · One Platform</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5ef;color:#173b30;font:1rem/1.5 system-ui,sans-serif}
+main{width:min(100%,66rem);margin:auto;padding:clamp(1.25rem,5vw,4rem);display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(1.25rem,4vw,4rem);align-items:start}
+main a{color:#165746;text-underline-offset:.18em;overflow-wrap:anywhere}h1{font:clamp(2.6rem,6vw,4.7rem)/.99 Georgia,serif;letter-spacing:-.045em;margin:.2em 0 .4em}
+.intro p{max-width:34ch}.contact{padding-top:1rem;border-top:1px solid #becdc3;margin-top:1.75rem}
+form{min-width:0;background:#fff;border:1px solid #c8d6ca;border-radius:20px;padding:clamp(1.1rem,3vw,2rem);display:grid;gap:1.15rem;box-shadow:0 12px 40px #173b300a}
+label{display:grid;gap:.35rem;font-weight:650}form :is(input,textarea,select,button){font:inherit;padding:.75rem;border:1px solid #85998c;border-radius:8px;width:100%;color:inherit;background:white}
+textarea{resize:vertical;min-height:8rem}form button{background:#194e3b;color:white;cursor:pointer;font-weight:700}form button:disabled{opacity:.65}
+small{color:#4b6154}#status:empty{display:none}#status{padding:.75rem;background:#edf3e6;border-radius:8px}main :focus-visible{outline:3px solid #448266;outline-offset:2px}
+@media(max-width:740px){main{grid-template-columns:1fr;gap:1rem}.contact{margin:.75rem 0 0;padding:.6rem 0 0}.intro p{max-width:55ch}}
+</style><body>__PLATFORM_MENU__<main><section class="intro"><h1>How can we help?</h1><p>Tell us where you got stuck, or ask a question about your account. We’ll reply to the email address you provide.</p>
+<p class="contact">Prefer email?<br><a href="mailto:support@oneplatformcareers.com">support@oneplatformcareers.com</a></p></section>
+<form id="support"><label>Your email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+<label>What’s it about?<select name="topic"><option>Using One Platform</option><option>Account access</option><option>Billing</option><option>Privacy and data</option><option>Report a problem</option></select></label>
+<label>Your question<textarea name="message" rows="6" minlength="5" maxlength="3000" required aria-describedby="hint"></textarea></label>
+<small id="hint">Include the page or feature involved. Please leave out passwords, card details, and résumé files.</small>
+<button>Send to support</button><div id="status" role="status" aria-live="polite"></div><small><a href="/privacy?lang=en">Privacy notice</a></small></form>
+</main>
+<script>
+const form=document.querySelector('form'),statusBox=document.querySelector('#status'),button=form.querySelector('button');
+if(new URLSearchParams(location.search).get("topic")==="privacy")form.elements.topic.value="Privacy and data";
+let requestId=crypto.randomUUID();
+form.addEventListener('submit',async event=>{
+ event.preventDefault();button.disabled=true;statusBox.textContent='Sending…';
+ try{
+  const result=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...Object.fromEntries(new FormData(form)),id:requestId})});
+  const data=await result.json();if(!result.ok)throw Error(data.error||'Please try again.');
+  form.reset();requestId=crypto.randomUUID();statusBox.textContent='One Platform Support has received your question. Your reference is '+data.reference+'.';
+ }catch(error){statusBox.textContent=error.message==='Failed to fetch'?'Connection interrupted. Your question is still here.':error.message}
+ finally{button.disabled=false}
+});
+</script></body></html>

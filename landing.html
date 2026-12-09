@@ -2,6 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Paste a job, watch your résumé tailor itself live: exact job title, matched keywords, an ATS score you can raise, Word and PDF export, and a tracker for every application.">
 <title>One Platform · Tailor your résumé to every job, live</title>
+<link rel="stylesheet" href="/cv-assets/tool-overview.css">
+<script type="module" src="/cv-assets/pricing-access.js"></script>
 <style>
 :root{--ink:#14322b;--deep:#0f3a30;--deep2:#174f3f;--lime:#d6fa94;--cream:#faf8f0;--paper:#fffdf8;--line:#cdd8c8;--amber:#e3a33b;--rose:#c9695a;--muted:#5d7268;color:var(--ink);background:var(--cream);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0;overflow-x:hidden}a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}button{cursor:pointer}
@@ -23,43 +25,83 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;g
 .top nav{display:flex;align-items:center;gap:20px}.top nav a{font-weight:600;text-decoration:none;font-size:15px}.top nav .links a{opacity:.8}.top nav .links a:hover{opacity:1}
 .top nav .links{display:flex;gap:20px}
 .progress{position:absolute;left:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--deep2),var(--lime));width:0}
-/* ---------- Hero ---------- */
-.hero{position:relative;isolation:isolate;margin-top:18px;border-radius:30px;background:radial-gradient(1200px 600px at 85% -10%,#2d6d55 0,transparent 60%),linear-gradient(135deg,#0c2f27,#174f3f);color:#fff;overflow:hidden;padding:clamp(26px,4.5vw,60px)}
-.hero::after{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:22px 22px;mask-image:linear-gradient(180deg,#000,transparent 75%)}
-.hero-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:clamp(24px,4vw,56px);align-items:start}
-.hero-grid>div{min-width:0}
-.hero h1{font:normal clamp(40px,4.6vw,68px)/1.04 Georgia,serif;letter-spacing:-.045em;margin:4px 0 22px;text-wrap:balance;overflow-wrap:break-word}
-.hero h1 em{display:block;color:var(--lime);font-style:italic;white-space:normal;margin-top:.14em}
-.hero .lead{border-inline-start:2px solid #bbd590;padding-inline-start:15px}
-@media(min-width:901px) and (max-width:1080px){.hero .hero-grid{grid-template-columns:1fr}.hero h1{max-width:20ch}}
-
-@keyframes underline{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-.hero .lead{color:#dcebdc;font-size:18px;max-width:42ch;margin:0 0 24px}
-.hero .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.hero .actions a.text{color:#e7f5d9;font-weight:600;text-decoration:none;border-bottom:1px solid #e7f5d966}
-.hero .facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px;padding:0;list-style:none}
-.hero .facts li{font-size:13px;padding:6px 11px;border:1px solid #ffffff2e;border-radius:999px;color:#e3f2d8;background:#ffffff0d}
-/* Console */
-.console{background:#0b2721cc;border:1px solid #ffffff1f;border-radius:20px;padding:14px;box-shadow:0 30px 60px #0007;backdrop-filter:blur(6px)}
-.console-bar{display:flex;align-items:center;gap:6px;margin:0 4px 12px}.console-bar i{width:10px;height:10px;border-radius:50%;background:#ffffff33}.console-bar i:first-child{background:#e2725b}.console-bar i:nth-child(2){background:#e3b341}.console-bar i:nth-child(3){background:#7cc46b}
-.console-bar span{margin-left:auto;font-size:12px;color:#bcd3c4;display:flex;align-items:center;gap:6px}.live-dot{width:8px;height:8px;border-radius:50%;background:#8ef08a;box-shadow:0 0 0 0 #8ef08a88;animation:pulse 1.8s infinite}
-@keyframes pulse{70%{box-shadow:0 0 0 8px #8ef08a00}100%{box-shadow:0 0 0 0 #8ef08a00}}
-.console-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px}
-.job-pane{display:flex;flex-direction:column;gap:10px;min-width:0}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip-btn{border:1px solid #ffffff38;background:transparent;color:#e6f3dd;border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600}
-.chip-btn[aria-pressed=true]{background:var(--lime);color:#123a2a;border-color:var(--lime)}
-.job-pane label{font-size:12px;font-weight:700;color:#bcd3c4;text-transform:uppercase;letter-spacing:.06em}
-.job-pane textarea{width:100%;min-height:190px;resize:vertical;border-radius:12px;border:1px solid #ffffff2b;background:#ffffff0f;color:#f2f8ee;padding:11px 12px;font-size:13.5px;line-height:1.5}
-.job-pane textarea::placeholder{color:#a8c0b2}
-.radar{display:flex;flex-wrap:wrap;gap:5px;min-height:28px}
-.kw{font-size:12px;padding:3px 9px;border-radius:999px;font-weight:600;animation:pop .3s both}
-.kw.hit{background:#d6fa94;color:#173b2a}.kw.miss{background:#ffffff14;color:#ffd79a;border:1px dashed #ffd79a88}
-@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
-.score-row{display:flex;align-items:center;gap:12px;background:#ffffff0d;border-radius:12px;padding:10px 12px}
-.ring{--p:0;width:58px;height:58px;border-radius:50%;flex:none;display:grid;place-items:center;background:conic-gradient(var(--lime) calc(var(--p)*1%),#ffffff1c 0);transition:--p .6s}
-.ring b{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#0f2f28;font-size:15px}
-.score-row p{margin:0;font-size:13px;color:#d3e6d6;line-height:1.4}.score-row strong{color:#fff}
+/* ---------- Landing hero and interactive résumé preview ---------- */
+.hero{padding-block:clamp(32px,3.8vw,56px) clamp(30px,4vw,56px);border-bottom:1px solid var(--line)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:clamp(26px,4vw,60px)}
+.hero-copy{padding-block:clamp(25px,4vw,60px) 12px}
+.hero-kicker{display:flex;align-items:center;gap:10px;margin:0 0 22px;color:#37664e;font-size:12px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
+.hero-kicker::before{content:"";width:32px;height:7px;border-block:1.5px solid currentColor}
+.hero h1{font:normal clamp(53px,4.95vw,73px)/1.01 Georgia,serif;letter-spacing:-.06em;margin:0;color:#173c31}
+.hero h1 em{display:block;color:#326c50;font-weight:normal}
+.hero h1 em span{position:relative;white-space:nowrap;isolation:isolate}
+.hero h1 em span::after{content:"";position:absolute;z-index:-1;left:0;right:-.02em;bottom:.03em;height:.11em;border-radius:65% 35% 55% 40%;background:#c9dc98;transform:rotate(-3deg)}
+.hero .lead{max-width:37ch;margin:25px 0;color:#43594e;font-size:clamp(16px,1.4vw,19px);line-height:1.55}
+.hero .actions,.hero .facts{display:flex;align-items:center;flex-wrap:wrap;gap:14px 20px}
+.hero .actions a{min-height:44px;display:inline-flex;align-items:center}
+.hero .actions .cta{padding:13px 22px;background:#173f32;color:#fff;gap:18px}
+.hero .actions .cta span{color:var(--lime);font-size:19px;line-height:1;transition:transform .2s}
+.hero .actions .cta:hover span{transform:translateX(3px)}
+.hero .actions .text{font-size:15px;font-weight:650;text-underline-offset:5px;text-decoration-color:#8ba492}
+.hero .facts{margin:21px 0 0;padding:0;list-style:none;color:#526357;font-size:13px}
+.hero .facts li::before{content:"✓";margin-right:6px;color:#356b4b;font-weight:700}
+.console{min-width:0;background:#fdfef9;border:1px solid #b9c9b9;border-radius:20px;box-shadow:0 18px 50px -30px #1c462f75}
+.preview-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px}
+.preview-title{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#254d39}
+.preview-title::before{content:"";width:8px;height:8px;border-radius:50%;background:#44845a;box-shadow:0 0 0 4px #e6efd9}
+.preview-modes{display:flex;border:1px solid #d5dfcf;border-radius:30px;background:#f3f5ec;padding:2px}
+.preview-modes button,.chip-btn{font-size:13px;font-weight:600;line-height:1.2}
+.preview-modes button{min-height:34px;padding:4px 11px;border:0;border-radius:25px;background:transparent;color:#4b6151}
+.preview-modes button[aria-pressed=true]{background:#244e3c;color:white}
+.preview-desk{isolation:isolate;position:relative;padding:23px clamp(18px,3vw,40px);background-color:#deead7;background-image:radial-gradient(#84a48185 .8px,transparent .8px),linear-gradient(120deg,#d4e5cf,#eaf0d7);background-size:12px 12px,100% 100%;border-block:1px solid #c9d6c1}
+.paper-stack{max-width:490px;margin:auto;position:relative}
+.paper-stack::before{content:"";position:absolute;inset:2px 0;background:#fafbf4;border:1px solid #b8c5b0;border-radius:4px;transform:rotate(-2deg);box-shadow:0 3px 8px #28493814}
+.paper-stack::after{content:"";position:absolute;top:-8px;right:13px;width:10px;height:30px;border:2px solid #aa864f;border-radius:8px;transform:rotate(12deg);box-shadow:inset 1px 0 #f4e3bf,1px 1px 1px #715c3430;pointer-events:none}
+#hero-sheet{--fs:12px;padding:clamp(18px,2.1vw,30px);border-radius:3px;border:1px solid #c4cfbb;background:#fffef9;box-shadow:0 6px 16px #28493823}
+#hero-sheet .who{margin-bottom:10px;padding-bottom:10px;border-bottom:1.5px solid var(--accent)}
+#hero-sheet .who h4{font-size:2.35em;text-transform:none;letter-spacing:-.04em;line-height:1.1}
+#hero-sheet .who .hl{font:650 1.05em/1.4 "Segoe UI",sans-serif}
+#hero-sheet h5{font:700 .8em/1.3 "Segoe UI",sans-serif;letter-spacing:.13em;color:#3d6350;border:0;margin:10px 0 4px}
+#hero-sheet li{margin-block:4px}
+#hero-sheet .role-line{flex-wrap:wrap;gap:2px 10px}
+#hero-sheet mark{background:#e2edbc;border-radius:2px}
+#hero-sheet .who small{font-family:"Segoe UI",sans-serif;line-height:1.45;margin-top:3px}
+#hero-sheet[data-compact=true] #hero-bullets li:nth-child(n+3){display:none}
+.sheet-toggle{display:block;border:0;padding:4px 0 0;background:none;color:#365d46;font:600 11px/1.4 "Segoe UI",sans-serif;text-decoration:underline;text-underline-offset:3px}
+.demo-controls{padding:0 16px 2px}
+.demo-roles{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:0 16px 12px}
+.demo-roles>span,.editor-body label{font-size:12px;color:#45604e;font-weight:700}
+.chips,.radar{display:flex;flex-wrap:wrap;gap:6px}
+.chip-btn{border:1px solid #cad6c5;background:#fffef9;color:#395240;border-radius:8px;padding:7px 12px;min-height:36px}
+.chip-btn:hover,.chip-btn:focus-visible{border-color:#64886b}
+.chip-btn[aria-pressed=true]{border-color:#577b52;background:#e6f0d7;color:#24452f}
+.job-pane{margin:0}
+.job-pane summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;min-height:40px;color:#365642;font-size:13px;font-weight:650;list-style:none}
+.job-pane summary::-webkit-details-marker{display:none}
+.job-pane summary::after{content:"+";font:22px/1 Georgia,serif}
+.job-pane[open] summary::after{content:"−"}
+.keyword-count{margin-left:auto;font-size:12px;color:#536c57;font-variant-numeric:tabular-nums}
+.keyword-count:not(:empty)::before{content:"";display:inline-block;width:28px;height:5px;margin:0 6px 2px 0;border-radius:6px;background:linear-gradient(to right,#45704c var(--coverage),#dce4d5 var(--coverage))}
+.editor-body{padding:6px 0 8px;display:grid;gap:7px}
+.editor-body label{margin:0}
+.editor-body textarea{width:100%;min-height:100px;resize:vertical;border-radius:9px;border:1px solid #bdceba;background:#fff;color:var(--ink);padding:10px 12px;font-size:14px;line-height:1.5}
+.kw{font-size:12px;padding:3px 8px;border-radius:5px;font-weight:600}
+.kw.hit{background:#edf3de;color:#34513a}.kw.miss{background:#fbf0d8;color:#765327}
+.match-note{margin:0;color:#526459;font-size:13px}
+@keyframes pop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
+@media(max-width:880px){
+ .hero .hero-grid{grid-template-columns:1fr;gap:32px}
+ .hero-copy{padding:0}.hero h1{max-width:16ch}
+ .hero .lead{max-width:50ch}.console{width:100%;max-width:660px}
+}
+@media(max-width:540px){
+ .hero{padding-block:30px}.hero h1{font-size:clamp(47px,12vw,65px)}
+ .hero .lead{margin:17px 0}.hero .facts{margin-top:15px;gap:5px 14px}
+ .hero-kicker{margin-bottom:14px}.hero .hero-grid{gap:24px}
+ .preview-bar{padding:8px 11px}.preview-title{font-size:13px}
+ .preview-modes button,.chip-btn,.sheet-toggle{min-height:44px}
+ .preview-desk{padding:16px}.demo-controls{padding:0 11px}.demo-roles{padding:0 10px 8px}
+ .job-pane summary{min-height:44px}.sheet-toggle{min-height:32px}
+}
 /* Mini résumé sheet (shared by hero and layout studio) */
 .sheet{--accent:#1f5f5b;--fs:10.4px;background:var(--paper);color:#1f2a26;border-radius:6px;padding:20px 22px;font:var(--fs)/1.42 Georgia,serif;box-shadow:0 2px 0 #00000014,0 18px 40px #0000002e;position:relative;min-width:0;overflow:hidden}
 .sheet .who{text-align:center;margin-bottom:6px}
@@ -173,9 +215,9 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 .company-footer h2{margin:0 0 12px;font:normal 26px/1.2 Georgia,serif}.company-footer p{max-width:56ch;margin:0 0 18px;color:var(--muted)}
 .company-footer address{display:grid;gap:9px;font-style:normal}.company-footer address a{overflow-wrap:anywhere}
 /* ---------- Responsive ---------- */
-@media(max-width:1020px){.hero-grid,.lab,.morph,.studio,.flow{grid-template-columns:1fr}.controls,.flow-sticky{position:static}.features{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.top nav .links{display:none}.console-grid{grid-template-columns:1fr}.features,.plans,.final,.company-footer{grid-template-columns:1fr}.bar{grid-template-columns:110px 1fr 44px}.gauge-top .big{font-size:64px}.hero h1 em{white-space:normal}}
-@media(max-width:460px){.board{grid-template-columns:1fr}.hero{border-radius:0;margin-inline:calc(-1*clamp(18px,4.5vw,64px))}}
+@media(max-width:1020px){.lab,.morph,.studio,.flow{grid-template-columns:1fr}.controls,.flow-sticky{position:static}.features{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.top nav .links{display:none}.features,.plans,.final,.company-footer{grid-template-columns:1fr}.bar{grid-template-columns:110px 1fr 44px}.gauge-top .big{font-size:64px}.hero h1 em{white-space:normal}}
+@media(max-width:460px){.board{grid-template-columns:1fr}}
 @media screen and (max-width:640px){
   header.top .wrap{min-height:48px;padding-inline:12px;gap:8px}
   .top .brand .op-symbol{width:27px;height:30px}
@@ -183,10 +225,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   .top .brand .op-wordmark small{font-size:9px;margin:0}
   .top nav{gap:10px}.top nav>a{display:inline-flex;align-items:center;min-height:44px}
   .top nav .cta{padding:8px 13px;white-space:nowrap}
-  .hero{margin-top:8px;padding:24px 18px}.hero h1{margin-bottom:16px}
-  .hero .lead{font-size:16px;line-height:1.55;margin-bottom:16px}
-  .hero .actions>a,.console .chip-btn{min-height:44px;display:inline-flex;align-items:center}
-  .hero .actions{gap:8px 16px}.console .chips{flex-wrap:wrap}
+  .hero .actions{gap:8px 16px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
 .op-wordmark{font:600 clamp(25px,3vw,30px)/1 Georgia,serif;letter-spacing:-.045em;display:inline-flex;flex-direction:column;align-items:stretch;text-align:left;line-height:1}.op-wordmark small{margin:1px 0 0;padding:0;font:500 10px/1.2 "Segoe UI",sans-serif;letter-spacing:.075em}.site-footer{margin-top:clamp(3rem,7vw,7rem);background:#103e34;color:#f6f5ef;border-top:4px solid #cfe59e}
@@ -195,54 +234,75 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 .site-footer p{margin:0 0 16px;max-width:39ch;color:#d4e4dd;line-height:1.6}.site-footer ul,.site-footer address{display:grid;gap:9px;margin:0;padding:0;list-style:none;font-style:normal}
 .site-footer a{color:inherit;text-decoration:underline;text-decoration-color:#73978a;text-underline-offset:4px;overflow-wrap:anywhere}.site-footer a:hover,.site-footer a:focus-visible{color:#dcf4b4}.site-footer address span{display:flex;flex-wrap:wrap;gap:10px}
 @media(max-width:760px){.site-footer .footer-columns{grid-template-columns:1fr}.site-footer section+section{padding-top:20px;border-top:1px solid #486b60}}
+.visitor-tools{position:relative}.visitor-tools summary{cursor:pointer;font-size:15px;font-weight:650;list-style:none;padding:.55rem .25rem}.visitor-tools summary::-webkit-details-marker{display:none}.visitor-tools summary::after{content:"▾";margin-left:.3em}
+.visitor-tools>div{position:absolute;top:100%;right:0;min-width:190px;padding:6px;display:grid;border:1px solid #c8d3c7;border-radius:12px;background:#fffef9;box-shadow:0 12px 26px #173a3020}.visitor-tools:not([open])>div{display:none}.visitor-tools>div a{padding:.6em .8em;border-radius:7px}.visitor-tools>div a:is(:hover,:focus-visible){background:#e5efde}
+@media(max-width:580px){.top nav{gap:7px}.visitor-tools>div{right:-55px}.top .wrap{flex-wrap:wrap}}
 </style></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="/">__BRAND_MARK__<span class="op-wordmark"><span>One Platform</span><small>for job application</small></span></a>
   <nav aria-label="Visitor navigation">
+    <details class="visitor-tools"><summary>Tools</summary><div>
+      <a href="/enhance-cv">Enhance CV</a><a href="/cover-letter">Cover Letter</a><a href="/resume-builder">Fresh Resume Builder</a><a href="/jobs">Job Search</a>
+    </div></details>
     <span class="links"><a href="#lab">ATS check</a><a href="#studio">Layouts</a><a href="#tracker">Tracker</a><a href="#plans">Plans</a></span>
     <a href="/login__AUTH_QUERY__">Log in</a><a class="cta dark" href="/register__AUTH_QUERY__">Start free</a>
   </nav></div><div class="progress" id="progress" aria-hidden="true"></div>
 </header>
 
 <main id="main" class="wrap">
-<!-- ===================== Hero with live tailoring console ===================== -->
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero-grid">
-    <div>
-      <h1 id="hero-title">See a job you’d love? <em>Give yourself a chance.</em></h1>
-      <p class="lead">It’s easy to read a job posting and notice every skill you’re missing. Start with one thing you’ve done that makes you proud. Bring your résumé and the posting, and we’ll help you put that experience into words.</p>
-      <div class="actions"><a class="cta" href="/register__AUTH_QUERY__">Tailor my résumé →</a><a class="text" href="#studio">Try the layouts</a></div>
-      <ul class="facts"><li>English or German</li><li>PDF and Word export</li></ul>
+    <div class="hero-copy">
+      <p class="hero-kicker">Résumé studio</p>
+      <h1 id="hero-title">Give recruiters <em>a reason to <span>call.</span></em></h1>
+      <p class="lead">You’ve done work worth talking about. Bring your résumé and a job posting, and put the projects, skills, and results that fit the role right where a recruiter will see them.</p>
+      <div class="actions">
+        <a class="cta" href="/register__AUTH_QUERY__">Tailor my résumé <span aria-hidden="true">→</span></a>
+        <a class="text" href="#studio">Explore layouts</a>
+      </div>
+      <ul class="facts"><li>Choose your document language</li><li>PDF and Word export</li></ul>
     </div>
-    <div class="console" aria-label="Live tailoring demo">
-      <div class="console-bar"><i></i><i></i><i></i><span><span class="live-dot"></span>Live preview</span></div>
-      <div class="console-grid">
-        <div class="job-pane">
-          <div class="chips" role="group" aria-label="Sample job postings">
-            <button class="chip-btn" type="button" data-job="0" aria-pressed="true">Data engineer</button>
-            <button class="chip-btn" type="button" data-job="1" aria-pressed="false">Product analyst</button>
-            <button class="chip-btn" type="button" data-job="2" aria-pressed="false">BI developer</button>
-          </div>
-          <label for="demo-job">Job posting (edit it)</label>
-          <textarea id="demo-job" spellcheck="false" placeholder="Paste or type any job posting"></textarea>
-          <div class="radar" id="radar" aria-live="polite" aria-label="Keywords from the posting"></div>
-          <div class="score-row"><div class="ring" id="ring"><b id="ring-n">0</b></div><p id="ring-text">Type a posting to see the score.</p></div>
+    <div class="console" role="region" aria-labelledby="preview-title">
+      <div class="preview-bar">
+        <span class="preview-title" id="preview-title">Résumé preview</span>
+        <div class="preview-modes" role="group" aria-label="Compare sample résumé versions">
+          <button type="button" data-version="original" aria-pressed="false" aria-controls="hero-sheet">Original</button>
+          <button type="button" data-version="tailored" aria-pressed="true" aria-controls="hero-sheet">Tailored</button>
         </div>
-        <article class="sheet" id="hero-sheet" data-layout="centred" aria-label="Sample résumé, tailored live">
-          <div class="who"><div><h4>Alex Morgan</h4><div class="hl" id="hero-headline">Data Professional</div></div><small>Berlin · alex@example.com · linkedin.com/in/alexmorgan</small></div>
-          <h5>Summary</h5><p id="hero-summary"></p>
+      </div>
+      <div class="demo-roles" role="group" aria-labelledby="sample-roles"><span id="sample-roles">Try a role</span><div class="chips">
+        <button class="chip-btn" type="button" data-job="0" aria-pressed="true">Data engineer</button>
+        <button class="chip-btn" type="button" data-job="1" aria-pressed="false">Product analyst</button>
+        <button class="chip-btn" type="button" data-job="2" aria-pressed="false">BI developer</button>
+      </div></div>
+      <div class="preview-desk"><div class="paper-stack">
+        <article class="sheet" id="hero-sheet" data-layout="left" data-compact="true" aria-label="Sample résumé">
+          <div class="who"><div><h4>Alex Morgan</h4><div class="hl" id="hero-headline">Senior Data Engineer (m/f/d)</div></div><small>Berlin · alex@example.com · LinkedIn</small></div>
+          <h5>Summary</h5><p id="hero-summary">Builds streaming pipelines and reporting tools for retail teams.</p>
           <h5>Experience</h5>
           <div class="role-line"><b>Data &amp; Analytics Engineer · Northbridge Market</b><em>2021 – Present</em></div>
           <ul id="hero-bullets"></ul>
-          <h5>Skills</h5><p id="hero-skills"></p>
+          <button type="button" class="sheet-toggle" id="toggle-bullets" aria-expanded="false" aria-controls="hero-bullets">Show all 6 bullets</button>
+          <h5>Skills</h5><p id="hero-skills">Python, SQL, Kafka, Spark</p>
         </article>
+      </div></div>
+      <div class="demo-controls">
+        <details class="job-pane" id="posting-editor">
+          <summary>Edit job posting <span class="keyword-count" id="match-count"></span></summary>
+          <div class="editor-body">
+            <label for="demo-job">Job title and description</label>
+            <textarea id="demo-job" spellcheck="false" placeholder="Paste or type a job posting"></textarea>
+            <div class="radar" id="radar" aria-label="Job keywords in the sample"></div>
+            <p class="match-note" id="ring-text"></p>
+          </div>
+        </details>
+        <span class="sr" id="preview-status" role="status"></span>
       </div>
     </div>
   </div>
 </section>
-
 <!-- ===================== ATS lab ===================== -->
 <section class="block" id="lab" aria-labelledby="lab-title">
   <div class="block-head reveal"><span class="eyebrow">ATS score lab</span><h2 id="lab-title">What does the job ask for?</h2><p>Try six checks for wording and layout on this sample résumé. The score is One Platform’s own estimate. In the app, “Optimize to my target” applies the ones your own CV supports.</p></div>
@@ -349,14 +409,8 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 <!-- ===================== Plans ===================== -->
 <section class="block" id="plans" aria-labelledby="plans-title">
   <div class="block-head reveal"><span class="eyebrow">Plans</span><h2 id="plans-title">Choose your plan</h2></div>
-  <div class="plans reveal">
-    <div class="plan"><h3>Free</h3><p class="sub">Everything you need for your next few applications.</p>
-      <ul><li>Résumé builder and Enhance CV</li><li>ATS check with your own target</li><li>Up to 3 saved résumé projects</li><li>PDF and Word export</li><li>Application tracker</li></ul>
-      <a class="cta ghost" href="/register__AUTH_QUERY__">Create a free account</a></div>
-    <div class="plan pro"><span class="tag">Most useful</span><h3>Pro</h3><p class="sub">For an active search across many roles. Price shown at checkout.</p>
-      <ul><li>Everything in Free</li><li>Unlimited résumé projects</li><li>AI bullet rewrites with review</li><li>AI cover letters</li><li>Cancel any time from your profile</li></ul>
-      <a class="cta magnetic" href="/register__AUTH_QUERY__">Start with Free, upgrade inside →</a></div>
-  </div>
+  <p>Start with three free ATS score checks. <a href="/register__AUTH_QUERY__">Create a free account</a></p>
+  <div class="tool-guide">__REGIONAL_PRICING__</div>
 </section>
 
 <!-- ===================== FAQ ===================== -->
@@ -367,7 +421,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   <details><summary>How is the ATS score worked out?</summary><p>Six weighted checks: job keywords (40), job title (10), standard sections (15), contact details and layout (15), achievement bullets (12) and length (8). You set a target and the optimizer applies the fixes your CV supports until it gets there.</p></details>
   <details><summary>Can I keep a different résumé for each application?</summary><p>Yes. Every job you build or tailor for becomes its own project with its résumé, posting and status. Rebuilding for the same job updates that project instead of making copies.</p></details>
   <details><summary>Which files can I upload and download?</summary><p>Upload a text-based PDF, a Word document or plain text up to 5 MB. Download a PDF through your browser's print dialog, or a Word (.docx) file.</p></details>
-  <details><summary>What do I get on the free plan?</summary><p>The builder, Enhance CV, the ATS check, PDF and Word export, the tracker and up to three saved projects. Pro adds unlimited projects and the AI features.</p></details>
+  <details><summary>What do I get on the free plan?</summary><p>You can check your ATS score three times. A prepaid Pro pass gives you access to the résumé tools, cover letters, job search and interview prep.</p></details>
 </section>
 
 <section class="final reveal" aria-labelledby="final-title">
@@ -379,16 +433,15 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 <footer class="site-footer"><div class="wrap">
 <div class="footer-columns">
 <section><h2>One Platform</h2>
-<p>A small project from Berlin for people applying across Germany, India and the US. Keep the posting, the résumé you sent and your cover letter together, so you can find them again when a recruiter calls.</p>
+<p>Built in Berlin for people applying for jobs around the world. Keep the posting, the résumé you sent and your cover letter together, so you can find them again when a recruiter calls.</p>
 <a href="/login__AUTH_QUERY__">Sign in to your workspace &rarr;</a></section>
 <section><h3>Explore</h3><ul>
 <li><a href="#studio">Try the résumé layouts</a></li><li><a href="#lab">Check a sample résumé</a></li>
 <li><a href="#tracker">See the application tracker</a></li><li><a href="#faq">Common questions</a></li></ul></section>
-<section><h3>Contact Vinay</h3><p>Found a listing in the wrong city? Send the job link and the city you searched for.</p>
-<address><a href="mailto:vinaychayapathi1@gmail.com">vinaychayapathi1@gmail.com</a>
-<span>Germany <a href="tel:+4915510228743">+49 1551 0228743</a></span>
-<span>India <a href="tel:+917899827779">+91 78998 27779</a></span></address></section>
-</div></div></footer>
+<section><h3>Contact support</h3><p>Need help with your account, billing, or a job listing? <a href="/support">Write to our support team</a>.</p>
+<address><a href="mailto:support@oneplatformcareers.com">support@oneplatformcareers.com</a>
+</address></section>
+<p><a href="/impressum">Impressum</a> · <a href="/terms?lang=en">Prepaid terms</a> · <a href="/withdraw">Vertrag widerrufen</a> · <a href="/privacy" lang="de">Datenschutz</a> · <a href="/privacy?lang=en">Privacy notice</a></p></div></div></footer>
 
 <script>
 (() => {
@@ -442,7 +495,16 @@ function highlight(text, hits) {
   }
   return html;
 }
-let lastScore = 0, lastTitle = "";
+let version = "tailored";
+const originalOrder = [5, 2, 1, 0, 3, 4];
+const summaries = [
+  "Builds streaming pipelines that process two million events a day for a retail marketplace.",
+  "Runs checkout experiments and shares the results with product teams deciding what to build next.",
+  "Builds Power BI dashboards that 40 finance managers use to review trading each week.",
+  "Models warehouse tables in dbt and Snowflake, with tests and documentation for the team.",
+  "Orchestrates nightly jobs in Airflow and packages them in Docker for repeatable deployments.",
+  "Writes SQL and Python forecasts to help retail teams plan for monthly demand."
+];
 function animateNumber(el, from, to) {
   if (reduce) { el.textContent = to; return; }
   const start = performance.now();
@@ -452,59 +514,66 @@ function animateNumber(el, from, to) {
 function tailor() {
   const job = $("demo-job").value;
   const want = termsIn(job);
-  const hits = want.filter(t => resumeTerms.has(t));
-  const miss = want.filter(t => !resumeTerms.has(t));
+  const hits = want.filter(term => resumeTerms.has(term));
+  const missing = want.filter(term => !resumeTerms.has(term));
+  const tailored = version === "tailored";
+  const marks = tailored ? hits : [];
+  const ranked = originalOrder.map(index => ({
+    index, matches: termsIn(BULLETS[index]).filter(term => want.includes(term)).length
+  }));
+  if (tailored) ranked.sort((a, b) => b.matches - a.matches || a.index - b.index);
   const title = titleOf(job);
-  // Headline: the exact title from the posting.
-  const hl = $("hero-headline");
-  const nextTitle = title || "Data Professional";
-  if (nextTitle !== lastTitle) { hl.textContent = nextTitle; hl.classList.remove("flash"); void hl.offsetWidth; hl.classList.add("flash"); lastTitle = nextTitle; }
-  // Bullets: most relevant first, with a FLIP animation.
-  const items = [...list.children];
-  const before = new Map(items.map(li => [li, li.getBoundingClientRect().top]));
-  const scored = items.map(li => { const text = BULLETS[li.dataset.i]; const n = termsIn(text).filter(t => want.includes(t)).length; return {li, n, i: +li.dataset.i}; })
-    .sort((a, b) => b.n - a.n || a.i - b.i);
-  scored.forEach(({li}) => { li.innerHTML = highlight(BULLETS[li.dataset.i], hits); list.append(li); });
-  if (!reduce) for (const {li} of scored) {
-    const dy = before.get(li) - li.getBoundingClientRect().top;
-    if (dy) li.animate([{transform: "translateY(" + dy + "px)"}, {transform: "none"}], {duration: 450, easing: "cubic-bezier(.2,.8,.2,1)"});
+  $("hero-headline").textContent = tailored && title ? title : "Data & Analytics Engineer";
+  const lead = ranked[0];
+  const summary = tailored && lead.matches ? summaries[lead.index]
+    : "Works across retail data engineering and analytics, from demand forecasts to product experiments and reporting.";
+  $("hero-summary").innerHTML = highlight(summary, marks);
+  const bullets = [...list.children];
+  for (const {index} of ranked) {
+    const item = bullets.find(li => Number(li.dataset.i) === index);
+    item.innerHTML = highlight(BULLETS[index], marks);
+    list.append(item);
   }
-  // Summary and skills follow the job.
-  const top = hits.slice(0, 4).map(t => SKILLS.find(s => s.toLowerCase() === t) || t);
-  $("hero-summary").innerHTML = highlight("I am Alex Morgan, a " + (title ? title.replace(/\s*\((?:[mfwdx]\/)+[mfwdx]\)|\s*\(all genders\)/i, "") : "data professional") +
-    " with five years of experience" + (top.length ? " in " + top.join(", ").replace(/, ([^,]*)$/, " and $1") : "") + ", turning data into decisions teams act on.", hits);
-  const skillOrder = [...SKILLS].sort((a, b) => (hits.includes(b.toLowerCase()) - hits.includes(a.toLowerCase())));
-  $("hero-skills").innerHTML = highlight(skillOrder.slice(0, 12).join(", "), hits);
-  // Keyword radar.
-  $("radar").innerHTML = hits.map(t => '<span class="kw hit">✓ ' + esc(t) + "</span>").join("") + miss.map(t => '<span class="kw miss" title="Add only if true">+ ' + esc(t) + "</span>").join("");
-  // Score: keywords 40, title 10, the rest fixed for the demo.
-  const kw = want.length ? hits.length / want.length : 0;
-  const score = want.length ? Math.round(40 * kw + (title ? 10 : 4) + 15 + 13 + 10 + 8) : 0;
-  $("ring").style.setProperty("--p", score);
-  animateNumber($("ring-n"), lastScore, score); lastScore = score;
-  $("ring-text").innerHTML = want.length
-    ? "<strong>" + hits.length + " of " + want.length + "</strong> job keywords found" + (miss.length ? ". Missing: " + esc(miss.slice(0, 3).join(", ")) + (miss.length > 3 ? "…" : "") + " (add only if true)." : ". Every keyword is covered.")
-    : "Type a posting to see the score.";
+  const skills = [...SKILLS];
+  if (tailored) skills.sort((a, b) => Number(hits.includes(b.toLowerCase())) - Number(hits.includes(a.toLowerCase())));
+  const compact = $("hero-sheet").dataset.compact === "true";
+  $("hero-skills").innerHTML = highlight((compact ? skills.slice(0, 7) : skills).join(", "), marks);
+  $("radar").innerHTML = hits.map(t => '<span class="kw hit">✓ ' + esc(t) + '</span>').join("")
+    + missing.map(t => '<span class="kw miss">+ ' + esc(t) + '</span>').join("");
+  $("match-count").textContent = want.length ? hits.length + "/" + want.length + " keywords" : "";
+  $("match-count").style.setProperty("--coverage", (want.length ? 100 * hits.length / want.length : 0) + "%");
+  $("ring-text").textContent = !want.length ? "Add a posting with skills to check them against the sample résumé."
+    : missing.length ? "Outside this sample résumé: " + missing.join(", ") + "."
+    : "The sample résumé includes every keyword checked here.";
+  $("preview-status").textContent = (tailored ? "Tailored" : "Original") + " résumé. " + (title || "Custom posting") + ". "
+    + (want.length ? hits.length + " of " + want.length + " job keywords found." : "");
 }
+function showVersion(next) {
+  version = next;
+  document.querySelectorAll("[data-version]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.version === next)));
+  tailor();
+  if (!reduce) $("hero-sheet").animate([{opacity: .7, transform: "translateY(3px)"}, {opacity: 1, transform: "none"}], {duration: 180});
+}
+document.querySelectorAll("[data-version]").forEach(btn => btn.addEventListener("click", () => showVersion(btn.dataset.version)));
+$("toggle-bullets").addEventListener("click", () => {
+  const expand = $("hero-sheet").dataset.compact === "true";
+  $("hero-sheet").dataset.compact = String(!expand);
+  $("toggle-bullets").setAttribute("aria-expanded", String(expand));
+  $("toggle-bullets").textContent = expand ? "Show fewer bullets" : "Show all 6 bullets";
+  tailor();
+});
 let jobTimer;
-$("demo-job").addEventListener("input", () => { clearTimeout(jobTimer); jobTimer = setTimeout(tailor, 120); });
+$("demo-job").addEventListener("input", () => {
+  document.querySelectorAll("[data-job]").forEach(b => b.setAttribute("aria-pressed", String(JOBS[b.dataset.job] === $("demo-job").value)));
+  clearTimeout(jobTimer);
+  jobTimer = setTimeout(tailor, 120);
+});
 document.querySelectorAll("[data-job]").forEach(btn => btn.addEventListener("click", () => {
+  clearTimeout(jobTimer);
   document.querySelectorAll("[data-job]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
-  typeInto($("demo-job"), JOBS[btn.dataset.job]);
+  $("demo-job").value = JOBS[btn.dataset.job];
+  showVersion(version);
 }));
-// Types the sample posting in, so the résumé visibly re-tailors as the text arrives.
-let typing;
-function typeInto(area, text) {
-  clearInterval(typing);
-  if (reduce) { area.value = text; tailor(); return; }
-  area.value = ""; let i = 0;
-  typing = setInterval(() => {
-    i = Math.min(text.length, i + Math.max(2, Math.round(text.length / 70)));
-    area.value = text.slice(0, i); tailor();
-    if (i >= text.length) clearInterval(typing);
-  }, 28);
-}
-
 /* ---------- ATS lab ---------- */
 const CATS = [["Job keywords", 40], ["Job title", 10], ["Standard sections", 15], ["Contact and layout", 15], ["Achievement bullets", 12], ["Length", 8]];
 const BASE = [0.45, 0.3, 0.8, 0.6, 0.4, 1];
@@ -599,8 +668,8 @@ function studio() {
   $("fill-text").textContent = over ? "Fills " + fill.toFixed(2) + " pages: the builder would move to two pages, or trim the oldest entry to keep one."
     : "Fills " + fill.toFixed(2) + " of 1 page" + (fill < 0.8 ? ": a little short, the builder would enlarge type slightly." : ". A good one-page résumé.");
 }
-document.querySelectorAll("[data-layout]").forEach(btn => btn.addEventListener("click", () => {
-  document.querySelectorAll("[data-layout]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+document.querySelectorAll("button[data-layout]").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll("button[data-layout]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
   $("studio-sheet").dataset.layout = btn.dataset.layout; $("hero-sheet").dataset.layout = btn.dataset.layout; studio();
 }));
 document.querySelectorAll("[data-accent]").forEach(btn => btn.addEventListener("click", () => {
