@@ -95,7 +95,7 @@ test("free display deducts ten points with a floor of zero",()=>{
 });
 
 test("upfront catalog and calendar terms",()=>{
-  assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[39900,139600,255200,358800]);
+  assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[6000,139600,255200,358800]);
   assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[1799,4497,7794]);
   assert.equal(offer("IN",6),null);
   assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
@@ -231,8 +231,12 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
     if(url.includes("api.resend.com")){
       const mail=JSON.parse(opts.body);
-      assert.match(mail.text,market==="DE"?/17,99/:/₹399/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
+      assert.match(mail.text,market==="DE"?/17,99/:/₹60\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
       emails++;return Response.json({id:"message"});
+    }
+    if(url.endsWith("/checkout/sessions") && opts.method==="POST"){
+      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"6000":"1799");
+      assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());
     }
     return Response.json(obj);
   });

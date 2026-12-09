@@ -4,7 +4,7 @@ A signed-in Free account receives three lifetime ATS score checks. A successful 
 
 | Billing country | Term | Monthly equivalent | One payment |
 | --- | ---: | ---: | ---: |
-| India | 1 month | INR 399 | INR 399 |
+| India | 1 month | INR 60 | INR 60 |
 | India | 4 months | INR 349 | INR 1,396 |
 | India | 8 months | INR 319 | INR 2,552 |
 | India | 12 months | INR 299 | INR 3,588 |
