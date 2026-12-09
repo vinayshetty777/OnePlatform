@@ -12,12 +12,22 @@ from common import PROJECT
 
 
 @contextmanager
-def worker(*, live_openai=False, mail_sink=False, capture_mail=False):
+def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False):
     server = """
         import {createServer} from 'node:http';
         import {localAccounts} from './local-accounts.mjs';
         import worker from './dist/server/index.js';
         const env = localAccounts();
+        if (process.argv.includes("hosted-confirmation")) {
+          let confirmed=false;
+          env.localAuth={request:async(path,body)=>{
+            if(path==="verify" && body.type==="signup" && body.token_hash==="browser-confirmation-fixture" && !confirmed){
+              confirmed=true;return {ok:true,status:200,data:{}};
+            }
+            if(path==="resend")return {ok:true,status:200,data:{}};
+            return {ok:false,status:403,data:{}};
+          }};
+        }
         if (process.argv.includes("capture-mail")) {
           const {writeFileSync}=await import("node:fs");
           const {join}=await import("node:path");
@@ -55,7 +65,7 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False):
         server.listen(0, '127.0.0.1', () => console.log(server.address().port));
     """
     with tempfile.TemporaryDirectory() as tmp:
-        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else [])], cwd=PROJECT,
+        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else [])], cwd=PROJECT,
                                 env={**os.environ, "LOCALAPPDATA": tmp}, stdout=subprocess.PIPE, text=True)
         try:
             url = "http://127.0.0.1:" + str(int(proc.stdout.readline()))

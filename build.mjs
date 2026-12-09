@@ -105,7 +105,7 @@ await writeFile(new URL("dist/server/section-agent.mjs",root),await readFile(new
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
 await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
-for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
+for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));
 await writeFile(new URL("dist/server/index.js", root),

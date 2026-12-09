@@ -199,10 +199,11 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 <dialog id="delete-dialog">
   <form method="dialog" id="delete-form">
     <h2>Delete your account?</h2>
-    <p>This removes your profile, résumés, applications, saved answers and Copilot connections. It cannot be undone. Download your data first if you want a copy.</p>
+    <p>Download your data before continuing. Deletion removes your login, profile, résumés, letters and applications. It also ends access to any remaining prepaid time. Downloads on your devices stay with you.</p>
+    <p>We keep required invoices and accounting evidence in a restricted archive. A refund requires a separate <a href="/withdraw?lang=en">withdrawal request</a> or <a href="/support">message to support</a>. <a href="/privacy?lang=en">Read the retention periods</a>.</p>
     <div class="field"><label for="delete-confirm">Type DELETE to confirm</label><input type="text" id="delete-confirm" autocomplete="off" spellcheck="false"></div>
     <p class="error" id="delete-error" role="alert"></p>
-    <div class="row"><button class="btn" value="cancel" formnovalidate>Keep my account</button><button class="btn danger" id="delete-go" type="button" disabled>Delete everything</button></div>
+    <div class="row"><button class="btn" value="cancel" formnovalidate>Keep my account</button><button class="btn danger" id="delete-go" type="button" disabled>Delete my account</button></div>
   </form>
 </dialog>
 
@@ -317,7 +318,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     <button class="btn" type="button" id="privacy-summary">Email my GDPR data summary</button>
     <p id="privacy-summary-status" role="status"></p>
     <a class="btn" href="/api/profile/export" download id="export">Download my data (.json)</a>
-    <div class="danger-zone"><b>Delete account</b><p>Removes your account and all of its data for good.</p><button class="btn danger" type="button" id="delete-open">Delete my account…</button></div>
+    <div class="danger-zone"><b>Delete account</b><p>Remove your login and saved career documents. Review the billing and refund details before confirming.</p><button class="btn danger" type="button" id="delete-open">Delete my account…</button></div>
   </section>
   <section id="support" data-title="Help &amp; support">
     <header><h2>Help &amp; support</h2></header>
@@ -648,8 +649,9 @@ function renderAccount() {
           if(key.includes(data.storageKey))storage.removeItem(key);
         }}catch{}
       }
+      if(data.pending){$("delete-error").textContent=data.message;go.textContent="Deletion requested";return;}
       location.assign("/?deleted=1");
-    } catch (e) { $("delete-error").textContent = e.message; go.disabled = false; go.textContent = "Delete everything"; }
+    } catch (e) { $("delete-error").textContent = e.message; go.disabled = false; go.textContent = "Delete my account"; }
   };
 }
 

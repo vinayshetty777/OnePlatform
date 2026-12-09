@@ -1,6 +1,7 @@
 import {deliveryMode,sendServiceMail,serviceMessage} from "./service-mail.mjs";
 
 import {alertOperator} from "./service-ops.mjs";
+import {archiveOrder,saveInvoice,recordAdjustment,cleanArchive} from "./billing-archive.mjs";
 import {countryNames} from "./countries.mjs";
 
 const euroRates={1:1799,3:1499,6:1299};
@@ -34,7 +35,7 @@ export function accessEnd(rows){
 }
 export const paymentMode=env=>env.STRIPE_MODE || "test";
 export async function paidThrough(env,key){
-  const rows=await env.DB.prepare("SELECT months,paid FROM prepaid_orders WHERE account_key=? AND payment_mode=? AND refunded IS NULL AND paid IS NOT NULL ORDER BY paid,id").bind(key,paymentMode(env)).all();
+  const rows=await env.DB.prepare("SELECT months,paid FROM prepaid_orders WHERE account_key=? AND payment_mode=? AND refunded IS NULL AND paid IS NOT NULL AND COALESCE(dispute_status,'won') NOT IN ('needs_response','under_review','lost') ORDER BY paid,id").bind(key,paymentMode(env)).all();
   return accessEnd(rows.results);
 }
 export function enabled(env,market,origin,processor="stripe"){
@@ -61,11 +62,14 @@ async function provider(env,processor,path,body,id){
   if(!r.ok)throw Error("Payment service unavailable ("+r.status+")");
   return r.json();
 }
-export async function checkout(env,key,o,id,origin,email){
+export async function checkout(env,key,o,id,origin,email,userId){
   const db=env.DB;
   if(!enabled(env,o.market,origin))throw Error("Checkout is unavailable");
-  await db.prepare("INSERT OR IGNORE INTO prepaid_orders(id,account_key,market,months,amount,currency,created,payment_mode) VALUES(?,?,?,?,?,?,?,?)")
-    .bind(id,key,o.market,o.months,o.amount,o.currency,Date.now(),paymentMode(env)).run();
+  const invoice=env.STRIPE_INVOICE_PDFS==="1" && paymentMode(env)==="live";
+  if(invoice && !env.FINANCE_DB)throw Error("Billing archive unavailable");
+  await db.prepare(`INSERT OR IGNORE INTO prepaid_orders(id,account_key,market,months,amount,currency,created,payment_mode,invoice_expected)
+    SELECT ?,?,?,?,?,?,?,?,? WHERE ? IS NULL OR EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id=? AND erasing IS NULL)`)
+    .bind(id,key,o.market,o.months,o.amount,o.currency,Date.now(),paymentMode(env),Number(invoice),userId??null,userId??null).run();
   const row=await db.prepare("SELECT * FROM prepaid_orders WHERE id=? AND account_key=?").bind(id,key).first();
   if(!row || row.market!==o.market || row.months!==o.months || row.amount!==o.amount || row.currency!==o.currency || row.payment_mode!==paymentMode(env))throw Error("Invalid checkout attempt");
   if(!enabled(env,row.market,origin,row.payment_provider))throw Error("Checkout is unavailable");
@@ -86,6 +90,7 @@ export async function checkout(env,key,o,id,origin,email){
     const recipient=await db.prepare("SELECT email FROM payment_confirmations WHERE order_id=?").bind(id).first();
     session=await provider(env,"stripe","checkout/sessions",{mode:"payment",client_reference_id:id,"metadata[oneplatform_order_id]":id,integration_identifier:"oneplatform_prepaid_kqvbmzpx",
       ...(recipient?.email?{customer_email:recipient.email}:{}),
+      ...(row.invoice_expected?{"invoice_creation[enabled]":"true","invoice_creation[invoice_data][metadata][oneplatform_order_id]":id}:{}),
       ...(o.market==="INTL" || env.STRIPE_AUTOMATIC_TAX==="1"?{billing_address_collection:"required"}:{}),
       ...(env.STRIPE_AUTOMATIC_TAX==="1"?{"automatic_tax[enabled]":"true","line_items[0][price_data][tax_behavior]":"inclusive","line_items[0][price_data][product_data][tax_code]":env.STRIPE_PRODUCT_TAX_CODE||"txcd_10103000"}:{}),
       "payment_intent_data[metadata][oneplatform_order_id]":id,"adaptive_pricing[enabled]":"false",
@@ -124,13 +129,16 @@ export async function confirmation(env,row){
   const delivery=await sendServiceMail(env,{to:receipt.email,id:"pro-confirmation-"+row.id,message});
   if(delivery!=="preview" && delivery!=="accepted")return delivery;
   const state=delivery==="accepted"?"sent":"preview";
-  await env.DB.prepare("UPDATE payment_confirmations SET state=? WHERE order_id=? AND state<>'sent'").bind(state,row.id).run();
+  await env.DB.prepare("UPDATE payment_confirmations SET state=?, email=CASE WHEN ?='sent' THEN '' ELSE email END WHERE order_id=? AND state<>'sent'").bind(state,state,row.id).run();
   return state;
 }
 
 export async function confirmOrder(env,row){
   if(row.payment_mode!==paymentMode(env) || row.refunded)return false;
-  if(row.paid || !row.provider_id)return Boolean(row.paid);
+  if(row.paid || !row.provider_id){
+    if(row.paid && env.FINANCE_DB)await archiveOrder(env,row);
+    return Boolean(row.paid);
+  }
   const razorpay=row.payment_provider==="razorpay";
   const p=await provider(env,row.payment_provider,(razorpay?"payment_links/":"checkout/sessions/")+encodeURIComponent(row.provider_id));
   const ok=razorpay ? p.id===row.provider_id && p.status==="paid" && p.reference_id===row.id && p.amount_paid===row.amount :
@@ -140,7 +148,53 @@ export async function confirmOrder(env,row){
     return false;
   }
   await env.DB.prepare("UPDATE prepaid_orders SET paid=?,stripe_intent=? WHERE id=? AND paid IS NULL AND refunded IS NULL").bind(Date.now(),razorpay?null:p.payment_intent || null,row.id).run();
-  return Boolean(await env.DB.prepare("SELECT 1 AS active FROM prepaid_orders WHERE id=? AND paid IS NOT NULL AND refunded IS NULL").bind(row.id).first());
+  const paid=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE id=? AND paid IS NOT NULL AND refunded IS NULL").bind(row.id).first();
+  if(paid && env.FINANCE_DB)await archiveOrder(env,paid);
+  return Boolean(paid);
+}
+
+// Resolve an outstanding Checkout before its association with the account is erased.
+export async function settleForErasure(env,row){
+  if(row.paid || row.refunded){await archiveOrder(env,row);return true;}
+  if(row.settled_unpaid)return true;
+  if(!row.provider_id)return row.created<Date.now()-2*86400000;
+  if(row.payment_provider!=="stripe" || row.payment_mode!==paymentMode(env))return row.payment_mode==="test" && row.created<Date.now()-30*86400000;
+  const path="checkout/sessions/"+encodeURIComponent(row.provider_id);
+  let session=await provider(env,"stripe",path);
+  if(session.id!==row.provider_id || session.client_reference_id!==row.id || session.livemode!==(row.payment_mode==="live"))return false;
+  if(session.status==="open")session=await provider(env,"stripe",path+"/expire",{},"expire-"+row.id);
+  if(session.payment_status==="paid")return confirmOrder(env,row);
+  return session.status==="expired" && session.payment_status==="unpaid";
+}
+
+export async function maintainBilling(env){
+  const rows=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE paid IS NULL AND refunded IS NULL AND created<? AND next_check<=? ORDER BY next_check,created LIMIT 8").bind(Date.now()-30*86400000,Date.now()).all();
+  for(const row of rows.results){
+    await env.DB.prepare("UPDATE prepaid_orders SET next_check=? WHERE id=?").bind(Date.now()+86400000,row.id).run();
+    try{
+      if(await settleForErasure(env,row))await env.DB.prepare("DELETE FROM prepaid_orders WHERE id=? AND paid IS NULL AND refunded IS NULL").bind(row.id).run();
+    }catch{await alertOperator(env,"checkout_cleanup_retry");}
+  }
+  if(!env.FINANCE_DB)return;
+  // After access and the billing support window end, keep just restricted evidence.
+  const old=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE payment_mode='live' AND (paid IS NOT NULL OR refunded IS NOT NULL) AND COALESCE(refunded,paid)<? AND next_check<=? ORDER BY next_check LIMIT 8").bind(Date.now()-30*86400000,Date.now()).all();
+  for(const row of old.results){
+    await env.DB.prepare("UPDATE prepaid_orders SET next_check=? WHERE id=?").bind(Date.now()+86400000,row.id).run();
+    if(!row.refunded && await paidThrough(env,row.account_key)>Date.now()-30*86400000)continue;
+    if(row.dispute_status && !["won","lost","warning_closed"].includes(row.dispute_status))continue;
+    await archiveOrder(env,row);
+    await env.DB.prepare("DELETE FROM prepaid_orders WHERE id=?").bind(row.id).run();
+  }
+  const missing=await env.FINANCE_DB.prepare("SELECT * FROM billing_evidence WHERE invoice_expected=1 AND invoice_pdf IS NULL AND retry_after<=unixepoch() ORDER BY retry_after LIMIT 4").bind().all();
+  for(const row of missing.results){
+    await env.FINANCE_DB.prepare("UPDATE billing_evidence SET retry_after=unixepoch()+3600 WHERE order_id=?").bind(row.order_id).run();
+    try{
+      const session=await provider(env,"stripe","checkout/sessions/"+encodeURIComponent(row.session_id)+"?expand%5B%5D=invoice");
+      if(!session.invoice?.invoice_pdf)throw Error("Waiting for invoice");
+      await saveInvoice(env,session.invoice);
+    }catch{await alertOperator(env,"invoice_archive_retry");}
+  }
+  await cleanArchive(env.FINANCE_DB);
 }
 export async function webhook(req,env,razorpay){
   const secret=razorpay?env.RAZORPAY_WEBHOOK_SECRET:env.STRIPE_WEBHOOK_SECRET;
@@ -161,6 +215,29 @@ export async function webhook(req,env,razorpay){
   try{event=JSON.parse(body);}catch{return new Response("Invalid event",{status:400});}
   if(!event || (!razorpay && event.livemode!==(mode==="live")))return new Response("Invalid event mode",{status:400});
   const obj=razorpay?event.payload?.payment_link?.entity:event.data?.object;
+  if(!razorpay && event.type==="invoice.paid" && env.FINANCE_DB)await saveInvoice(env,obj);
+  if(!razorpay && ["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type) && obj?.client_reference_id && obj.payment_status!=="paid"){
+    await env.DB.prepare("UPDATE prepaid_orders SET settled_unpaid=1 WHERE id=? AND provider_id=? AND payment_mode=? AND paid IS NULL").bind(obj.client_reference_id,obj.id,mode).run();
+  }
+  if(!razorpay && ["charge.dispute.created","charge.dispute.updated","charge.dispute.closed","charge.refunded"].includes(event.type) && typeof obj?.payment_intent==="string"){
+    let order=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE stripe_intent=? AND payment_mode=?").bind(obj.payment_intent,mode).first();
+    if(!order && obj.metadata?.oneplatform_order_id && obj.refunded!==true){
+      const candidate=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE id=? AND payment_mode=?").bind(obj.metadata.oneplatform_order_id,mode).first();
+      if(candidate){
+        if(!await confirmOrder(env,candidate))return new Response("Payment reconciliation pending",{status:503});
+        order=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE id=? AND stripe_intent=?").bind(candidate.id,obj.payment_intent).first();
+      }
+    }
+    if(event.type.startsWith("charge.dispute.")){
+      if(!order && env.FINANCE_DB && !await env.FINANCE_DB.prepare("SELECT 1 FROM billing_evidence WHERE intent=?").bind(obj.payment_intent).first()){
+        await alertOperator(env,"unmatched_payment_dispute");return new Response("Payment reconciliation pending",{status:503});
+      }
+      if(order && obj.amount<=order.amount && obj.currency?.toUpperCase()===order.currency && typeof obj.status==="string"){
+        await env.DB.prepare("UPDATE prepaid_orders SET dispute_status=? WHERE id=? AND COALESCE(dispute_status,'') NOT IN ('won','lost')").bind(obj.status,order.id).run();
+      }
+    }
+    await recordAdjustment(env,event,obj.payment_intent,order);
+  }
   if(!razorpay && event.type==="charge.refunded" && obj?.refunded===true && obj.amount_refunded===obj.amount && typeof obj.payment_intent==="string"){
     const row=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE payment_provider='stripe' AND payment_mode=? AND (stripe_intent=? OR id=?) LIMIT 1")
       .bind(mode,obj.payment_intent,obj.metadata?.oneplatform_order_id || "").first();
@@ -169,14 +246,18 @@ export async function webhook(req,env,razorpay){
       if(!row.provider_id)return new Response("Session pending",{status:503});
       const intent=row.stripe_intent || (await provider(env,"stripe","checkout/sessions/"+encodeURIComponent(row.provider_id))).payment_intent;
       if(!intent)return new Response("Intent pending",{status:503});
-      if(intent===obj.payment_intent)await env.DB.prepare("UPDATE prepaid_orders SET refunded=?,stripe_intent=? WHERE id=? AND refunded IS NULL")
-        .bind(Date.now(),intent,row.id).run();
+      if(intent===obj.payment_intent){
+        const stamp=Date.now();
+        await env.DB.prepare("UPDATE prepaid_orders SET refunded=?,stripe_intent=? WHERE id=? AND refunded IS NULL").bind(stamp,intent,row.id).run();
+        if(env.FINANCE_DB)await recordAdjustment(env,event,intent,{...row,refunded:stamp,stripe_intent:intent});
+      }
     }
   }
   if((razorpay?event.event==="payment_link.paid":["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type)) && obj){
     const ref=razorpay?obj.reference_id:obj.client_reference_id;
     if(ref && (razorpay || obj.payment_status==="paid")){
       const row=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE id=? AND payment_provider=? AND payment_mode=?").bind(ref,razorpay?"razorpay":"stripe",mode).first();
+      if(!row && env.FINANCE_DB && await env.FINANCE_DB.prepare("SELECT 1 FROM billing_evidence WHERE order_id=? AND session_id=?").bind(ref,obj.id).first())return new Response("OK");
       if(!row || (row.provider_id && obj.id!==row.provider_id)){
         if(obj.metadata?.oneplatform_order_id || (ref && row))await alertOperator(env,"paid_order_unmatched");
       }

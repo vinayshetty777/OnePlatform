@@ -10,6 +10,7 @@ import {generateCoverDraft} from "./cover-contract.mjs";
 import {regionalJobPage} from "./regional-search.mjs";
 import {ATS_SYSTEMS,cvChecks,systemReport} from "./ats-rules.mjs";
 import * as Prepaid from "./prepaid.mjs";
+import {retentionEnd} from "./billing-archive.mjs";
 import {overviewTool,overviewTitle,renderOverview,renderPricing} from "./tool-overview.mjs";
 import * as InterviewContract from "./interview-contract.mjs";
 import {countryNames, countryCodes, place, freeformPlaces, countryOf, locationWords, statesOf, matchedPlaces, worldCountries, deepMarkets, worldPlaceCountry, matchedWorldPlaces} from "./job-geo.mjs";
@@ -361,15 +362,26 @@ async function profileExport(env, user, account) {
     "Content-Disposition": `attachment; filename="one-platform-data-${new Date().toISOString().slice(0, 10)}.json"`, "Cache-Control": "no-store"}});
 }
 
-// Deletes the account and everything stored for it. Refused while a paid subscription is active, so nobody keeps
-// paying for an account that no longer exists.
 async function profileDelete(req, env, user) {
   if (req.headers.get("Origin") !== new URL(req.url).origin || req.headers.get("X-Data-Role-Desk") !== "session") return json({error: "Invalid request origin."}, 403);
   let input;
   try { input = JSON.parse(await req.text()); } catch { return json({error: "Invalid request."}, 400); }
   if (input?.confirm !== "DELETE") return json({error: "Type DELETE to confirm."}, 400);
   if (await subscription(env, user)) return json({error: "Cancel your subscription in Payment details first, then delete the account."}, 409);
+  if(!env.localAuth && user.id.startsWith("email:") && !env.SUPABASE_ADMIN_KEY)return json({error:"Please contact privacy support to complete deletion."},503);
+  await env.DB.prepare("UPDATE account_lifecycle SET erasing=COALESCE(erasing,unixepoch()) WHERE user_id=?").bind(user.id).run();
+  return finishErasure(env,user);
+}
+
+async function finishErasure(env,user){
   const key = await accountKey(user);
+  const pending=()=>json({pending:true,storageKey:key,message:"Your account is locked. We are completing deletion and will send a confirmation."},202);
+  try{
+    const orders=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE account_key=?").bind(key).all();
+    for(const order of orders.results)if(!await Prepaid.settleForErasure(env,order))return pending();
+    if(env.STRIPE_INVOICE_PDFS==="1" && !env.FINANCE_DB)throw Error("Restore safeguards unavailable");
+    if(env.FINANCE_DB)await env.FINANCE_DB.prepare("INSERT OR REPLACE INTO erased_identities(account_key,erased) VALUES(?,unixepoch())").bind(key).run();
+  }catch{await alertOperator(env,"erasure_billing_retry");return pending();}
   // Complete identity removal before destroying the session needed for a retry.
   if (!env.localAuth && user.id.startsWith("email:")) {
     const auth=emailAuthProvider(env), secret=env.SUPABASE_ADMIN_KEY;
@@ -381,20 +393,20 @@ async function profileDelete(req, env, user) {
     if(!result.ok && !alreadyRemoved)return json({error:"Identity removal could not be confirmed. Retry or contact privacy support."},503);
   }
   const owner=await env.DB.prepare("SELECT a.country,c.email FROM accounts a LEFT JOIN account_contacts c ON c.user_id=a.user_id WHERE a.user_id=?").bind(user.id).first();
-  const deletionId=crypto.randomUUID();
+  const deletionId="deleted-"+crypto.randomUUID();
   const byKey = ["posting_history","privacy_consents","application_documents","ats_free_checks","prepaid_orders","job_profiles", "studio_documents", "resume_projects", "resume_versions", "application_sends", "auto_apply_settings", "copilot_tokens"];
   const identityWrites=env.localAuth ? [
     env.DB.prepare("DELETE FROM local_auth_attempts WHERE bucket IN ('signup:'||(SELECT email FROM local_credentials WHERE 'email:'||id=?),'login:'||(SELECT email FROM local_credentials WHERE 'email:'||id=?))").bind(user.id,user.id),
     env.DB.prepare("DELETE FROM local_credentials WHERE 'email:'||id=?").bind(user.id)
   ]:[env.DB.prepare("DELETE FROM registration_tokens WHERE user_id=?").bind(user.id)];
-  await env.DB.batch([...identityWrites,env.DB.prepare("DELETE FROM payment_confirmations WHERE order_id IN (SELECT id FROM prepaid_orders WHERE account_key=?)").bind(key),...byKey.map(t => env.DB.prepare(`DELETE FROM ${t} WHERE account_key=?`).bind(key)),
+  await env.DB.batch([...identityWrites,env.DB.prepare("DELETE FROM account_lifecycle WHERE user_id=?").bind(user.id),env.DB.prepare("DELETE FROM payment_confirmations WHERE order_id IN (SELECT id FROM prepaid_orders WHERE account_key=?)").bind(key),...byKey.map(t => env.DB.prepare(`DELETE FROM ${t} WHERE account_key=?`).bind(key)),
     env.DB.prepare("DELETE FROM email_sessions WHERE user_id=?").bind(user.id),
     env.DB.prepare("DELETE FROM account_contacts WHERE user_id=?").bind(user.id),
     env.DB.prepare("DELETE FROM accounts WHERE user_id=?").bind(user.id),
     env.DB.prepare("DELETE FROM privacy_activity WHERE account_key=?").bind(key),
     env.DB.prepare("DELETE FROM privacy_mail WHERE account_key=?").bind(key),
     PrivacyMail.enqueue(env,{id:deletionId,key:null,event:"deleted",email:owner?.email,country:owner?.country})]);
-  await PrivacyMail.deliver(env,deletionId);
+  await PrivacyMail.deliver(env,deletionId).catch(()=>alertOperator(env,"deletion_notice_retry"));
   const response = json({deleted:true,storageKey:key});
   return attachCookie(response, sessionCookie(SESSION_COOKIE, "", 0));
 }
@@ -1304,7 +1316,7 @@ async function prepaidCheckout(req,env,user,url,market){
   if(!o || !validAttempt(input.id))return json({error:"Choose a listed plan."},400);
   if(!Prepaid.enabled(env,o.market,url.origin))return json({error:"Checkout is unavailable in this market."},503);
   if((await planFor(req,env,user)).plan==="pro")return json({error:"Pro access is already active."},409);
-  return json({url:await Prepaid.checkout(env,await accountKey(user),o,input.id,url.origin,await accountEmail(env,user))});
+  return json({url:await Prepaid.checkout(env,await accountKey(user),o,input.id,url.origin,await accountEmail(env,user),user.id)});
 }
 function validAttempt(id){return typeof id==="string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);}
 async function freeScore(req,env,user,url){
@@ -2568,6 +2580,11 @@ function draftingProvider(env) {
   }
 }
 
+async function archiveWithdrawal(env,row){
+  if(env.FINANCE_DB)await env.FINANCE_DB.prepare("INSERT OR IGNORE INTO withdrawal_evidence(id,customer,email,contract,received,lang,retain_until) VALUES(?,?,?,?,?,?,?)")
+    .bind(row.id,row.customer,row.email,row.contract,row.received,row.lang,retentionEnd(row.received*1000,6)).run();
+}
+
 async function withdrawalPage(req,env,url){
   const de=url.searchParams.get("lang")!=="en";
   if(req.method==="GET"){
@@ -2589,18 +2606,57 @@ async function withdrawalPage(req,env,url){
     ON CONFLICT(id) DO NOTHING`).bind(id,customer,email,contract,de?"de":"en",email).run();
   const saved=await env.DB.prepare("SELECT * FROM withdrawal_requests WHERE id=?").bind(id).first();
   if(!saved)return html(legalPage("/withdraw",env,de,"",de?"Bitte senden Sie Ihren Widerruf an support@oneplatformcareers.com.":"Please send your withdrawal to support@oneplatformcareers.com."),429);
+  await archiveWithdrawal(env,saved);
   await deliverWithdrawal(env,saved);
   const when=new Date(saved.received*1000).toISOString();
   return html(legalPage("/withdraw",env,de,"",(de?"Widerruf eingegangen":"Withdrawal received")+" · "+when+" · "+id));
 }
 
+async function reviewInactiveAccounts(env){
+  const rows=await env.DB.prepare(`SELECT l.*,a.country,c.email FROM account_lifecycle l JOIN accounts a USING(user_id)
+    LEFT JOIN account_contacts c USING(user_id) WHERE l.next_review<=unixepoch() AND
+    (l.erasing IS NOT NULL OR (l.last_seen<unixepoch('now','-24 months') AND (l.warned IS NULL OR l.warned<unixepoch('now','-30 days'))))
+    ORDER BY l.next_review LIMIT 6`).bind().all();
+  for(const row of rows.results){
+    const user={id:row.user_id},key=await accountKey(user);
+    await env.DB.prepare("UPDATE account_lifecycle SET next_review=unixepoch()+3600 WHERE user_id=?").bind(user.id).run();
+    try{
+      if(row.erasing){await finishErasure(env,user);continue;}
+      if(await Prepaid.paidThrough(env,key)>Date.now() || await subscription(env,user))continue;
+      if(!row.warned){
+        if(!row.email){await alertOperator(env,"inactive_account_contact_missing");continue;}
+        const de=row.country==="germany";
+        const state=await sendServiceMail(env,{to:row.email,id:"inactive-"+key+"-"+row.last_seen,
+          message:serviceMessage({language:de?"de":"en",subject:de?"Ihr inaktives One Platform Konto":"Your inactive One Platform account",
+            paragraphs:[de?"Sie haben sich seit zwei Jahren nicht angemeldet. Melden Sie sich innerhalb von 30 Tagen an, um Ihr Konto und Ihre Dokumente zu behalten.":"Your account has been inactive for two years. Sign in within 30 days to keep your account and saved documents."],
+            action:{url:(env.STRIPE_LIVE_ORIGIN || "https://app.oneplatformcareers.com")+"/login",label:de?"Anmelden":"Sign in"}})});
+        if(state==="accepted")await env.DB.prepare("UPDATE account_lifecycle SET warned=unixepoch() WHERE user_id=? AND last_seen=? AND warned IS NULL").bind(user.id,row.last_seen).run();
+        continue;
+      }
+      const claimed=await env.DB.prepare("UPDATE account_lifecycle SET erasing=unixepoch() WHERE user_id=? AND warned=? AND last_seen=? AND erasing IS NULL RETURNING user_id").bind(user.id,row.warned,row.last_seen).first();
+      if(claimed)await finishErasure(env,user);
+    }catch{await alertOperator(env,"account_retention_retry");}
+  }
+}
+
 export default {
   // Previously deployed cron triggers may still fire during rollout.
   async scheduled(_event,env) {
+    await env.DB.prepare("DELETE FROM confirmation_resends WHERE sent<unixepoch()-86400").bind().run();
+    await reviewInactiveAccounts(env);
+    await Prepaid.maintainBilling(env);
     await PrivacyMail.maintenance(env);
     await env.DB.batch(["email_sessions","registration_tokens"].map(table=>env.DB.prepare("DELETE FROM "+table+" WHERE expires_at<=unixepoch()").bind()));
     const pending=await env.DB.prepare("SELECT * FROM withdrawal_requests WHERE forwarded=0 OR acknowledged=0 ORDER BY received LIMIT 12").bind().all();
-    for(const row of pending.results)await deliverWithdrawal(env,row);
+    for(const row of pending.results){
+      await archiveWithdrawal(env,row);
+      await deliverWithdrawal(env,row);
+      if(env.FINANCE_DB && row.received<Date.now()/1000-30*86400){
+        await alertOperator(env,"withdrawal_requires_manual_followup");
+        await env.FINANCE_DB.prepare("UPDATE withdrawal_evidence SET needs_review=1 WHERE id=?").bind(row.id).run();
+        await env.DB.prepare("DELETE FROM withdrawal_requests WHERE id=?").bind(row.id).run();
+      }
+    }
     await env.DB.prepare("DELETE FROM withdrawal_requests WHERE forwarded=1 AND acknowledged=1 AND received<unixepoch()-604800").bind().run();
     if(env.OPS_MONITORING==="1"){
       await Prepaid.reconcilePayments(env);
@@ -2656,7 +2712,9 @@ export default {
         return result;
       }
       if(path==="/confirm-email")return await confirmSignup(req,env,url);
+      if(path==="/resend-confirmation")return await resendConfirmation(req,env,url);
       const user = await currentUser(req,env);
+      if(user.erasing && path!=="/api/profile/delete" && path!=="/logout")return welcome('<h2>Account deletion in progress</h2><p>Your workspace is locked. We will email you when deletion is complete.</p><a href="/support">Contact support</a>',423);
       const country = path.slice(1);
       // /germany, /us and /india, and /gb, /ca, /ae … for the other countries (their ISO code in lower case).
       const worldPage = /^[a-z]{2}$/.test(country) && Object.hasOwn(worldCountries, country.toUpperCase());

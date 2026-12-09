@@ -4,8 +4,133 @@ import {DatabaseSync} from "node:sqlite";
 import {createHash} from "node:crypto";
 import {readFileSync,readdirSync} from "node:fs";
 import worker from "../dist/server/index.js";
+import {cleanArchive,retentionEnd,saveInvoice} from "../billing-archive.mjs";
+import {maintainBilling,webhook} from "../prepaid.mjs";
+import {createHmac} from "node:crypto";
 
 const digest=s=>createHash("sha256").update(s).digest("hex");
+function productionFixture(){
+  const f=setup(),finance=new DatabaseSync(":memory:");
+  finance.exec(readFileSync(new URL("../finance-migrations/0001_statutory_archive.sql",import.meta.url),"utf8"));
+  const archive={prepare:q=>({bind:(...args)=>{
+    args=args.map(value=>value instanceof ArrayBuffer?new Uint8Array(value):value);
+    return {first:()=>finance.prepare(q).get(...args),all:()=>({results:finance.prepare(q).all(...args)}),run:()=>finance.prepare(q).run(...args)};
+  }}),batch:ops=>ops.map(op=>op.run())};
+  Object.assign(f.env,{PUBLIC_LAUNCH:"open",STRIPE_MODE:"live",STRIPE_SECRET_KEY:"rk_live_fixture",STRIPE_LIVE_ORIGIN:"https://example.com",STRIPE_WEBHOOK_SECRET:"whsec_fixture",FINANCE_DB:archive});
+  const order=(id,paid=null,refund=null,created=Date.now()-86400000)=>f.db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,currency,amount,created,paid,refunded,payment_mode,provider_id,stripe_intent,invoice_expected) VALUES(?,?,'DE',1,'EUR',1799,?,?,?,'live',?,?,1)")
+    .run(id,f.key,created,paid,refund,"cs_"+id,paid||refund?"pi_"+id:null);
+  const emit=(type,obj,id=type)=>{
+    const time=Math.floor(Date.now()/1000),body=JSON.stringify({id,created:time,type,livemode:true,data:{object:obj}});
+    const sig=createHmac("sha256","whsec_fixture").update(time+"."+body).digest("hex");
+    return webhook(new Request("https://example.com/api/webhooks/stripe",{method:"POST",headers:{"stripe-signature":"t="+time+",v1="+sig},body}),f.env,false);
+  };
+  return {...f,finance,order,emit,erase:()=>f.request("/api/profile/delete","POST",{confirm:"DELETE"})};
+}
+
+for(const scenario of ["active","expired","refunded","unpaid"])test("erasure preserves only billing evidence for "+scenario,async t=>{
+  const {db,key,finance,order,erase,request}=productionFixture();
+  const now=Date.now(),paid=scenario==="unpaid"?null:now-(scenario==="expired"?70:1)*86400000;
+  order("one",paid,scenario==="refunded"?now:null);
+  db.prepare("INSERT INTO resume_projects VALUES(?,'cv','{}',1)").run(key);
+  db.prepare("INSERT INTO payment_confirmations(order_id,email) VALUES('one','qa@example.invalid')").run();
+  const actions=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(url.includes("identity.example")){actions.push("erase");return Response.json({});}
+    actions.push(options.method);
+    return Response.json({id:"cs_one",client_reference_id:"one",livemode:true,payment_status:"unpaid",status:url.endsWith("/expire")?"expired":"open"});
+  });
+  assert.equal((await (await request("/api/plan")).json()).plan,scenario==="active"?"pro":"free");
+  assert.equal((await erase()).status,200);
+  assert.deepEqual(actions,scenario==="unpaid"?["GET","POST","erase"]:["erase"]);
+  for(const name of ["accounts","resume_projects","email_sessions","payment_confirmations","prepaid_orders"])assert.equal(db.prepare("SELECT COUNT(*) n FROM "+name).get().n,0);
+  const saved=finance.prepare("SELECT * FROM billing_evidence").get();
+  assert.equal(Boolean(saved),scenario!=="unpaid");
+  if(saved){assert.equal(saved.gross,1799);assert.equal(saved.retain_until,retentionEnd(paid));assert.doesNotMatch(JSON.stringify(saved),/qa@example|account_key|display_name/);}
+  assert.equal((await request("/api/profile/export")).status,401);
+});
+
+test("pending erasure locks access and retries after a Stripe outage",async t=>{
+  const {env,order,erase,db,request}=productionFixture(); order("waiting");
+  let outage=true;
+  t.mock.method(globalThis,"fetch",async(url)=>{
+    if(outage)throw Error("unavailable");
+    return Response.json(url.includes("identity.example")?{}:{id:"cs_waiting",client_reference_id:"waiting",livemode:true,status:"expired",payment_status:"unpaid"});
+  });
+  assert.equal((await erase()).status,202);
+  assert.equal((await request("/api/profile/export")).status,423);
+  outage=false;
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM accounts").get().n,0);
+});
+
+test("checkout paid concurrently with deletion is archived before the workspace disappears",async t=>{
+  const {order,erase,db,finance}=productionFixture();order("racing");
+  t.mock.method(globalThis,"fetch",async url=>url.includes("identity.example")?Response.json({}):Response.json({
+    id:"cs_racing",mode:"payment",livemode:true,status:"complete",payment_status:"paid",client_reference_id:"racing",
+    amount_total:1799,currency:"eur",payment_intent:"pi_racing",automatic_tax:{enabled:true,status:"complete"}}));
+  assert.equal((await erase()).status,200);
+  assert.equal(finance.prepare("SELECT intent FROM billing_evidence").get().intent,"pi_racing");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM accounts").get().n,0);
+});
+
+test("a restored session is locked and a returning customer resets the inactivity notice",async t=>{
+  const {env,db,key,user,request}=productionFixture();
+  db.exec("UPDATE account_lifecycle SET last_seen=1,warned=5");
+  db.prepare("INSERT INTO email_sessions VALUES('newsession',?,unixepoch()+3600)").run(user);
+  assert.equal(db.prepare("SELECT warned FROM account_lifecycle").get().warned,null);
+  await env.FINANCE_DB.prepare("INSERT INTO erased_identities VALUES(?,unixepoch())").bind(key).run();
+  assert.equal((await request("/api/profile/export")).status,423);
+  t.mock.method(globalThis,"fetch",async()=>Response.json({}));
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM accounts").get().n,0);
+});
+
+test("original invoice survives erasure; signed adjustments survive retries and legal holds",async t=>{
+  const {env,order,emit,erase,finance,db,request}=productionFixture();
+  order("billed",Date.now());
+  const pdf=new TextEncoder().encode("%PDF-1.7 fixture");
+  t.mock.method(globalThis,"fetch",async url=>url.startsWith("https://pay.stripe.com/")?new Response(pdf):Response.json({}));
+  const dispute={amount:1799,currency:"eur",payment_intent:"pi_billed",status:"under_review"};
+  await emit("charge.dispute.created",dispute);
+  assert.equal((await (await request("/api/plan")).json()).plan,"free");
+  await emit("charge.dispute.closed",{...dispute,status:"won"});
+  await emit("charge.dispute.created",dispute);
+  assert.equal((await (await request("/api/plan")).json()).plan,"pro");
+  assert.equal((await erase()).status,200);
+  const invoice={livemode:true,status:"paid",metadata:{oneplatform_order_id:"billed"},created:Math.floor(Date.now()/1000),invoice_pdf:"https://pay.stripe.com/fixture",id:"in_fixture",number:"2026-001",amount_paid:1799,currency:"eur",total_taxes:[{amount:200}]};
+  await assert.rejects(saveInvoice(env,{...invoice,invoice_pdf:"https://example.invalid/x"}));
+  await emit("invoice.paid",invoice);
+  assert.deepEqual([...finance.prepare("SELECT invoice_pdf FROM billing_evidence").get().invoice_pdf],[...pdf]);
+  const partial={...dispute,amount_refunded:499,refunded:false};
+  await emit("charge.refunded",partial);await emit("charge.refunded",partial);
+  assert.equal(finance.prepare("SELECT COUNT(*) n FROM billing_adjustments").get().n,3);
+  finance.exec("UPDATE billing_evidence SET retain_until=1,hold=1; UPDATE billing_adjustments SET retain_until=1");
+  await cleanArchive(env.FINANCE_DB);
+  assert.equal(finance.prepare("SELECT count(*) n FROM billing_evidence").get().n,1);
+  finance.exec("UPDATE billing_evidence SET hold=0");
+  await cleanArchive(env.FINANCE_DB);
+  assert.equal(finance.prepare("SELECT count(*) n FROM billing_evidence").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM accounts").get().n,0);
+});
+
+test("retention removes old abandoned checkout and warns inactive customers before erasure",async t=>{
+  const {env,order,db}=productionFixture();
+  let warnings=0;env.RESEND_API_KEY="fixture";
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(url.includes("api.stripe.com"))return Response.json({id:"cs_old",client_reference_id:"old",livemode:true,status:"expired",payment_status:"unpaid"});
+    if(url.includes("api.resend.com") && options.headers["Idempotency-Key"].startsWith("inactive-"))warnings++;
+    return Response.json({});
+  });
+  order("fresh");order("old",null,null,Date.now()-31*86400000);
+  await maintainBilling(env);
+  assert.deepEqual(db.prepare("SELECT id FROM prepaid_orders").all().map(r=>r.id),["fresh"]);
+  db.exec("DELETE FROM prepaid_orders; UPDATE account_lifecycle SET last_seen=unixepoch('now','-25 months')");
+  await worker.scheduled({},env);await worker.scheduled({},env);
+  assert.equal(warnings,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM accounts").get().n,1);
+  db.exec("UPDATE account_lifecycle SET warned=unixepoch('now','-31 days'),next_review=0");
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM accounts").get().n,0);
+});
 function setup(country="germany"){
   const db=new DatabaseSync(":memory:");
   for(const file of readdirSync(new URL("../drizzle/",import.meta.url)).filter(s=>s.endsWith(".sql")).sort())
@@ -107,7 +232,7 @@ test("signup email previews cannot redeem a link before the recipient submits th
   const page=await worker.fetch(new Request(url),env);
   assert.equal(page.status,200);
   assert.equal(page.headers.get("Cache-Control"),"no-store");
-  assert.equal(page.headers.get("Referrer-Policy"),"no-referrer");
+  assert.equal(page.headers.get("Referrer-Policy"),"same-origin");
   const html=await page.text(),cookie=page.headers.get("Set-Cookie").split(";")[0];
   const token=html.match(/name="auth_form" value="([a-f0-9]{64})"/)[1];
   const submit=(site,csrf)=>worker.fetch(new Request(url,{method:"POST",

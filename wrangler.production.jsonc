@@ -12,10 +12,13 @@
   "d1_databases": [{
     "binding":"DB","database_name":"one-platform-customers",
     "database_id":"28a30a5f-215e-45ac-8e56-1b3b7a605360","jurisdiction":"eu","migrations_dir":"drizzle"
+  },{
+    "binding":"FINANCE_DB","database_name":"one-platform-statutory-archive",
+    "database_id":"4f5cbaac-dc73-4448-b34e-799722f21999","jurisdiction":"eu","migrations_dir":"finance-migrations"
   }],
   "vars": {
     "PUBLIC_LAUNCH":"open",
-    "STRIPE_MODE":"live","STRIPE_LIVE_ORIGIN":"https://app.oneplatformcareers.com",
+    "STRIPE_INVOICE_PDFS":"1","STRIPE_MODE":"live","STRIPE_LIVE_ORIGIN":"https://app.oneplatformcareers.com",
     "STRIPE_AUTOMATIC_TAX":"1","STRIPE_PRODUCT_TAX_CODE":"txcd_10103000",
     "OPS_MONITORING":"1","AI_DAILY_CALL_LIMIT":"200","JOB_API_DAILY_CALL_LIMIT":"100",
     "ARBEITNOW_ENABLED":"0","DRAFT_PROVIDER":"openai","MODEL_API_MODEL":"gpt-6-luna"
