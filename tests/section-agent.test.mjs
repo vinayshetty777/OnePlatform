@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {enhanceDocument,validSection,reviewSectionEdits,editorInstruction,sectionBudget,rules} from "../section-agent.mjs";
+import {enhanceDocument,validSection,reviewSectionEdits,editorInstruction,sectionBudget,rules,reviseSection,sectionBatches} from "../section-agent.mjs";
 
 const source="Built SQL reports for billing and reconciled monthly ledger totals.";
 const input={type:"experience",heading:"Work experience",alignment:"Left · main column",job:"Maintain finance reports.",units:[{id:0,field:"bullets",context:"Analyst",source}]};
@@ -68,4 +68,39 @@ test("technical terms survive moving to or from the end of a sentence",()=>{
   const proposed={id:0,quote:"monthly billing reports",text:"Created monthly billing reports using SQL and wrote reconciliation checks in C++."};
   assert.deepEqual(reviewSectionEdits({...input,units:[unit]},{edits:[proposed]}).edits,[proposed]);
   assert.deepEqual(reviewSectionEdits({...input,units:[unit]},{edits:[{...proposed,text:proposed.text.replace("C++","C")}]}).edits,[]);
+});
+
+test("copy edits stay within each block and disclose their source during a provider outage",async()=>{
+  const examples={
+    headline:["Senior   Data Engineer","Senior Data Engineer"],summary:["I build reports in order to inform decisions.","I build reports to inform decisions."],
+    experience:["I helped to test SQL reports on a weekly basis.","Helped test SQL reports weekly."],
+    projects:["Berichte unter Verwendung von SQL erstellt.","Berichte mit SQL erstellt."],education:["Studied   statistical inference.","Studied statistical inference."],
+    skills:["C++ ; C#|.NET, Power BI","C++, C#, .NET, Power BI"],languages:["B1   intermediate","B1 intermediate"],
+    certifications:["AWS   Certified Developer","AWS Certified Developer"],achievements:["I tested SQL reports.","Tested SQL reports."],
+    custom:["I worked on the newsletter.","Worked on the newsletter."]};
+  for(const [type,[source,expected]] of Object.entries(examples)){
+    const unit={id:0,field:Object.keys(rules[type])[0],context:"",source};
+    const result=await reviseSection({...input,type,units:[unit]},null);
+    assert.equal(result.edits[0]?.text,expected,type);assert.deepEqual(result.localIds,[0]);assert.ok(result.unavailable);
+  }
+});
+
+test("long experience bullets retain facts, factual lists protect symbols, unsafe rewrites stay rejected",async()=>{
+  const long="I tested SQL reports for 12 teams in order to reconcile the monthly ledger before closing, and worked with the finance team to review each discrepancy against the source before release.";
+  const single=(type,source)=>({...input,type,units:[{id:0,field:Object.keys(rules[type])[0],context:"",source}]});
+  const result=await reviseSection(single("experience",long),async()=>({edits:[]}));
+  assert.ok(result.edits[0].text.split(" ").length>26);
+  assert.equal(result.edits[0].text,long.slice(2).replace(/^tested/,"Tested").replace("in order to","to"));
+  for(const [type,source,bad] of [["skills","C++ and C#","C and C#"],["experience","Assisted with testing Python reports.","Led testing Python reports."],
+    ["experience","Built 12 weekly finance reports.","Built 12 weekly finance reports in Kubernetes."],["custom","Processed €50 without assistance.","Processed $50 with assistance."]]){
+    const {edits,outcome}=await reviseSection(single(type,source),async()=>({edits:[{id:0,quote:source,text:bad}]}));
+    assert.equal(edits.length,0);assert.equal(outcome,"unverified");
+  }
+  const exact=await reviseSection(single("languages","B1"),async()=>({edits:[]}));
+  assert.equal(exact.outcome,"formatted");
+  const ja="毎週SQLで売上データを集計しました。";
+  const translatedOrder={id:0,quote:ja,text:"SQLで売上データを毎週集計しました。"};
+  assert.deepEqual(reviewSectionEdits(single("experience",ja),{edits:[translatedOrder]}).edits,[translatedOrder]);
+  const rows=Array.from({length:87},(_,id)=>({id,context:"",source:id===44?"a".repeat(15000):"test"}));
+  const batches=[...sectionBatches(rows)];assert.deepEqual(batches.flat(),rows);assert.ok(batches.every(b=>b.length<=12));
 });

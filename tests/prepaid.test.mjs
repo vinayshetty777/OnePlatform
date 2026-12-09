@@ -508,7 +508,9 @@ test("section drafting returns verified siblings and retains source after an uns
     replies.push(...proposals.map(proposal=>proposal===null || typeof proposal==="string"?proposal:JSON.stringify({edits:proposal})));
     const response=await request("/api/draft",input);
     assert.equal(response.status,200);
-    assert.deepEqual(await response.json(),expected);
+    const data=await response.json();
+    assert.deepEqual({edits:data.edits,keptOriginal:data.keptOriginal},expected);
+    assert.equal(data.outcome,expected.edits.length?"edited":proposals.includes(null)?"unavailable":expected.keptOriginal?"unverified":"unchanged");
     assert.equal(replies.length,0);
   }
   await check([[good,bad]],{edits:[good],keptOriginal:true});
@@ -516,7 +518,15 @@ test("section drafting returns verified siblings and retains source after an uns
   await check([[bad],[bad]],{edits:[],keptOriginal:true});
   await check([[bad],null],{edits:[],keptOriginal:true});
   await check(["truncated JSON",[]],{edits:[],keptOriginal:true});
-  await check([[]],{edits:[],keptOriginal:false});
+  await check([[],[]],{edits:[],keptOriginal:false});
+  await check([[],[good]],{edits:[good],keptOriginal:false});
+  await check([[{...good,text:input.units[0].source}],[good]],{edits:[good],keptOriginal:false});
+  const multilingual={...input,job:"履歴書".repeat(7950)};
+  const bytes=Buffer.byteLength(JSON.stringify(multilingual));
+  assert.ok(bytes>70000);
+  replies.push(JSON.stringify({edits:[good]}));
+  const reply=await request("/api/draft",multilingual,{"Content-Length":String(bytes)});
+  assert.equal(reply.status,200);assert.deepEqual((await reply.json()).edits,[good]);
 });
 
 test("application workspaces reopen by posting and keep letters and practice notes separate",async()=>{

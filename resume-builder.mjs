@@ -1,7 +1,7 @@
 import {bindLanguagePicker} from "./document-language.mjs";
 import {takeAtsInput} from "/cv-assets/ats-handoff.js";
 import {projectPosting} from "./posting-context.mjs";
-import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,rules as sectionRules,sectionBudget} from "/cv-assets/section-agent.js";
+import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,sectionBatches,sectionGuidance,reviewSectionEdits,rules as sectionRules} from "/cv-assets/section-agent.js";
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
@@ -413,57 +413,92 @@ const personalFields = [
 ];
 
 // Keep field locations in the editor. The model can only refer to a numbered line.
+function sectionSnapshot(type,section,focus,entry,onlyField){
+  const items=entry?[entry]:type==="summary"?[resume]:type==="headline"?[resume.personal]:section.items || [section];
+  const refs=sectionUnits(type,items).filter(row=>!onlyField || row.field===onlyField);
+  const units=refs.map(({field,source,context},id)=>({id,field,source,context}));
+  const layout=RESUME_TEMPLATES.find(t=>t.id===resume.template);
+  const placement=resume.template==="sidebar" && ["skills","languages"].includes(type)?"side column":"main column";
+  const payload={kind:"section",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
+    alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:sectionJobContext(jobText()),focus,
+    documentContext:[resume.personal.headline,...resume.sections.filter(s=>s.visible!==false).map(s=>s.title)].filter(Boolean).join(" | ").slice(0,800),units};
+  return {refs,payload};
+}
+async function getSectionChanges(initial,stillCurrent,status){
+  const {type}=initial.payload;
+  const edits=[],outcomes=new Set();
+  let copyEdits=0,unavailable=false;
+  const rows=initial.payload.units.filter(u=>u.source.length<=16000);
+  const skipped=rows.length!==initial.refs.length?" Split paragraphs longer than 16,000 characters to review those too.":"";
+  for(const batch of sectionBatches(rows)){
+    status.textContent="Reviewing lines "+(batch[0].id+1)+"–"+(batch.at(-1).id+1)+" of "+initial.refs.length+"…";
+    const input={...initial.payload,units:batch.map((unit,id)=>({...unit,id}))};
+    let result;
+    try {result=await askAi(input);}
+    catch(error){
+      if(error.status && error.status!==429 && error.status<500)throw error;
+      if(!stillCurrent())throw Error("Your inputs changed. Generate a fresh suggestion.");
+      unavailable=true;
+      if(!edits.length)throw Error(error.status===429?error.message:"This review was interrupted. Your work is saved in the editor. Try Enhance again.");
+      break;
+    }
+    if(!stillCurrent())throw Error("Your inputs changed. Generate a fresh suggestion.");
+    const checked=reviewSectionEdits(input,{edits:result.edits});
+    for(const edit of checked.edits){
+      if(result.localIds?.includes(edit.id))copyEdits++;
+      edits.push({...edit,id:batch[edit.id].id});
+    }
+    outcomes.add(result.outcome);
+    unavailable ||= result.unavailable===true;
+  }
+  if(!edits.length){
+    const reason=unavailable?"AI was unavailable.":outcomes.has("unverified")?"The proposed rewrites could not be verified against this section.":outcomes.has("formatted")?"The entries already follow a consistent format.":rows.length?"No clearer rewrite was found for these lines.":"";
+    const detail=initial.refs.length?reason:"Add some content first.";
+    return {edits,message:[detail,sectionGuidance[type],skipped.trim()].filter(Boolean).join(" ")};
+  }
+  const note=(unavailable?"AI was unavailable for part of this review. ":"")+
+    (copyEdits?"Includes wording or formatting cleaned up directly from your text. ":"")+skipped.trim();
+  return {edits,copyEdits,note:note.trim()};
+}
+function applySectionChanges(initial,{edits,copyEdits}){
+  for(const edit of edits){
+    const {item,field,index}=initial.refs[edit.id],lines=item[field].split(/\r?\n/);
+    lines[index]=edit.text;item[field]=lines.join("\n");
+  }
+  if(edits.length>copyEdits)markAgentTuned(resume,initial.payload.job);
+  rebuildAll();
+  saver.flush();
+  scheduleProjectSave(true);
+  $("notice").textContent=initial.payload.heading+" updated.";
+}
 function sectionEditor(type,section=null){
   const panel=h("div",{class:"section-agent"});
   const status=h("p",{class:"status",role:"status"}),review=h("div",{class:"section-proposals"});
   const intent=h("select",{"aria-label":"Editing goal"},
     ...[["auto","Choose for me"],["concision","Shorten"],["clarity","Clarify"],["relevance","Match the posting"]].map(([value,label])=>h("option",{value},label)));
-  function snapshot(){
-    const refs=[],units=[];
-    const items=type==="summary"?[resume]:type==="headline"?[resume.personal]:section.items || [section];
-    for(const {item,field,index,source,context} of sectionUnits(type,items)){
-      units.push({id:refs.length,field,source,context});refs.push({item,field,line:index});
-    }
-    const layout=RESUME_TEMPLATES.find(t=>t.id===resume.template);
-    const placement=resume.template==="sidebar" && ["skills","languages"].includes(type)?"side column":"main column";
-    const payload={kind:"section",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
-      alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:sectionJobContext(jobText()),focus:intent.value,units};
-    return {refs,payload};
-  }
+  const snapshot=()=>sectionSnapshot(type,section,intent.value);
   const generate=button("Enhance "+(type==="headline"?"headline":type==="summary"?"summary":"section"),async()=>{
     const initial=snapshot(),doc=resume;
     review.replaceChildren();
-    if(!initial.refs.length){status.textContent="Add your own content to this block first.";return;}
-    generate.disabled=true;status.textContent="Preparing section suggestions…";
+    generate.disabled=true;
     const stillCurrent=()=>panel.isConnected && resume===doc && JSON.stringify(snapshot().payload)===JSON.stringify(initial.payload);
     try{
-      const data=await askAi(initial.payload);
-      if(!stillCurrent()){status.textContent="The section or posting changed. Generate a fresh suggestion.";return;}
-      if(!data.edits.length){
-        status.textContent=data.keptOriginal ? "Original wording kept. The proposed changes did not pass the evidence or length checks." : "The agent kept your original wording.";
-        return;
-      }
-      for(const edit of data.edits){
+      const changes=await getSectionChanges(initial,stillCurrent,status),{edits}=changes;
+      if(!edits.length){status.textContent=changes.message;return;}
+      for(const edit of edits){
         const unit=initial.payload.units[edit.id];
         review.append(h("div",{class:"card"},h("strong",{},[unit.context,unit.field].filter(Boolean).join(" · ")),
           h("p",{},edit.text),h("details",{},h("summary",{},"Compare with original"),h("p",{},unit.source))));
       }
-      review.append(button("Apply suggestions",()=>{
+      review.append(button("Apply "+(edits.length===1?"1 change":edits.length+" changes")+" to résumé",()=>{
         if(!stillCurrent()){review.replaceChildren();status.textContent="Your inputs changed. Generate again.";return;}
-        const {refs}=snapshot();
-        for(const edit of data.edits){
-          const {item,field,line}=refs[edit.id],lines=item[field].split(/\r?\n/);
-          lines[line]=edit.text;item[field]=lines.join("\n");
-        }
-        markAgentTuned(resume,initial.payload.job);
-        rebuildAll();
-        $("notice").textContent=initial.payload.heading+" updated.";
+        applySectionChanges(initial,changes);
       },"solid"),button("Discard",()=>{review.replaceChildren();status.textContent="Original wording kept."; }));
-      status.textContent=data.keptOriginal ? "Review the verified changes below. Other lines keep their original wording." : "Review the changes before applying them.";
+      status.textContent=((edits.length===1?"1 change is":edits.length+" changes are")+" ready to apply. "+changes.note).trim();
     }catch(error){status.textContent=error.message;}finally{generate.disabled=false;}
   });
-  const limits=Object.entries(sectionRules[type]).map(([field,[n]])=>field+" up to "+n+" words").join(", ");
-  panel.append(h("label",{},"Editing goal ",intent),generate,h("details",{},h("summary",{},"Word limits"),h("small",{class:"hint"},limits+" per line · "+sectionBudget[type]+" words per suggestion set")),status,review);
+  const limits=Object.entries(sectionRules[type]).map(([field,[n]])=>field+" around "+n+" words or fewer").join(", ");
+  panel.append(h("label",{},"Editing goal ",intent),generate,h("details",{},h("summary",{},"Length targets"),h("small",{class:"hint"},limits+". Longer source lines can use more space to preserve their facts.")),status,review);
   return h("details",{class:"editor-assistant"},h("summary",{},"AI wording suggestions"),panel);
 }
 function renderPersonal() {
@@ -527,18 +562,20 @@ function renderItemBlock(section) {
         item[bulletsField[0]] = lines.map(line => improveBullet(line).text).join("\n");
         refresh({structure: true});
       }, "ghost"),
-      button("Improve with AI", () => runAi(status, async () => {
-        const lines = item[bulletsField[0]].split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-        if (!lines.length) throw Error("Add a few bullets first.");
-        const tunedDoc=resume, tunedJob=jobText(), previous=item[bulletsField[0]];
-        const data = await askAi({kind: "bullets", profile: resumeText(resume), job: tunedJob || "General professional role", bullets: lines,
-          keywords: postingTerms(jobText())});
-        if(tunedDoc!==resume || item[bulletsField[0]]!==previous)return;
-        item[bulletsField[0]] = data.bullets.join("\n");
-        if(data.bullets.some((line,i)=>line.trim()!==lines[i]))markAgentTuned(resume,tunedJob);
-        $("notice").textContent = ["AI bullets added. Review every line.", ...(data.warnings || [])].join(" ");
-        refresh({structure: true});
-      }), "ghost"),
+      button("Improve with AI", async event=>{
+        const control=event.currentTarget,doc=resume;
+        const snapshot=()=>sectionSnapshot(section.type,section,jobText()?"relevance":"clarity",item,bulletsField[0]);
+        const initial=snapshot();
+        const stillCurrent=()=>control.isConnected && resume===doc && JSON.stringify(snapshot().payload)===JSON.stringify(initial.payload);
+        control.disabled=true;
+        try{
+          const changes=await getSectionChanges(initial,stillCurrent,status);
+          if(!changes.edits.length){status.textContent=changes.message;return;}
+          if(!stillCurrent())throw Error("Your inputs changed. Generate a fresh suggestion.");
+          applySectionChanges(initial,changes);
+          $("notice").textContent+=" "+changes.note;
+        }catch(error){status.textContent=error.message;}finally{control.disabled=false;}
+      }, "ghost"),
     ] : [];
     const entryHandle = handle("Entry");
     const card = h("div", {class: "card"},
@@ -990,7 +1027,7 @@ async function askAi(body) {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(data.error || "The AI request failed.");
+  if (!response.ok) throw Object.assign(Error(data.error || "The AI request failed."),{status:response.status});
   return data;
 }
 
@@ -1497,8 +1534,10 @@ async function enhanceBuild(doc, job, status, choice) {
     status.textContent="Enhancing "+heading+"…";
   },choice);
   Object.assign(doc,result.document);
-  if(result.changed)markAgentTuned(doc,job);
+  if(result.aiChanged)markAgentTuned(doc,job);
   return "Reviewed "+result.checked+" lines and applied "+result.changed+" evidence-checked edits." +
+    (result.unavailable?" AI was unavailable for part of the review.":"")+
+    (result.skipped?" Split "+result.skipped+" oversized paragraphs to review them too.":"")+
     (result.keptOriginal ? " Original wording was kept where a suggestion failed the evidence or length checks." : "");
 }
 
