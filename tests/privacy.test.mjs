@@ -30,13 +30,14 @@ function productionFixture(){
 
 test("live checkout requests invoice email for its buyer and links the same order in the confirmation",async t=>{
   const {db,key,env}=productionFixture();
-  Object.assign(env,{STRIPE_INVOICE_PDFS:"1",RESEND_API_KEY:"fixture",BILLING_FROM_EMAIL:"billing@example.invalid"});
+  Object.assign(env,{STRIPE_INVOICE_PDFS:"1",DE_KLEINUNTERNEHMER:"1",RESEND_API_KEY:"fixture",BILLING_FROM_EMAIL:"billing@example.invalid"});
   const id=crypto.randomUUID(),email="buyer@example.invalid";
   t.mock.method(globalThis,"fetch",async(url,options)=>{
     if(url==="https://api.stripe.com/v1/checkout/sessions"){
       assert.equal(options.body.get("payment_intent_data[receipt_email]"),email);
       assert.equal(options.body.get("customer_email"),email);
       assert.equal(options.body.get("invoice_creation[enabled]"),"true");
+      assert.match(options.body.get("invoice_creation[invoice_data][footer]"),/in Deutschland nach § 19 UStG/);
       assert.equal(options.body.get("invoice_creation[invoice_data][metadata][oneplatform_order_id]"),id);
       return Response.json({id:"cs_fixture",url:"https://checkout.stripe.com/fixture",livemode:true});
     }

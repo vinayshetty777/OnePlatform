@@ -98,6 +98,9 @@ export async function checkout(env,key,o,id,origin,email,userId){
       ...(recipient?.email?{customer_email:recipient.email}:{}),
       ...(row.invoice_expected && recipient?.email?{"payment_intent_data[receipt_email]":recipient.email}:{}),
       ...(row.invoice_expected?{"invoice_creation[enabled]":"true","invoice_creation[invoice_data][metadata][oneplatform_order_id]":id}:{}),
+      ...(row.invoice_expected && env.DE_KLEINUNTERNEHMER==="1"?{
+        "invoice_creation[invoice_data][footer]":"Für in Deutschland nach § 19 UStG steuerfreie Leistungen gilt die Steuerbefreiung für Kleinunternehmer."
+      }:{}),
       ...(o.market==="INTL" || env.STRIPE_AUTOMATIC_TAX==="1"?{billing_address_collection:"required"}:{}),
       ...(env.STRIPE_AUTOMATIC_TAX==="1"?{"automatic_tax[enabled]":"true","line_items[0][price_data][tax_behavior]":"inclusive","line_items[0][price_data][product_data][tax_code]":env.STRIPE_PRODUCT_TAX_CODE||"txcd_10103000"}:{}),
       "payment_intent_data[metadata][oneplatform_order_id]":id,"adaptive_pricing[enabled]":"false",
