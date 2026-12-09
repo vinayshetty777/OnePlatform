@@ -12,12 +12,13 @@ from common import PROJECT
 
 
 @contextmanager
-def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False):
+def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False, india_upi=False):
     server = """
         import {createServer} from 'node:http';
         import {localAccounts} from './local-accounts.mjs';
         import worker from './dist/server/index.js';
         const env = localAccounts();
+        if (process.argv.includes("india-upi")) Object.assign(env,{STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_INDIA_UPI_CONFIGURATION:"pmc_IndiaFixture"});
         if (process.argv.includes("hosted-confirmation")) {
           let confirmed=false;
           env.localAuth={request:async(path,body)=>{
@@ -65,7 +66,7 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_con
         server.listen(0, '127.0.0.1', () => console.log(server.address().port));
     """
     with tempfile.TemporaryDirectory() as tmp:
-        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else [])], cwd=PROJECT,
+        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else []), *(["india-upi"] if india_upi else [])], cwd=PROJECT,
                                 env={**os.environ, "LOCALAPPDATA": tmp}, stdout=subprocess.PIPE, text=True)
         try:
             url = "http://127.0.0.1:" + str(int(proc.stdout.readline()))

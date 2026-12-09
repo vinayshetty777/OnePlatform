@@ -17,7 +17,7 @@ The international preview uses the same EUR totals and terms as Germany. Interna
 ```mermaid
 flowchart TD
     A["Choose billing country and term"] --> B{"Country"}
-    B -->|India| C["Stripe one-time card checkout in INR"]
+    B -->|India| C["Stripe one-time INR checkout with card or eligible UPI apps"]
     B -->|Germany| D["Stripe one-time Checkout in EUR"]
     C --> E["Verify payment with provider"]
     D --> E
@@ -46,4 +46,10 @@ The `one-platform-production` Worker serves `app.oneplatformcareers.com` and use
 4. Configure production Supabase, including its confirmation email, 30-minute verification window, app redirect and account-deletion credentials. Supply production mail, model and search credentials in the production Worker. Verify the customer journey on a test deployment.
 5. Apply D1 migrations with `npx wrangler d1 migrations apply one-platform-production --remote --config wrangler.production.jsonc`. When ready to admit customers, add `"PUBLIC_LAUNCH":"open"` in the production configuration's `vars` and deploy with `npx wrangler deploy --config wrangler.production.jsonc`. Check the first genuine customer's order against its Stripe event, Pro access and receipt.
 
-All three pricing groups use the same German Stripe account. Indian customers pay the listed INR total by card. No additional product, price, key or webhook is required for India. Migration 0021 preserves the provider on earlier orders. Retain the old Razorpay test credentials if an outstanding sandbox payment link still needs to be reconciled. The free pilot has its own Worker and database. Production recognizes only live orders.
+All three pricing groups use the same German Stripe account. Migration 0021 preserves the provider on earlier orders. Retain the old Razorpay test credentials if an outstanding sandbox payment link still needs to be reconciled. The free pilot has its own Worker and database. Production recognizes only live orders.
+
+### UPI for India
+
+Create a separate payment method configuration in the matching Stripe account and mode. Enable card and UPI, verify both show as available, then set `STRIPE_INDIA_UPI_CONFIGURATION` to that configuration’s `pmc_…` ID. For local testing, put the sandbox ID in the ignored `.env.local`. For release, use the live configuration ID on the production Worker. With the setting omitted, India uses its existing card checkout.
+
+The customer’s registered country controls eligibility. India purchases request one prepaid INR charge. Stripe presents eligible UPI apps on mobile, including PhonePe where available, and a scannable QR code on desktop. The existing Stripe payment verification, receipt, refund and access handling applies. Removing the setting returns new India sessions to the default card configuration. [Stripe UPI payments](https://docs.stripe.com/payments/upi)

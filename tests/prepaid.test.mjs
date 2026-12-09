@@ -219,6 +219,7 @@ test("the German one-month preview offer and Stripe checkout both use EUR 17.99"
 for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(market+" live checkout isolates test orders and handles a full refund "+(refundFirst?"before":"after")+" fulfillment",async t=>{
   const {request,db,env}=setup(market==="DE"?"germany":"india"), id=randomUUID(),key=createHash("sha256").update("u").digest("hex");
   const {amount,currency}=offer(market,1);
+  env.STRIPE_INDIA_UPI_CONFIGURATION="pmc_IndiaFixture";
   Object.assign(env,{STRIPE_MODE:"live",STRIPE_SECRET_KEY:"rk_live_fixture",STRIPE_WEBHOOK_SECRET:"whsec_fixture",STRIPE_LIVE_ORIGIN:"https://local.example",RESEND_API_KEY:"fixture"});
   assert.equal((await request("/")).status,503);
   assert.equal((await request("/api/checkout",{id,market,months:1})).status,503);
@@ -226,6 +227,7 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   db.prepare("INSERT INTO account_contacts(user_id,email) VALUES('u','buyer@example.com')").run();
   db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES('legacy',?,'DE',1,100,'EUR',?,?)").run(key,Date.now(),Date.now());
   const info=async()=>(await request("/api/offers?order="+id)).json();
+  assert.equal((await info()).upiAvailable,market==="IN");
   const obj={id:"cs_live_fixture",client_reference_id:id,mode:"payment",livemode:true,payment_status:"unpaid",amount_total:amount,currency:currency.toLowerCase(),url:"https://checkout.stripe.com/example",payment_intent:"pi_fixture"};
   let emails=0;
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
@@ -235,6 +237,8 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
       emails++;return Response.json({id:"message"});
     }
     if(url.endsWith("/checkout/sessions") && opts.method==="POST"){
+      assert.equal(opts.body.get("payment_method_configuration"),market==="IN"?"pmc_IndiaFixture":null);
+      assert.equal(opts.body.get("allowed_payment_method_types[0]"),market==="IN"?null:"card");
       assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"6000":"1799");
       assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());
     }
@@ -290,6 +294,9 @@ test("Free only scores three times, including simultaneous requests",async()=>{
 });
 for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",false]])test(market+(legacy?" legacy Razorpay":" Stripe")+" one-time checkout and verified access",async t=>{
   const india=market==="IN", {db,request,env}=setup(india?"india":market==="INTL"?"gh":"germany"),id=randomUUID();
+  assert.equal((await (await request("/api/offers")).json()).upiAvailable,false);
+  if(market!=="IN")env.STRIPE_INDIA_UPI_CONFIGURATION="pmc_IndiaFixture";
+  assert.equal((await (await request("/api/offers")).json()).upiAvailable,false);
   const months=india?4:3, {amount,currency}=offer(market,months);
   if(legacy){
     db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,payment_provider) VALUES(?,?,'IN',4,?,'INR',?,'razorpay')")
@@ -316,7 +323,11 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
     if(url.includes("?reference_id"))return Response.json({payment_links:[]});
     if(opts.method==="POST"){
       if(legacy){const p=JSON.parse(opts.body);assert.equal(p.amount,amount);assert.equal(p.accept_partial,false);assert.equal(p.options.checkout.method.emi,false);}
-      else{assert.equal(opts.body.get("mode"),"payment");assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),String(amount));assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());assert.equal(opts.body.get("customer_email"),"buyer@example.com");}
+      else{
+        assert.equal(opts.body.get("payment_method_configuration"),null);
+        assert.equal(opts.body.get("allowed_payment_method_types[1]"),null);
+        assert.equal(opts.body.get("mode"),"payment");assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),String(amount));assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());assert.equal(opts.body.get("customer_email"),"buyer@example.com");
+      }
     }
     return Response.json(obj());
   });

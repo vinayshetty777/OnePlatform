@@ -34,6 +34,10 @@ export function accessEnd(rows){
   return end;
 }
 export const paymentMode=env=>env.STRIPE_MODE || "test";
+export function indiaUpiConfiguration(env,market){
+  const config=env.STRIPE_INDIA_UPI_CONFIGURATION;
+  return market==="IN" && typeof config==="string" && /^pmc_[A-Za-z0-9]+$/.test(config)?config:null;
+}
 export async function paidThrough(env,key){
   const rows=await env.DB.prepare("SELECT months,paid FROM prepaid_orders WHERE account_key=? AND payment_mode=? AND refunded IS NULL AND paid IS NOT NULL AND COALESCE(dispute_status,'won') NOT IN ('needs_response','under_review','lost') ORDER BY paid,id").bind(key,paymentMode(env)).all();
   return accessEnd(rows.results);
@@ -88,13 +92,15 @@ export async function checkout(env,key,o,id,origin,email,userId){
       options:{checkout:{method:{upi:true,card:true,netbanking:true,emi:false,paylater:false}}}});
   }else{
     const recipient=await db.prepare("SELECT email FROM payment_confirmations WHERE order_id=?").bind(id).first();
+    const upiConfig=indiaUpiConfiguration(env,row.market);
     session=await provider(env,"stripe","checkout/sessions",{mode:"payment",client_reference_id:id,"metadata[oneplatform_order_id]":id,integration_identifier:"oneplatform_prepaid_kqvbmzpx",
+      ...(upiConfig?{payment_method_configuration:upiConfig}:{"allowed_payment_method_types[0]":"card"}),
       ...(recipient?.email?{customer_email:recipient.email}:{}),
       ...(row.invoice_expected?{"invoice_creation[enabled]":"true","invoice_creation[invoice_data][metadata][oneplatform_order_id]":id}:{}),
       ...(o.market==="INTL" || env.STRIPE_AUTOMATIC_TAX==="1"?{billing_address_collection:"required"}:{}),
       ...(env.STRIPE_AUTOMATIC_TAX==="1"?{"automatic_tax[enabled]":"true","line_items[0][price_data][tax_behavior]":"inclusive","line_items[0][price_data][product_data][tax_code]":env.STRIPE_PRODUCT_TAX_CODE||"txcd_10103000"}:{}),
       "payment_intent_data[metadata][oneplatform_order_id]":id,"adaptive_pricing[enabled]":"false",
-      "managed_payments[enabled]":"false","allowed_payment_method_types[0]":"card","line_items[0][price_data][currency]":o.currency.toLowerCase(),
+      "managed_payments[enabled]":"false","line_items[0][price_data][currency]":o.currency.toLowerCase(),
       "line_items[0][price_data][unit_amount]":String(o.amount),"line_items[0][price_data][product_data][name]":name,
       "line_items[0][quantity]":"1",success_url:back,cancel_url:origin+"/plans?cancelled=1"},id);
     if(session.livemode!==(row.payment_mode==="live"))throw Error("Unexpected Stripe account mode");

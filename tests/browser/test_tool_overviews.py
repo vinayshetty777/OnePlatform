@@ -5,7 +5,7 @@ from urllib.parse import urlparse, parse_qs
 import os
 
 
-with worker() as (base, db), sync_playwright() as pw:
+with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     browser = pw.chromium.launch(channel="msedge")
     context = browser.new_context(viewport={"width": 390, "height": 844})
     page = context.new_page()
@@ -94,6 +94,11 @@ with worker() as (base, db), sync_playwright() as pw:
         checkout.goto(base + "/plans")
         cards = checkout.locator("#offers article")
         expect(cards.first).to_be_visible()
+        if market == "IN":
+            expect(checkout.locator("#upi-info")).to_be_visible()
+            expect(checkout.locator("#upi-info")).to_contain_text("PhonePe")
+        else:
+            expect(checkout.locator("#upi-info")).to_be_hidden()
         assert_savings(market, cards)
         assert checkout.evaluate("document.documentElement.scrollWidth <= innerWidth")
         customer.close()

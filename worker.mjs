@@ -2823,7 +2823,8 @@ export default {
         const until=await Prepaid.paidThrough(env,key);
         const active=(await planFor(req,env,user,until)).plan==="pro";
         const offers=active?[]:Prepaid.offersForMarket(market).map(o=>({...o,available}));
-        return json({offers,receipt,paymentStatus,market,countryName:countryNames[account.country],active,until});
+        const upiAvailable=available && Boolean(Prepaid.indiaUpiConfiguration(env,market));
+        return json({offers,receipt,paymentStatus,market,countryName:countryNames[account.country],upiAvailable,active,until});
       }
       if (req.method === "GET" && path === "/api/profile/billing") {
         const local=localProPlan(req,env,user);
