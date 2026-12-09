@@ -71,7 +71,11 @@ with worker() as (url, db), sync_playwright() as pw:
     button=page.locator("#ats-optimize")
     status=page.locator("#ats-status")
     expect(score).to_have_text("64%")
-    slider.fill("90")
+    exact=page.get_by_role("textbox",name="Exact ATS target")
+    exact.fill("9")
+    expect(button).to_be_disabled()
+    exact.fill("90")
+    expect(slider).to_have_value("90")
     expect(button).to_have_text("Optimize to 90%")
     button.click()
     expect(score).to_have_text("90%")
@@ -146,14 +150,14 @@ with worker() as (url, db), sync_playwright() as pw:
     assert sheet.inner_text()!=lower_sheet
     page.get_by_role("tab",name="Set up").click()
     page.locator("#build-panel > summary").click()
-    page.locator("#build-job").fill("Trading Systems Specialist\nJulia, Fortran and Solidity are required to develop and maintain trading systems.")
+    page.locator("#build-job").fill("Platform Security Specialist\nUnternehmen: BWI\nStandort: Bonn\nÜber uns\nBei uns arbeitet die BWI für die Bundeswehr.\nDein Profil\nErfahrung mit Fortran und Solidity.\nKenntnisse in OpenShift und Wundversorgung.")
     open_review(page)
     slider.fill("100")
     content=page.locator("#sheet").inner_text()
     with page.expect_request("**/api/draft"):
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
-    slider.fill("99")
+    exact.fill("90")
     drafts[-1].fulfill(json={"edits":[]})
     expect(status).to_contain_text("inputs changed")
     assert page.locator("#sheet").inner_text()==content
@@ -161,8 +165,12 @@ with worker() as (url, db), sync_playwright() as pw:
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
     drafts[-1].fulfill(json={"edits":[]})
-    expect(status).to_contain_text("points remain to reach 99%")
-    assert "Julia" not in page.locator("#sheet").inner_text()
+    actual=int(score.inner_text().strip("%"))
+    assert actual<90
+    expect(status).to_contain_text(f"{90-actual} points remain to reach 90%")
+    for noise in ["bundeswehr","bwi","bonn"," uns","91%"]:
+        assert noise not in status.inner_text().lower()
+    assert "Solidity" not in page.locator("#sheet").inner_text()
     assert not page_errors,page_errors
     browser.close()
 print(f"Verified {editor}: 64% to 90% to 86%, before/after, undo, saved projects, DOCX and PDF, stale AI response and unreachable target.")

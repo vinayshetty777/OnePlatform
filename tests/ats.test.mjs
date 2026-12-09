@@ -50,6 +50,19 @@ test("the score reflects keywords, title, sections, contact, content and length"
   assert.ok(full.score > report.score, "the untrimmed CV scores higher than the trimmed one");
 });
 
+test("German ATS feedback scores role requirements and excludes employer, client, city and recruiting copy",()=>{
+  const posting=["Cloud Engineer","Unternehmen: BWI","Standort: Bonn","Über uns","BWI unterstützt die Bundeswehr in Bonn. Werde Teil von uns.",
+    "Dein Profil","Erfahrung mit Terraform und OpenShift.","Kenntnisse in Kubernetes und SQL.","Was wir bieten","Bei uns in Bonn gibt es Yoga."].join("\n");
+  for (const [ad,skills] of [[posting,["terraform","openshift","kubernetes","sql"]],
+      ["Bei der BWI in Bonn betreuen wir die Bundeswehr. Für uns zählen Kenntnisse in Wundversorgung und Pflegeplanung.",["wundversorgung","pflegeplanung"]]]) {
+    const terms=jobKeywords(ad).map(k=>k.term);
+    for (const skill of skills) assert.ok(terms.includes(skill),JSON.stringify(terms));
+    for (const noise of ["bundeswehr","bwi","bonn","uns","yoga","unterstützt"]) assert.ok(!terms.includes(noise));
+    const tips=atsManualSuggestions(trimmed(),ad,{sourceCv}).flatMap(s=>s.terms||[]);
+    assert.ok(!tips.some(t=>["bundeswehr","bwi","bonn","uns","yoga"].includes(t)));
+  }
+});
+
 test("without a job description only the job-independent categories count", () => {
   const report = atsReport(trimmed(), "", {sourceCv});
   assert.equal(report.hasJob, false);

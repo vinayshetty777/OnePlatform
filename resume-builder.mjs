@@ -5,7 +5,7 @@ import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,section
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
-  SECTION_TYPES, RESUME_TEMPLATES, RESUME_FONTS, COMPETENCY_FORMATS, emptyResume, migrateResume, newItem, newSection, importLines, detectDomain,
+  SECTION_TYPES, RESUME_TEMPLATES, RESUME_FONTS, COMPETENCY_FORMATS, emptyResume, migrateResume, newItem, newSection, sectionHeadingKey, importLines, detectDomain,
   renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms,
   CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, planAtsTarget, atsTargetDistance, rememberAtsWording, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
@@ -667,6 +667,28 @@ function renderSectionCard(section, index, count) {
     ? renderItemBlock(section)
     : h("label", {}, def.hint, area(section.text, value => { section.text = value; refresh(); }, 4));
   const sectionHandle = handle("Section");
+  let originalHeading = section.title;
+  const heading = input(section.title, value => {
+    const key = sectionHeadingKey(value);
+    const conflict = !value.trim() || (key !== section.type && !key.startsWith("custom:")) ||
+      resume.sections.some(other=>other!==section && sectionHeadingKey(other.title)===key);
+    heading.setCustomValidity(conflict ? "Choose a distinct section heading." : "");
+    if (!conflict) { section.title=value; refresh(); }
+  });
+  heading.onfocus = () => {originalHeading=section.title;};
+  heading.onblur = () => {
+    if (heading.validity.customError) {
+      heading.value=section.title=originalHeading; heading.setCustomValidity(""); refresh({structure:true});
+      $("notice").textContent="Each section needs its own heading. The previous heading was kept.";
+    }
+  };
+  const recover = section.hiddenCopies?.length ? button("Include previously hidden content",()=>{
+    const copies=section.hiddenCopies;
+    delete section.hiddenCopies;
+    resume=migrateResume({...resume,sections:[...resume.sections,...copies.map(s=>({...s,visible:section.visible}))]});
+    rebuildAll();
+    openNewCard(resume.sections.find(s=>s.id===section.id));
+  },"ghost") : null;
   const card = h("div", {class: "card", "data-section": section.id},
     h("div", {class: "card-head"},
       sectionHandle,
@@ -674,7 +696,7 @@ function renderSectionCard(section, index, count) {
       h("label", {class: "hint", style: "margin:0;font-weight:500"},
         h("input", {type: "checkbox", checked: section.visible, style: "width:auto;margin-right:.3rem",
           onchange: e => { section.visible = e.target.checked; refresh(); }}), "Show in resume")),
-    h("label", {}, "Section heading", input(section.title, value => { section.title = value; refresh(); })),
+    h("label", {}, "Section heading", heading),
     h("div", {class: "row-actions"},
       button("Move up", () => { moveItem(resume.sections, index, -1); refresh({structure: true}); }, "ghost", {disabled: index === 0}),
       button("Move down", () => { moveItem(resume.sections, index, 1); refresh({structure: true}); }, "ghost", {disabled: index === count - 1}),
@@ -684,7 +706,7 @@ function renderSectionCard(section, index, count) {
         refresh({structure: true});
       }, "danger"),
     ),
-    formatControl,body,sectionEditor(section.type,section),
+    formatControl,body,recover,sectionEditor(section.type,section),
   );
   {
     foldCard(card,section,"sections",sectionHandle,()=>section.title || def.label,()=>{
@@ -765,6 +787,10 @@ function renderSections() {
   if (!select.options.length) {
     for (const [type, def] of Object.entries(SECTION_TYPES)) select.append(h("option", {value: type}, def.label));
   }
+  select.onchange=()=>{
+    $("add-section").textContent=select.value!=="custom" && resume.sections.some(s=>s.type===select.value) ? "Edit section" : "Add section";
+  };
+  select.onchange();
 }
 
 // ---------- Job match ----------
@@ -824,7 +850,8 @@ let numbersKey = "";
 let atsBeforeProject = null;
 let atsTimer;
 let optimizingTarget=false;
-const atsTarget = () => Math.min(100, Math.max(50, Number(resume.settings.atsTarget) || 85));
+const atsTarget = () => Math.min(100, Math.max(50, Math.round(Number(resume.settings.atsTarget) || 85)));
+const validTarget = value => /^\d{2,3}$/.test(value) && Number(value)>=50 && Number(value)<=100;
 const atsOptions = () => ({sourceCv: sourceCv(), allowHeadline: $("ats-headline").checked});
 
 // Measures a candidate document in the real layout, so a fix is kept only if the page target still holds.
@@ -849,6 +876,7 @@ function renderAts() {
   const target = atsTarget();
   const job = jobText();
   $("ats-target").value = String(target);
+  if ($("ats-exact").getAttribute("aria-invalid") !== "true") $("ats-exact").value = String(target);
   $("ats-target-value").textContent = target + "%";
   const report = displayedAtsReport(resume, job, {sourceCv: sourceCv(), measuredPages: measured});
   const reached = report.score >= target;
@@ -866,7 +894,7 @@ function renderAts() {
     .filter(c => report.hasJob || !c.needsJob)
     .map(c => h("li", {},
       h("span", {class: "ats-cat-name"}, c.label),
-      h("span", {class: "ats-cat-points"}, Math.round(c.weight * c.score) + " / " + c.weight),
+      h("span", {class: "ats-cat-points"}, c.id==="keywords" && !report.keywords.length ? "Unscored" : Math.round(c.weight * c.score) + " / " + c.weight),
       h("span", {class: "ats-cat-bar", "aria-hidden": "true"}, h("span", {style: "width:" + Math.round(c.score * 100) + "%"})),
       h("span", {class: "ats-cat-detail"}, c.detail)))));
   const options = atsFixes(resume, job, atsOptions())
@@ -876,7 +904,7 @@ function renderAts() {
       return next ? {fix, score: displayedAtsReport(next, job, {sourceCv: sourceCv(), measuredPages: measured}).score} : null;
     })
     .filter(option => option && option.score > report.score).sort((a, b) => b.score - a.score);
-  $("ats-terms").textContent = report.hasJob ? [
+  $("ats-terms").textContent = report.hasJob && !report.keywords.length ? "Paste the posting’s responsibilities and qualifications to compare job requirements." : report.hasJob ? [
     "Found in résumé: " + (report.keywords.filter(k => k.inResume).map(k => k.term).join(", ") || "none"),
     "Missing from résumé: " + (report.missing.map(k => k.term).join(", ") || "none")
   ].join("\n") : "";
@@ -890,7 +918,7 @@ function renderAts() {
       h("span", {class: "ats-points"}, "up to +" + item.points))),
   );
   const optimize=$("ats-optimize");
-  optimize.disabled = optimizingTarget || report.score===target || !report.hasJob || isBlank(resume);
+  optimize.disabled = optimizingTarget || !validTarget($("ats-exact").value) || report.score===target || !report.hasJob || isBlank(resume);
   optimize.textContent = optimizingTarget ? "Optimizing…" : "Optimize to "+target+"%";
   optimize.title = report.score===target ? "Your résumé already matches this target." : !report.hasJob ? "Add the job description first." :
     isBlank(resume) ? "Build or enter your résumé first." : "Choose evidence-backed edits for this score and page length.";
@@ -958,15 +986,24 @@ function applyAtsFix(fix) {
   $("ats-status").textContent = "Applied: " + fix.label + ".";
 }
 
-$("ats-target").oninput = event => {
-  resume.settings.atsTarget = Number(event.target.value);
-  $("ats-target-value").textContent = event.target.value + "%";
+function chooseAtsTarget(event) {
+  const value=event.target.value, exact=$("ats-exact");
+  if (!validTarget(value)) {
+    exact.setAttribute("aria-invalid","true");
+    $("ats-optimize").disabled=true;
+    $("ats-applied").hidden=true;
+    $("ats-status").textContent="Enter a whole percentage from 50 to 100.";
+    return;
+  }
+  exact.removeAttribute("aria-invalid");
+  resume.settings.atsTarget = Number(value);
   $("ats-status").textContent="Choose Optimize to apply the selected target to your résumé.";
   $("ats-applied").hidden=true;
   saver(resume);
   scheduleProjectSave();
   renderAts();
-};
+}
+$("ats-target").oninput = $("ats-exact").oninput = chooseAtsTarget;
 $("ats-headline").onchange = renderAts;
 
 // Evaluate the actual score and page fit before committing a single undoable revision.
@@ -974,7 +1011,10 @@ $("ats-optimize").onclick = async () => {
   if (optimizingTarget) return;
   const job = jobText();
   const cv = sourceCv();
-  const target = atsTarget();
+  const entered=$("ats-exact").value;
+  if (!validTarget(entered)) return;
+  const target = Number(entered);
+  resume.settings.atsTarget=target;
   const original=resume, snapshot=JSON.stringify(resume), project=activeProject;
   const headline=$("ats-headline").checked, useAi=$("build-ai").checked;
   const status=$("ats-status"), paper=resume.settings.paper==="letter"?"letter":"a4";
@@ -983,7 +1023,8 @@ $("ats-optimize").onclick = async () => {
     fitToPages({sheet,paper,target:doc.settings.pages,minPages:doc.settings.pages===2?1.5:0.8,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)})};
   const report=displayedAtsReport(original,job,{sourceCv:cv,measuredPages:measured});
   if (!report.hasJob || isBlank(original) || report.score===target) return;
-  const current=()=>resume===original && activeProject===project && atsTarget()===target && jobText()===job &&
+  const current=()=>resume===original && activeProject===project && validTarget($("ats-exact").value) &&
+    Number($("ats-exact").value)===target && atsTarget()===target && jobText()===job &&
     sourceCv()===cv && $("ats-headline").checked===headline && $("build-ai").checked===useAi && JSON.stringify(resume)===snapshot;
   optimizingTarget=true;
   $("ats-optimize").disabled=true;
@@ -1007,11 +1048,14 @@ $("ats-optimize").onclick = async () => {
     }
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
     if (result.applied.length) {
+      result.doc.settings.atsTarget=target;
       applyOptimizedResume(result.doc);
     }
     const actual=displayedAtsReport(resume,job,{sourceCv:cv,measuredPages:measured}).score;
     const gap=target-actual;
     const progress=result.applied.length ? "ATS match "+report.score+"% → "+actual+"%. " : "Your résumé stays at "+actual+"%. ";
+    const reviewAdjustment=!isAgentTuned(original,job) && isAgentTuned(resume,job)
+      ? atsReport(original,job,{sourceCv:cv,measuredPages:options.measuredPages}).score-report.score : 0;
     const changes=result.applied.length ? " Changes applied: "+[...new Set(result.applied)].join(" · ")+"." : "";
     const manual=gap>0 ? atsManualSuggestions(result.doc,job,{sourceCv:cv})[0] : null;
     const terms=manual?.terms?.slice(0,4);
@@ -1019,6 +1063,7 @@ $("ats-optimize").onclick = async () => {
       gap<0?"The closest available match at or above "+target+"% is "+actual+"%. The original skills and work history are preserved.":
       gap+" points remain to reach "+target+"%. "+(terms?.length ? "Add a specific example if you have experience with "+terms.join(", ")+"." :
         manual?.text || "Review the score breakdown for evidence you can add within the page limit."))+changes+
+      (reviewAdjustment ? " The score change includes removal of the "+reviewAdjustment+"-point pre-review adjustment." : "")+
       (aiUnavailable?" The AI review was unavailable for this run.":"");
   } catch {
     status.textContent="The optimizer could not finish checking this résumé. Please try again.";
@@ -1669,7 +1714,11 @@ async function buildFromSource() {
 
 $("add-section").onclick = () => {
   const type = $("new-type").value;
-  const section=newSection(type);
+  const existing=type!=="custom" && resume.sections.find(s=>s.type===type);
+  if (existing) {openNewCard(existing);return;}
+  let title=SECTION_TYPES[type].label;
+  for(let n=2;resume.sections.some(s=>sectionHeadingKey(s.title)===sectionHeadingKey(title));n++) title=SECTION_TYPES[type].label+" "+n;
+  const section=newSection(type,title);
   resume.sections.push(section);
   refresh({structure: true});
   openNewCard(section);
@@ -1766,6 +1815,8 @@ if (enhanceMode) {
 
 
 function rebuildAll() {
+  $("ats-status").textContent="";
+  $("ats-exact").removeAttribute("aria-invalid");
   $("ats-applied").hidden=true;
   $("edit-built-resume").hidden=isBlank(resume);
   renderChanges();

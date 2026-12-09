@@ -86,9 +86,12 @@ __PLATFORM_MENU__
         <textarea data-posting-history autocomplete="off" id="job" rows="5" maxlength="__POSTING_LIMIT__" placeholder="Paste the posting to score your résumé against it"></textarea>
       </div>
       <div class="ats-controls">
-        <label for="ats-target">Target ATS score
-          <span class="ats-target-row"><input id="ats-target" type="range" min="50" max="100" step="1" value="85"><output id="ats-target-value" for="ats-target">85%</output></span>
-        </label>
+        <div><label for="ats-target">Target ATS score</label>
+          <div class="ats-target-row"><input id="ats-target" type="range" min="50" max="100" step="1" value="85">
+            <label class="ats-exact"><input id="ats-exact" type="text" inputmode="numeric" maxlength="3" value="85" aria-label="Exact ATS target">%</label>
+            <output class="editor-sr-only" id="ats-target-value" for="ats-target ats-exact">85%</output>
+          </div>
+        </div>
         <label class="ats-option"><input id="ats-headline" type="checkbox" checked>Allow the optimizer to use the job title as my headline</label>
       </div>
       <div id="ats-score" class="ats-score" aria-live="polite"></div>

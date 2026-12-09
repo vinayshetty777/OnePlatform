@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {buildResume, centredBlocks, cleanCvText, compactResume, parseCv, renderResumeHtml, resumeDocxXml} from "../studio-core.mjs";
+import {buildResume, centredBlocks, cleanCvText, compactResume, migrateResume, parseCv, renderResumeHtml, resumeDocxXml} from "../studio-core.mjs";
 import {enhanceDocument, validSection} from "../section-agent.mjs";
 
 const cv = [
@@ -65,10 +65,33 @@ test("missing sections and contact fields stay empty, and later employment resum
   const raw="Software Engineer\nEmail: N/A\nPhone:\n\nExample Co, Software Engineer\n2021 - 2022\n\n, Sensor Dashboard\n2022 - 2023\nBuilt a dashboard.\n\nNext Co, Software Developer\n2023 - Present\n• Used Python.\n\nReferences\nDr. Jane Example\nref@example.org\nPhone: +49 123456789";
   const doc=parseCv(raw);
   assert.deepEqual(doc.personal,{name:"",headline:"Software Engineer",phone:"",email:"",location:"",links:""});
-  assert.deepEqual(doc.sections.map(s=>s.type),["experience","projects","experience","custom"]);
-  assert.equal(doc.sections[2].items[0].company,"Next Co");
-  assert.match(doc.sections[3].text,/ref@example.org/);
+  assert.deepEqual(doc.sections.map(s=>s.type),["experience","projects","custom"]);
+  assert.deepEqual(doc.sections[0].items.map(item=>item.company),["Example Co","Next Co"]);
+  assert.match(doc.sections[2].text,/ref@example.org/);
   for(const template of ["centred","classic"])assert.doesNotMatch(renderResumeHtml({...doc,template}),/Your name/);
+});
+
+test("repeated page headings merge through import, build, reopen and export",()=>{
+  const raw=["Casey Brown","casey@example.org","Skills","SQL, Python","Projects","PERSONAL PROJECT","STREAM MONITOR",
+    "Built the monitoring dashboard.","Core Competencies","Python, Git","Projects (continued)","PERSONAL PROJECT","FILE CHECKER",
+    "Validated nightly files.","Volunteering","Organised events.","Interests","Cycling.","Volunteering","Mentored graduates."].join("\n");
+  const original=parseCv(raw);
+  const duplicated=structuredClone(original);
+  duplicated.sections.push(...structuredClone(original.sections));
+  for (const doc of [original,migrateResume(duplicated),buildResume({cvText:raw,jobText:job,reviewedCv:duplicated,preserveAll:true}).doc]) {
+    assert.deepEqual(doc.sections.map(s=>s.title),["Core Competencies","Projects","Volunteering","Interests"]);
+    assert.deepEqual(doc.sections[1].items.map(i=>i.name),["STREAM MONITOR","FILE CHECKER"]);
+    assert.match(doc.sections[2].text,/Organised events\.\nMentored graduates\./);
+    for (const label of ["Core Competencies","Projects","Volunteering"]) {
+      assert.equal(renderResumeHtml(doc).split("<h2>"+label+"</h2>").length,2,label);
+      assert.equal(resumeDocxXml(doc).split(">"+label+"</w:t>").length,2,label);
+    }
+  }
+  const hidden={...structuredClone(original.sections[0]),id:"old-hidden",text:"Private toolkit",visible:false};
+  const saved=migrateResume({...original,sections:[hidden,...original.sections]});
+  assert.equal(saved.sections[0].hiddenCopies[0].text,"Private toolkit");
+  assert.doesNotMatch(renderResumeHtml(saved)+resumeDocxXml(saved),/Private toolkit/);
+  assert.deepEqual(migrateResume(saved),saved);
 });
 
 test("rebuilds visually ordered PDF rows and keeps a genuine contact footer with the candidate",async()=>{

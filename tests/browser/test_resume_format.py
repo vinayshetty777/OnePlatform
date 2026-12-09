@@ -19,7 +19,9 @@ with worker() as (url, db), sync_playwright() as pw:
         page.locator("#sheet .doc").wait_for()
         draft = {"template":template, "personal":{"name":"• Riley Baker","headline":"▪ QA Engineer","email":"riley@example.org"},
                  "summary":"• Builds reporting tools.\n- Reviews integrations.",
-                 "sections":[{"type":"skills", "title":"Skills", "text":"SQL (DDL, DML), C++ | .NET"}]}
+                 "sections":[{"type":"skills", "title":"Skills", "text":"SQL (DDL, DML), C++"},
+                             {"type":"custom","title":"Interests","text":"Hiking"},
+                             {"type":"skills","title":"Core Competencies","text":"C++, .NET"}]}
         page.locator("#import-json").set_input_files({"name":"draft.json", "mimeType":"application/json", "buffer":json.dumps(draft).encode()})
         doc = page.locator("#sheet .doc")
         expect(doc.locator("h1")).to_have_text("Riley Baker")
@@ -29,7 +31,9 @@ with worker() as (url, db), sync_playwright() as pw:
         assert doc.locator("h1").evaluate("el=>getComputedStyle(el).fontFamily").startswith("Georgia")
         page.locator("#editor-tab-edit").click()
         page.locator("#sections-panel > summary").click()
-        page.locator("#sections summary").filter(has_text="Core Competencies").click()
+        page.locator("#new-type").select_option("skills")
+        page.get_by_role("button",name="Edit section",exact=True).click()
+        expect(page.locator("#sections summary").filter(has_text="Core Competencies")).to_have_count(1)
         style = page.get_by_label("Competency format")
         assert style.locator("option").count() == 4
         skills = doc.locator("section").filter(has=page.get_by_role("heading", name="Core Competencies"))
