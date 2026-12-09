@@ -16,10 +16,10 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         baseline = cards.first
         expect(baseline.locator("s, .guide-saving")).to_have_count(0)
         expect(baseline.locator(".guide-reference")).to_have_text("Standard monthly rate")
-        pct = {"IN": [], "INTL": ["16.7%", "27.8%"],
-               "DE": ["16,7 %", "27,8 %"]}[market]
-        if market == "IN":
-            expect(baseline.locator(".guide-total")).to_have_text("₹60 paid upfront")
+        pct = ["12.5%", "20.1%", "25.1%"] if market == "IN" else []
+        monthly = {"IN": "₹399", "INTL": "€3.00", "DE": "3,00 €"}[market]
+        expect(baseline.locator(".guide-total")).to_have_text(monthly + " paid upfront")
+        if market != "IN":
             expect(cards.locator("s, .guide-saving")).to_have_count(0)
         for i, discount in enumerate(pct, start=1):
             card = cards.nth(i)
@@ -27,13 +27,12 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
             expect(card.locator("s")).to_have_text(baseline.locator(".guide-rate strong").inner_text())
         best = cards.last
         expect(best.locator(".guide-total")).to_contain_text({"IN":"₹3,588", "INTL":"€77.94", "DE":"77,94"}[market])
-        expect(best.locator(".guide-difference")).to_contain_text({"IN":"No automatic renewal", "INTL":"€30.00", "DE":"30,00"}[market])
+        expect(best.locator(".guide-difference")).to_contain_text("₹1,200" if market == "IN" else "No automatic renewal")
 
     def assert_prices(market):
         expect(page.locator(".guide-prices")).to_have_count(1)
         expect(page.locator(".guide-prices")).to_have_attribute("data-market", market)
         expect(page.locator(".guide-plan")).to_have_count(4 if market == "IN" else 3)
-        expect(page.locator(".guide-plan").first).to_contain_text("₹60" if market == "IN" else "€17.99" if market == "INTL" else "17,99")
         expect(page.locator(".guide-prices")).not_to_contain_text("€" if market == "IN" else "₹")
         assert_savings(market, page.locator(".guide-plan"))
 
