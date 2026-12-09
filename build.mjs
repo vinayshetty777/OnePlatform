@@ -101,6 +101,7 @@ const previewImages = {};
 for (const [path, file, type] of [
   ["/media/one-platform-next-move.jpg", "one-platform-next-move.jpg", "image/jpeg"],
   ["/favicon.ico", "favicon.ico", "image/x-icon"],
+  ["/media/one-platform-icon-64.png", "one-platform-icon-64.png", "image/png"],
 ]) {
   const bytes = await readFile(new URL("public/" + file, root));
   previewImages[path] = {type, size:bytes.length, data:bytes.toString("base64"),

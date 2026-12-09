@@ -10,6 +10,8 @@ const publicTitles = new Map([
   ["/login", "Sign in to One Platform"],
 ]);
 const imagePath = "/media/one-platform-next-move.jpg";
+const iconPath = "/media/one-platform-icon-64.png";
+const iconLink = `<link rel="icon" type="image/png" sizes="64x64" href="${iconPath}">`;
 const description = "Tailor your résumé to a job posting, write a cover letter, and prepare for the interview.";
 const imageAlt = "One Platform. A résumé for your next move. A résumé folds into a green paper airplane.";
 
@@ -17,8 +19,7 @@ function shareHead(url) {
   const origin = url.hostname === "oneplatformcareers.com"
     ? "https://oneplatformcareers.com" : "https://app.oneplatformcareers.com";
   const title = publicTitles.get(url.pathname);
-  return `<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64">
-<meta property="og:type" content="website">
+  return `<meta property="og:type" content="website">
 <meta property="og:site_name" content="One Platform">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
@@ -46,18 +47,34 @@ function imageResponse(request, image) {
 
 export function withLinkPreviews(app) {
   return {...app, async fetch(request, env, ctx) {
-    if (request.method !== "GET" && request.method !== "HEAD") return app.fetch(request, env, ctx);
     const url = new URL(request.url);
-    if (Object.hasOwn(previewImages, url.pathname)) return imageResponse(request, previewImages[url.pathname]);
-    if (!publicTitles.has(url.pathname)) return app.fetch(request, env, ctx);
-    const headOnly = request.method === "HEAD";
+    if (["GET","HEAD"].includes(request.method) && Object.hasOwn(previewImages, url.pathname))
+      return imageResponse(request, previewImages[url.pathname]);
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/cv-assets/")) return app.fetch(request, env, ctx);
+    const publicPage = publicTitles.has(url.pathname);
+    const headOnly = request.method === "HEAD" && publicPage;
     const response = await app.fetch(headOnly ? new Request(request, {method:"GET"}) : request, env, ctx);
     if (headOnly) return new Response(null, response);
-    if (response.status !== 200 || !response.headers.get("Content-Type")?.includes("text/html") ||
-        /(?:^|;\s*)__Host-role-desk-session=/.test(request.headers.get("Cookie") || "")) return response;
-    const body = await response.text();
+    if (!response.body || !response.headers.get("Content-Type")?.includes("text/html") ||
+        response.headers.has("Content-Disposition")) return response;
+    const anonymousPreview = publicPage && request.method === "GET" && response.status === 200 &&
+      !/(?:^|;\s*)__Host-role-desk-session=/.test(request.headers.get("Cookie") || "");
+    const markup = iconLink + (anonymousPreview ? shareHead(url) : "");
     const headers = new Headers(response.headers);
     headers.delete("Content-Length");
-    return new Response(body.replace(/<title>/i, () => shareHead(url) + "<title>"), {headers});
+    const policy = headers.get("Content-Security-Policy") || "";
+    if (/(?:^|;)\s*default-src 'none'\s*(?:;|$)/i.test(policy) && !/(?:^|;)\s*img-src\s/i.test(policy)) {
+      headers.set("Content-Security-Policy", policy + "; img-src " + url.origin + iconPath);
+    }
+    const init = {headers, status:response.status, statusText:response.statusText};
+    if (typeof HTMLRewriter !== "undefined") {
+      let inserted = false;
+      return new HTMLRewriter().on("title",{element(title) {
+        if (!inserted) title.before(markup,{html:true});
+        inserted = true;
+      }}).transform(new Response(response.body, init));
+    }
+    const body = await response.text();
+    return new Response(body.replace(/<title>/i, tag => markup + tag), init);
   }};
 }

@@ -24,6 +24,7 @@ test("thumbnail and favicon serve the original bytes with public GET, HEAD and c
   for (const [path,file,type] of [
     ["/media/one-platform-next-move.jpg","one-platform-next-move.jpg","image/jpeg"],
     ["/favicon.ico","favicon.ico","image/x-icon"],
+    ["/media/one-platform-icon-64.png","one-platform-icon-64.png","image/png"],
   ]) {
     const url = "https://app.oneplatformcareers.com" + path;
     const bytes = await readFile(new URL("../public/"+file,import.meta.url));
@@ -37,5 +38,19 @@ test("thumbnail and favicon serve the original bytes with public GET, HEAD and c
     assert.equal(await head.text(),"");
     const cached = await worker.fetch(new Request(url,{headers:{"If-None-Match":get.headers.get("etag")}}), {});
     assert.equal(cached.status,304);
+  }
+});
+
+test("the browser icon is present on auth and support pages and stays separate from public share metadata", async () => {
+  const origin = "https://app.oneplatformcareers.com";
+  const path = "/media/one-platform-icon-64.png";
+  for (const route of ["/login", "/register", "/confirm-email", "/privacy", "/support"]) {
+    const response = await worker.fetch(new Request(origin+route), {});
+    assert.ok((await response.text()).includes(`rel="icon" type="image/png" sizes="64x64" href="${path}"`),route);
+    if (["/login","/register"].includes(route)) {
+      const policy = response.headers.get("Content-Security-Policy");
+      assert.ok(policy.includes("default-src 'none'"));
+      assert.ok(policy.includes("img-src "+origin+path));
+    }
   }
 });

@@ -133,6 +133,17 @@ function setup(country="india"){
   const request=(path,body,headers={},method=body?"POST":"GET")=>worker.fetch(new Request("https://local.example"+path,{method,headers:{cookie:"__Host-role-desk-session="+token,origin:"https://local.example",...headers},body:typeof body==="string"?body:JSON.stringify(body)}),env);
   return {request,db,env};
 }
+
+test("signed-in home and profile declare the site icon without publishing share metadata",async()=>{
+  const {request}=setup();
+  for(const path of ["/home","/profile"]){
+    const response=await request(path);
+    assert.equal(response.status,200);
+    const head=(await response.text()).split("</head>")[0];
+    assert.match(head,/<link rel="icon"[^>]+one-platform-icon-64\.png/);
+    assert.doesNotMatch(head,/property="og:/);
+  }
+});
 test("registered country stays fixed for offers and checkout across profile and visitor requests",async t=>{
   const provider=t.mock.method(globalThis,"fetch",()=>{throw Error("Unexpected payment request");});
   for(const [country,code,currency,terms,foreign] of [
