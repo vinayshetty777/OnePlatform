@@ -31,6 +31,7 @@ def pdf_text(page, pdf):
 def open_setup(page):
     page.locator("#editor-tab-setup").click()
     page.locator("#build-panel").evaluate("panel=>panel.open=true")
+    page.get_by_text("Build options",exact=True).evaluate_all("nodes=>nodes.forEach(node=>node.parentElement.open=true)")
 
 
 with worker() as (url, db), sync_playwright() as pw:

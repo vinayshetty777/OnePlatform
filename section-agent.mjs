@@ -210,7 +210,7 @@ export async function reviseSection(input,propose){
     }
   }
   if(propose){
-    try {collect(await propose(false));} catch {unavailable=true;}
+    try {collect(await propose(false));} catch (error){if(error?.name==="UsageLimitError")throw error; unavailable=true;}
   }
   function copyEdits(){
     return input.units.filter(u=>!approved.has(u.id)).flatMap(u=>{
@@ -226,7 +226,7 @@ export async function reviseSection(input,propose){
       const retry=await propose(true),firstRejected=rejected;
       rejected=false;collect(retry);
       if(!approved.size)rejected ||= firstRejected;
-    } catch {unavailable=true;}
+    } catch (error){if(error?.name==="UsageLimitError")throw error; unavailable=true;}
   }
   const edits=[...approved.values()].sort((a,b)=>a.id-b.id);
   return {edits,keptOriginal:rejected && edits.length<input.units.length,localIds,
@@ -364,16 +364,24 @@ export async function enhanceDocument(document, job, requestEdits, progress=()=>
     return entries.length ? s.title+": "+entries.join(", ") : s.title;
   })].filter(Boolean).join(" | ").slice(0,800);
   let changed=0,aiChanged=0,checked=0,skipped=0,keptOriginal=false,unavailable=false;
+  let busyMessage="";
   async function section(type,heading,items){
     const rows=sectionUnits(type,items);
     const eligible=rows.filter(row=>row.source.length<=16000);
     skipped+=rows.length-eligible.length;
     for(const references of sectionBatches(eligible)){
-      progress(heading);
+
       const units=references.map(({field,source,context},id)=>({id,field,source,context}));
       const alignment=draft.template==="sidebar"?(["skills","languages","certifications"].includes(type)?"Side column":"Main column"):"Single-column reading order";
       const input={kind:"section",type,heading,alignment,documentContext,focus:lengthChoice==="1"?"concision":job.trim()?"relevance":"clarity",job,units};
-      const response=await requestEdits(input);
+      if(busyMessage)break;
+      let response;
+      try{response=await requestEdits(input);}
+      catch(error){
+        if(error.status!==429)throw error;
+        busyMessage=error.message;
+        break;
+      }
       const review=reviewSectionEdits(input,{edits:response?.edits});
       keptOriginal ||= response?.keptOriginal === true || review.keptOriginal;
       unavailable ||= response?.unavailable===true;
@@ -385,10 +393,16 @@ export async function enhanceDocument(document, job, requestEdits, progress=()=>
       checked+=units.length;
     }
   }
-  await section("summary","Summary",[draft]);
-  for(const block of draft.sections){
-    if(block.visible===false)continue;
-    await section(block.type,block.title,block.items||[block]);
+  const blocks=[{type:"summary",title:"Summary",items:[draft]},...draft.sections.filter(b=>b.visible!==false)];
+  let completed=0;
+  for(let offset=0;offset<blocks.length;offset+=3){
+    const results=await Promise.allSettled(blocks.slice(offset,offset+3).map(async block=>{
+      progress(block.title,completed,blocks.length);
+      await section(block.type,block.title,block.items||[block]);
+      progress(block.title,++completed,blocks.length);
+    }));
+    const failed=results.find(result=>result.status==="rejected");
+    if(failed)throw failed.reason;
   }
-  return {document:cleanResumeProse(draft),changed,aiChanged,checked,skipped,keptOriginal,unavailable};
+  return {document:cleanResumeProse(draft),changed,aiChanged,checked,skipped,keptOriginal,unavailable,busyMessage};
 }

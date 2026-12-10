@@ -4,7 +4,7 @@ export function documentLanguage(value) {
   if (typeof value !== "string" || value.length>64 || !/^[a-z]{2,3}(?:-[a-z\d]{2,8})*$/i.test(value)) return "";
   try {
     const locale = new Intl.Locale(value);
-    return ["und","mul","zxx","mis"].includes(locale.language) || locale.toString()!==locale.baseName ? "" : locale.baseName;
+    return ["und","mul","zxx","mis"].includes(value.split("-")[0].toLowerCase()) || locale.toString()!==locale.baseName ? "" : locale.baseName;
   } catch { return ""; }
 }
 

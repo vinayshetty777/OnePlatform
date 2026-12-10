@@ -61,3 +61,10 @@
 @media(max-width:780px){.guide-hero{grid-template-columns:1fr;gap:18px}.guide-intro :is(h1,h2){max-width:22ch}}
 @media(max-width:480px){.guide-hero{padding:18px;border-radius:15px}.guide-paper{min-height:145px}.guide-switch span{min-height:40px}}
 @media(prefers-reduced-motion:no-preference){.guide-paper,.guide-prices{animation:guide-in .18s ease-out}.guide-switch span{transition:background .16s,color .16s}@keyframes guide-in{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}}
+
+#preview-build{display:grid;gap:.8rem;max-width:36rem}
+#preview-build label,#preview-build textarea{display:block;width:100%}
+#preview-build input,#preview-build textarea{display:block;max-width:100%;margin-top:.25rem;padding:.55rem;font:inherit}
+#preview-build button,#preview-upgrade{justify-self:start;padding:.65rem 1rem}
+#preview-build[hidden]{display:none}
+#free-result:not(:empty){background:white;padding:clamp(1rem,4vw,3rem);margin-block:1rem;overflow-wrap:anywhere}

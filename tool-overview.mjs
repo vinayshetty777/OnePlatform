@@ -76,10 +76,11 @@ export function renderPricing(country,{signedIn=false}={}){
 
 export function renderOverview(path,{country,signedIn}){
   const tool=tools[path];
+  const preview=path!=="/enhance-cv"?"":signedIn?'<section><h2>Preview one tailored résumé</h2><form id="preview-build"><label>Upload CV <input type="file" accept=".pdf,.docx,.txt" required></label><p>Use a text PDF, including a LinkedIn export, DOCX or TXT. Scanned PDFs need text recognition first.</p><label>Job link <input type="url" name="url"></label><details><summary>Paste the job description</summary><textarea name="job"></textarea></details><button>Build preview</button></form><p id="preview-message" role="status"></p><article id="free-result"></article><a hidden id="preview-upgrade" href="/plans">Unlock PDF download with Pro</a></section><script type="module" src="/cv-assets/preview-build.js"></script>':'<a href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>';
   const hero=`<div class="guide-hero"><div class="guide-intro"><p class="guide-name">${tool.name}</p>
     <h1>${tool.headline}</h1><p>${tool.description}</p></div>
     <div class="guide-example"><div class="guide-example-head"><span>${tool.example}</span>
     ${radioGroup(tool.example+" view","sample",tool.views.map((v,i)=>[String(i),v]),String(tool.initial))}</div>
     ${tool.samples.map((s,i)=>`<div class="guide-paper" data-sample="${i}">${s}</div>`).join("")}</div></div>`;
-  return `<section class="tool-guide" data-tone="${tool.tone}">${hero}${renderPricing(country,{signedIn})}</section>`;
+  return `<section class="tool-guide" data-tone="${tool.tone}">${preview}${hero}${renderPricing(country,{signedIn})}</section>`;
 }

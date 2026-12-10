@@ -199,6 +199,22 @@ let resume;
 {
   const loaded = await loadDocument("resume", localKey, migrateResume, emptyResume);
   resume = loaded.doc;
+  if(enhanceMode && !location.search && loaded.synced){
+    const response=await fetch("/api/resume-preview").catch(()=>null);
+    if(response?.ok){
+      const {document}=await response.json();
+      if(document){
+        const preview=migrateResume(document);
+        if(!resume.sampleSeen && !resume.summary && !Object.values(resume.personal).some(Boolean) && !resume.sections.some(section=>section.text || section.items?.length)){
+          resume=preview;saver(resume);
+        }else{
+          const button=h("button",{type:"button",class:"ghost"},"Download my free preview as PDF");
+          $("download-pdf").after(button);
+          button.onclick=()=>downloadPdf(preview,button);
+        }
+      }
+    }
+  }
   $("build-pages").value = resume.lengthChoice || "auto";
   const hasContent = Boolean(resume.summary || Object.values(resume.personal).some(Boolean) ||
     resume.sections.some(section => section.text || section.items?.length));
@@ -1483,6 +1499,68 @@ async function openPagePreview() {
     if(generation===previewGeneration) $("preview-count").textContent="Could not preview pages. "+error.message;
   }
 }
+const pdfLibraries=new Map();
+function loadPdfLibrary(name){
+  if(!pdfLibraries.has(name)){
+    const loaded=new Promise((resolve,reject)=>{
+      const script=document.createElement("script");
+      script.src="/cv-assets/"+name+".js";
+      script.onload=resolve;
+      script.onerror=()=>reject(Error("Could not load the PDF tools. Try again."));
+      document.head.append(script);
+    }).catch(error=>{pdfLibraries.delete(name);throw error;});
+    pdfLibraries.set(name,loaded);
+  }
+  return pdfLibraries.get(name);
+}
+$("download-pdf").onclick=()=>downloadPdf(resume,$("download-pdf"));
+async function downloadPdf(documentToExport,button){
+  if(isBlank(documentToExport)){ $("notice").textContent="Add résumé details before downloading.";return; }
+  button.disabled=true;
+  const frame=document.createElement("iframe");
+  frame.className="length-measure";
+  frame.setAttribute("aria-hidden","true");
+  document.body.append(frame);
+  try{
+    $("notice").textContent="Preparing PDF…";
+    const current=documentToExport===resume;
+    if(current)renderPreview();
+    const markup=current?$("sheet").innerHTML:renderResumeHtml(documentToExport);
+    await Promise.all([loadPdfLibrary("jspdf"),loadPdfLibrary("html2canvas"),paginate(frame,markup,documentToExport.settings.paper,"Résumé")]);
+    const pdf=new window.jspdf.jsPDF({unit:"pt",format:documentToExport.settings.paper==="letter"?"letter":"a4",compress:true});
+    const pages=[...frame.contentDocument.querySelectorAll(".pagedjs_page")];
+    const w=pdf.internal.pageSize.getWidth(),height=pdf.internal.pageSize.getHeight();
+    for(const [index,page] of pages.entries()){
+      if(index)pdf.addPage();
+      const bounds=page.getBoundingClientRect(),scale=w/bounds.width;
+      const canvas=await window.html2canvas(page,{backgroundColor:"#ffffff",scale:2,logging:false});
+      pdf.addImage(canvas,"PNG",0,0,w,height);
+      canvas.width=0;
+      const walker=frame.contentDocument.createTreeWalker(page,NodeFilter.SHOW_TEXT);
+      const range=frame.contentDocument.createRange();
+      while(walker.nextNode()){
+        const node=walker.currentNode,text=node.textContent.trim();
+        if(!text)continue;
+        range.selectNodeContents(node);
+        const box=range.getBoundingClientRect();
+        if(!box.width || !box.height)continue;
+        pdf.setFontSize(parseFloat(frame.contentWindow.getComputedStyle(node.parentElement).fontSize)*scale);
+        // ActualText carries the original Unicode into the searchable PDF layer.
+        const utf16=text.split("").map(c=>c.charCodeAt(0).toString(16).padStart(4,"0")).join("");
+        pdf.internal.write("/Span << /ActualText <FEFF"+utf16+"> >> BDC");
+        pdf.text(text,(box.left-bounds.left)*scale,(box.top-bounds.top)*scale,{baseline:"top",renderingMode:"invisible"});
+        pdf.internal.write("EMC");
+      }
+      for(const link of page.querySelectorAll("a[href]")){
+        const box=link.getBoundingClientRect();
+        pdf.link((box.left-bounds.left)*scale,(box.top-bounds.top)*scale,box.width*scale,box.height*scale,{url:link.href});
+      }
+    }
+    pdf.save((documentToExport.personal.name || "Résumé")+" - Resume.pdf");
+    $("notice").textContent="PDF ready.";
+  }catch(error){$("notice").textContent="PDF download failed. "+error.message;}
+  finally{frame.remove();button.disabled=false;}
+};
 $("preview-pages").onclick=openPagePreview;
 $("preview-print").onclick=()=>$("preview-frame").contentWindow.print();
 $("preview-close").onclick=()=>$("page-dialog").close();
@@ -1719,26 +1797,35 @@ async function fitBuildLength(full, job, choice) {
 
 async function enhanceBuild(doc, job, status, choice) {
   if (!$("build-ai").checked) return "";
-  const result=await enhanceDocument(doc,job,askAi,heading=>{
+  const result=await enhanceDocument(doc,job,askAi,(heading,completed,total)=>{
+    const bar=$('build-progress');bar.hidden=false;bar.max=total;bar.value=completed;
     status.textContent="Enhancing "+heading+"…";
   },choice);
   Object.assign(doc,result.document);
   if(result.aiChanged)markAgentTuned(doc,job);
   return "Reviewed "+result.checked+" lines and applied "+result.changed+" evidence-checked edits." +
+    (result.busyMessage?" "+result.busyMessage+" Remaining sections kept their wording.":"")+
     (result.unavailable?" AI was unavailable for part of the review.":"")+
     (result.skipped?" Split "+result.skipped+" oversized paragraphs to review them too.":"")+
     (result.keptOriginal ? " Original wording was kept where a suggestion failed the evidence or length checks." : "");
 }
 
 $("build").onclick = async () => {
-  $("build").disabled = true;
+  const main=document.querySelector("main.studio");
+  $("build").disabled=true;
+  main.inert=true;
+  main.setAttribute("aria-busy","true");
   try {
+    if(!$("build-job").value.trim() && $("job-url").value.trim())await $("fetch-job").onclick();
     await buildFromSource();
   } catch (error) {
     renderPreview();
     $("build-status").textContent = error.message || "Could not build this résumé.";
   } finally {
-    $("build").disabled = false;
+    main.inert=false;
+    main.removeAttribute("aria-busy");
+    $("build").disabled=false;
+    $("build-progress").hidden=true;
   }
 };
 
@@ -1810,6 +1897,9 @@ async function buildFromSource() {
     "%, with " + (keywordCoverage(resumeText(resume),jobText,{resume,sourceCv:cvText})?.percent ?? built.coverage) + "% of the job's keywords.";
   if (length.shortened) summary += " Lower-priority detail was condensed. The full source is saved with this project.";
   if (aiSummary) summary += " " + aiSummary;
+  const missing=keywordCoverage(resumeText(resume),jobText,{resume,sourceCv:cvText})?.missing || [];
+  if(missing.length)summary+=" Missing posting keywords (add only if accurate): "+missing.join(", ")+".";
+  $("change-review").open=true;
   summary+=mapping;
   atsBefore = previous;
   atsBeforeProject = previousProject;
@@ -1894,6 +1984,12 @@ function setupEditorNavigation() {
   $("build-job").rows=4;
   build.querySelector("#portrait-controls + .hint").hidden=true;
   $("style-picker").after($("portrait-controls"));
+  if(enhanceMode){
+    const extra=h("details",{class:"review-fold"},h("summary",{},"Build options"));
+    layout.before(extra);
+    for(const node of [layout,preferences,$("length-hint"),build.querySelector('label[for="build-source"]'),$("build-source"),$("build-source-hint"),build.querySelector('label[for="build-title"]'),$("build-title")])extra.append(node);
+    $("build").parentElement.after(extra);
+  }
   if(!enhanceMode){
     const start=h("button",{type:"button",class:"ghost"},"Write my résumé");
     $("editor-tools-setup").prepend(start);
@@ -1925,16 +2021,37 @@ for (const link of document.querySelectorAll(".tabs a")) {
 }
 if (enhanceMode) {
   document.title = "Enhance CV | One Platform";
+  buildPanel.open=true;
   // The job description is entered in the build panel just above the ATS check, so the ATS box is not repeated.
   $("ats-job-field").hidden = true;
   $("ats-panel").querySelector(".hint").textContent = "One Platform estimates the match using keywords, job title, standard sections, contact details and layout, achievement bullets, and length.";
 } else {
   buildPanel.open = false;
+  if(!location.search){editorNav.select("edit");$("contact-panel").open=true;}
 }
 
 
 
 function rebuildAll() {
+  const cuts=$("length-cuts");
+  cuts.replaceChildren();
+  if(resume.lengthChanges?.length){
+    cuts.append(h("h3",{},"Cut for length"));
+    for(const change of resume.lengthChanges){
+      const section=resume.sections.find(s=>s.id===change.section);
+      const text=change.omitted?Object.values(change.omitted).filter(v=>typeof v==="string" && v!==change.omitted.reviewId).join(" · "):change.full;
+      const restore=h("button",{type:"button"},"Restore");
+      restore.onclick=()=>{
+        const others=resume.lengthChanges.filter(c=>c!==change);
+        resume.lengthChanges=[change];
+        restoreLengthChanges(resume);
+        resume.lengthChanges=others;
+        rebuildAll();
+        refresh({structure:true});
+      };
+      cuts.append(h("section",{},h("strong",{},section?.title || "Summary"),h("p",{},text),restore));
+    }
+  }
   $("ats-status").textContent="";
   $("ats-exact").removeAttribute("aria-invalid");
   $("ats-applied").hidden=true;

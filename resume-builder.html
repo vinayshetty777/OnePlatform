@@ -46,7 +46,7 @@ __PLATFORM_MENU__
       <p class="hint">Paste your CV text and the job description, or the text of the posting. The builder detects the job's field, tailors your existing wording to its requirements, and picks a one- or two-page layout. It does not add experience you do not have.</p>
       <div id="cv-inputs">
         <label for="cv-file">Upload your CV (PDF, DOCX or TXT, up to 5 MB)</label>
-        <input id="cv-file" type="file" accept=".pdf,.docx,.txt">
+        <p class="hint">A LinkedIn profile exported as a text PDF works here. For a scanned CV, use text recognition (OCR) first or paste its text below.</p><input id="cv-file" type="file" accept=".pdf,.docx,.txt">
         <label for="cv-text">Or paste your CV text</label>
         <textarea id="cv-text" rows="7" placeholder="Paste your CV here"></textarea>
         <label for="build-name">Name to print on your résumé</label>
@@ -72,8 +72,8 @@ __PLATFORM_MENU__
       <output id="source-match" class="source-match" aria-live="polite"></output>
       <label style="font-weight:500"><input id="build-ai" type="checkbox" checked style="width:auto;margin-right:.35rem">Enhance every populated section with AI and apply verified edits</label>
       <div class="toolbar"><button id="build" type="button">Build resume</button></div>
-      <details id="change-review" class="cv-review" hidden><summary>Review the top three tailoring changes</summary><div id="change-list"></div></details>
-      <p id="build-status" class="status" role="status"></p>
+      <div id="length-cuts"></div><details id="change-review" class="cv-review" hidden><summary>What changed · review edits and restore omitted entries</summary><div id="change-list"></div></details>
+      <progress id="build-progress" aria-label="Résumé sections reviewed" hidden></progress><p id="build-status" class="status" role="status"></p>
       <button id="edit-built-resume" type="button" class="ghost" hidden>Edit résumé sections</button>
     </details>
     <details id="ats-panel" class="pane-section">
@@ -226,7 +226,7 @@ __PLATFORM_MENU__
       <button id="undo-detail" type="button" class="ghost" hidden>Undo detail change</button>
       <button id="preview-pages" type="button" class="ghost">Preview PDF pages</button>
       <button id="prep-from-resume" type="button" class="ghost no-print">Interview prep</button>
-      <button id="print" type="button">Print or save as PDF</button>
+      <button id="download-pdf" type="button">Download PDF</button><button id="print" type="button">Print or save as PDF</button>
       <button id="download-docx" type="button" class="ghost">Download Word (.docx)</button>
       <span id="save-status" class="status" role="status"></span>
     </div>

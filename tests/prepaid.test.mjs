@@ -9,6 +9,17 @@ import {offer,accessEnd,enabled} from "../prepaid.mjs";
 import {reserveCall,flushAlerts,mailEvent} from "../service-ops.mjs";
 import {reconcilePayments} from "../prepaid.mjs";
 
+test("AI account and platform allowances reserve together",async()=>{
+  const {env}=setup();
+  const budget={...env,AI_DAILY_CALL_LIMIT:"3",AI_USER_DAILY_CALL_LIMIT:"2"};
+  const request=aiAccount=>reserveCall({...budget,aiAccount},"ai");
+  const results=await Promise.allSettled([request("first"),request("first"),request("first")]);
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,2);
+  await request("second");
+  await assert.rejects(request("second"),/limit/);
+  const row=await env.DB.prepare("SELECT calls FROM service_usage WHERE service=?").bind("ai:second").first();
+  assert.equal(row.calls,1);
+});
 test("24 concurrent signed-in customers share a hard AI budget and retain individual account access",async t=>{
   const {db,env}=setup();
   Object.assign(env,{AI_DAILY_CALL_LIMIT:"12",JOB_API_DAILY_CALL_LIMIT:"8",OPS_MONITORING:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
@@ -95,9 +106,9 @@ test("free display deducts ten points with a floor of zero",()=>{
 });
 
 test("upfront catalog and calendar terms",()=>{
-  assert.deepEqual([1,4,8,12].map(m=>offer("IN",m).amount),[39900,139600,255200,358800]);
+  assert.deepEqual([1,3,6].map(m=>offer("IN",m).amount),[39900,104700,191400]);
   assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[200,4497,7794]);
-  assert.equal(offer("IN",6),null);
+  for(const months of [4,8,12]) assert.equal(offer("IN",months),null);
   assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
 });
 test("global account migration preserves identity, sessions, contacts and previous plan purchases",()=>{
@@ -148,7 +159,7 @@ test("registered country stays fixed for offers and checkout across profile and 
   const provider=t.mock.method(globalThis,"fetch",()=>{throw Error("Unexpected payment request");});
   for(const [country,code,currency,terms,foreign] of [
     ["germany","DE","EUR",[1,3,6],"IN"],
-    ["india","IN","INR",[1,4,8,12],"DE"],
+    ["india","IN","INR",[1,3,6],"DE"],
     ["us","INTL","EUR",[1,3,6],"DE"],
     ["gh","INTL","EUR",[1,3,6],"IN"],
     ["jp","INTL","EUR",[1,3,6],"DE"],
@@ -300,9 +311,9 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
   assert.equal((await (await request("/api/offers")).json()).upiAvailable,false);
   if(market!=="IN")env.STRIPE_INDIA_UPI_CONFIGURATION="pmc_IndiaFixture";
   assert.equal((await (await request("/api/offers")).json()).upiAvailable,false);
-  const months=india?4:3, {amount,currency}=offer(market,months);
+  const months=legacy?4:3, {amount,currency}=legacy?{amount:139600,currency:"INR"}:offer(market,months);
   if(legacy){
-    db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,payment_provider) VALUES(?,?,'IN',4,?,'INR',?,'razorpay')")
+    db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,payment_provider,provider_id) VALUES(?,?,'IN',4,?,'INR',?,'razorpay','plink_1')")
       .run(id,createHash("sha256").update("u").digest("hex"),amount,Date.now());
   }
   db.prepare("INSERT INTO account_contacts(user_id,email) VALUES(?,?)").run("u","buyer@example.com");
@@ -315,7 +326,7 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
       assert.deepEqual(mail.to,["buyer@example.com"]);
       assert.equal(opts.headers["Idempotency-Key"],"pro-confirmation-"+id);
       assert.ok(mail.text.includes(months+(market==="DE"?" Monate":" months")));
-      if(india)assert.match(mail.text,/₹1,396/);
+      if(india)assert.match(mail.text,legacy?/₹1,396/:/₹1,047/);
       if(market==="INTL")assert.match(mail.text,/€44\.97/);
       assert.equal(mail.from,"One Platform <notifications@mail.oneplatformcareers.com>");
       assert.equal(mail.reply_to,"support@oneplatformcareers.com");
@@ -335,7 +346,7 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
     }
     return Response.json(obj());
   });
-  assert.equal((await request("/api/checkout",{market,months,id,amount:1})).status,200);
+  assert.equal((await request("/api/checkout",{market,months,id,amount:1})).status,legacy?400:200);
   assert.equal((await (await request("/api/offers?order="+id)).json()).active,false);
   assert.equal(emails,0);
   payment=true;
@@ -350,7 +361,7 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
   assert.equal(before.active,true);
   assert.deepEqual(before.offers,[]);
   assert.equal((await request("/plans?market="+market+"&months="+months)).headers.get("location"),"https://local.example/home");
-  assert.equal((await request("/api/checkout",{market,months,id:randomUUID()})).status,409);
+  assert.equal((await request("/api/checkout",{market,months:3,id:randomUUID()})).status,409);
   assert.equal(before.receipt.emailStatus,"sent");assert.equal(before.receipt.amount,amount);
   assert.equal((await request(hook,event,signed)).status,200);
   assert.equal((await (await request("/api/offers")).json()).until,before.until);
@@ -358,7 +369,7 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
   assert.equal(emails,1);
   db.prepare("UPDATE prepaid_orders SET paid=1").run();
   assert.equal((await request("/api/jobs")).status,402);
-  assert.equal((await (await request("/api/offers")).json()).offers.length,india?4:3);
+  assert.equal((await (await request("/api/offers")).json()).offers.length,3);
 });
 test("OpenAI cover drafting checks quotes and separately reviews the candidate claims before releasing a letter",async t=>{
   const {request,db,env}=setup();

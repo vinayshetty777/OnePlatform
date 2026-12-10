@@ -6,7 +6,7 @@ import {countryNames} from "./countries.mjs";
 
 const euroRates={1:200,3:1499,6:1299};
 export const markets = {
-  IN:{country:"india",name:"India",currency:"INR", rates:{1:39900,4:34900,8:31900,12:29900}},
+  IN:{country:"india",name:"India",currency:"INR", rates:{1:39900,3:34900,6:31900}},
   DE:{country:"germany",name:"Germany",currency:"EUR",rates:euroRates},
   INTL:{name:"International",currency:"EUR",rates:euroRates}
 };

@@ -13,10 +13,25 @@ export async function reserveCall(env,service) {
   if(raw===undefined)return;
   const limit=Number(raw);
   if(!env.DB || !Number.isSafeInteger(limit) || limit<0)throw Error("Invalid service limit configuration");
-  const count=await env.DB.prepare(`INSERT INTO service_usage(day,service,calls)
-    SELECT date('now'),?,1 WHERE ?>0
-    ON CONFLICT(day,service) DO UPDATE SET calls=calls+1 WHERE calls<?
-    RETURNING calls`).bind(service,limit,limit).first();
+  let count;
+  if(service==="ai" && env.aiAccount && env.AI_USER_DAILY_CALL_LIMIT){
+    const allowance=Number(env.AI_USER_DAILY_CALL_LIMIT);
+    if(!Number.isSafeInteger(allowance) || allowance<1)throw Error("Invalid account allowance");
+    // Reserve both slots in one SQLite statement so an exhausted pool cannot consume the other allowance.
+    const rows=await env.DB.prepare(`WITH budgets(name,cap) AS (VALUES ('ai',?),(?,?))
+      INSERT INTO service_usage(day,service,calls)
+      SELECT date('now'),name,1 FROM budgets WHERE NOT EXISTS (
+        SELECT 1 FROM budgets b LEFT JOIN service_usage u ON u.day=date('now') AND u.service=b.name
+        WHERE COALESCE(u.calls,0)>=b.cap)
+      ON CONFLICT(day,service) DO UPDATE SET calls=calls+1 RETURNING service,calls`)
+      .bind(limit,"ai:"+env.aiAccount,allowance).all();
+    count=rows.results.find(row=>row.service==="ai");
+  }else{
+    count=await env.DB.prepare(`INSERT INTO service_usage(day,service,calls)
+      SELECT date('now'),?,1 WHERE ?>0
+      ON CONFLICT(day,service) DO UPDATE SET calls=calls+1 WHERE calls<?
+      RETURNING calls`).bind(service,limit,limit).first();
+  }
   if(!count){
     if(limit===0)console.warn("Provider disabled by daily limit",service);
     throw new UsageLimitError(service);

@@ -47,6 +47,7 @@ with worker() as (url, db), sync_playwright() as pw:
     page.locator("#import-review").evaluate("e=>e.open=true")
     page.locator("#import-fields section").filter(has=page.get_by_role("heading",name="Outreach")).get_by_role("checkbox").uncheck()
     page.locator("#build-name").fill("Renée M.")
+    page.get_by_text("Build options", exact=True).click()
     page.locator("#build-title").fill("Reporting Analyst")
     page.locator("#build-job").fill(job)
     page.locator("#build").click()

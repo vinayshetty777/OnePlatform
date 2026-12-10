@@ -18,7 +18,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         baseline = cards.first
         expect(baseline.locator("s, .guide-saving")).to_have_count(0)
         expect(baseline.locator(".guide-reference")).to_have_text("Standard monthly rate")
-        pct = ["12.5%", "20.1%", "25.1%"] if market == "IN" else []
+        pct = ["12.5%", "20.1%"] if market == "IN" else []
         monthly = {"IN": "₹399", "INTL": "€2.00", "DE": "2,00 €"}[market]
         expect(baseline.locator(".guide-total")).to_have_text(monthly + " paid upfront")
         if market != "IN":
@@ -28,13 +28,13 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
             expect(card.locator(".guide-saving")).to_have_text("Save " + discount)
             expect(card.locator("s")).to_have_text(baseline.locator(".guide-rate strong").inner_text())
         best = cards.last
-        expect(best.locator(".guide-total")).to_contain_text({"IN":"₹3,588", "INTL":"€77.94", "DE":"77,94"}[market])
-        expect(best.locator(".guide-difference")).to_contain_text("₹1,200" if market == "IN" else "No automatic renewal")
+        expect(best.locator(".guide-total")).to_contain_text({"IN":"₹1,914", "INTL":"€77.94", "DE":"77,94"}[market])
+        expect(best.locator(".guide-difference")).to_contain_text("₹480" if market == "IN" else "No automatic renewal")
 
     def assert_prices(market):
         expect(page.locator(".guide-prices")).to_have_count(1)
         expect(page.locator(".guide-prices")).to_have_attribute("data-market", market)
-        expect(page.locator(".guide-plan")).to_have_count(4 if market == "IN" else 3)
+        expect(page.locator(".guide-plan")).to_have_count(3)
         expect(page.locator(".guide-prices")).not_to_contain_text("€" if market == "IN" else "₹")
         assert_savings(market, page.locator(".guide-plan"))
 
@@ -77,14 +77,14 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         page.locator('.guide-example input:not(:checked)').check()
         assert preview.inner_html() != before
         assert_prices("IN")
-        expect(page.locator(".guide-plan:visible")).to_have_count(4)
-        expect(page.locator(".guide-plan:visible").nth(2)).to_contain_text("8 months")
-        expect(page.locator(".guide-plan:visible").nth(2)).to_contain_text("2,552")
+        expect(page.locator(".guide-plan:visible")).to_have_count(3)
+        expect(page.locator(".guide-plan:visible").nth(2)).to_contain_text("6 months")
+        expect(page.locator(".guide-plan:visible").nth(2)).to_contain_text("1,914")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not page.locator("#cv-text,#job-search,#signout").count()
-    page.get_by_role("link", name="Review 8-month plan in India").click()
+    page.get_by_role("link", name="Review 6-month plan in India").click()
     assert urlparse(page.url).path == "/login"
-    assert parse_qs(urlparse(page.url).query)["next"] == ["/plans?market=IN&months=8"]
+    assert parse_qs(urlparse(page.url).query)["next"] == ["/plans?market=IN&months=6"]
     page.goto(base + "/register")
     expect(page.locator("#country")).to_have_value("india")
 
@@ -107,7 +107,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     sign_in(page.context, base, db, "new-customer")
     page.goto(base + "/cover-letter")
     assert_prices("DE")
-    page.goto(base + "/plans?market=IN&months=8")
+    page.goto(base + "/plans?market=IN&months=6")
     expect(page.locator("#offers article")).to_have_count(3)
     assert_savings("DE", page.locator("#offers article"))
     expect(page.locator("#offers")).not_to_contain_text("₹")
