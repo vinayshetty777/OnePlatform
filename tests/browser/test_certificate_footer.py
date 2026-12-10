@@ -34,7 +34,7 @@ with worker() as (url, db), sync_playwright() as pw:
     upload = {"name":"badge.png","mimeType":"image/png","buffer":png}
     if "--live-issuer" not in sys.argv:
         page.route("**/api/certificate-image", lambda r: r.fulfill(body=png,content_type="image/png"))
-    rows = page.locator(".certificate-choice")
+    rows = page.locator("#certificate-options .certificate-choice")
     images = page.locator("#sheet .certificate-footer img")
     for i in [0,1]:
         rows.nth(i).get_by_label("Upload image").set_input_files(upload)
@@ -88,6 +88,27 @@ with worker() as (url, db), sync_playwright() as pw:
           count.push(ops.fnArray.filter(op=>[js.OPS.paintImageXObject,js.OPS.paintInlineImageXObject].includes(op)).length)}
         return count}""",pdf)
     assert image_counts==[2,2],image_counts
+    page.locator("#preview-close").click()
+    page.locator("#editor-tab-edit").click()
+    page.locator("#sections-panel > summary").click()
+    page.locator('#sections [data-section="cert"] > details > summary').click()
+    inline = page.locator("#entry-certificate-options")
+    inline.get_by_label("Badge placement").select_option("header")
+    last = inline.locator(".certificate-choice").nth(2)
+    last.get_by_role("button",name="Remove image").click()
+    last.get_by_label("Upload image").set_input_files(upload)
+    expect(page.locator("#sheet .credential-badges img")).to_have_count(2)
+    expect(last.get_by_role("checkbox")).to_be_checked()
+    with page.expect_download() as downloaded:
+        page.locator("#download-docx").click()
+    with ZipFile(downloaded.value.path()) as archive:
+        document=ET.fromstring(archive.read("word/document.xml"))
+        assert len(document.findall(".//{*}tbl/{*}tr/{*}tc//{*}blip"))==2
+        assert "word/footer1.xml" not in archive.namelist()
+    page.locator("#preview-pages").click()
+    expect(page.locator("#preview-print")).to_be_enabled(timeout=30000)
+    expect(pages.first.locator(".credential-badges img")).to_have_count(2)
+    expect(pages.nth(1).locator(".credential-badges img")).to_have_count(0)
     assert not errors,errors
     browser.close()
 print("Verified certificate uploads, issuer lookup, three-image limit, selection, reload, two PDF pages and Word footer.")

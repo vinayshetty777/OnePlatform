@@ -466,6 +466,10 @@ iframe.length-measure{width:216mm;height:300mm;border:0}
 .doc.selected-font h1,.doc.selected-font h2{font-family:inherit}
 .doc .certificate-footer{display:flex;direction:ltr;justify-content:flex-end;align-items:center;gap:2mm;break-inside:avoid}
 .doc .certificate-footer img{display:block;width:26mm;height:15mm;object-fit:contain}
+.doc .credential-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:3mm;break-inside:avoid}
+.doc .credential-heading>div:first-child{min-width:0;flex:1}
+.doc .credential-badges{display:flex;align-items:flex-start;max-width:42%;direction:ltr}
+.doc .credential-badges img{min-width:0;width:26mm;height:15mm;object-fit:contain}
 #sheet:has(.certificate-footer){position:relative;padding-bottom:25mm}
 #sheet .certificate-footer{position:absolute;bottom:5mm;right:15mm}
 .certificate-choice{padding:.65rem 0;border-bottom:1px solid var(--line)}

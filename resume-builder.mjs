@@ -560,14 +560,21 @@ function renderItemFields(section, item) {
 
 function renderCertificates() {
   const section=resume.sections.find(s=>s.type==="certifications"), items=section?.items || [];
-  const status=$("certificate-status");
+  draw($("certificate-options"),$("certificate-status"),false);
+  const inline=$("entry-certificate-options");
+  if(inline)draw(inline,$("entry-certificate-status"),true);
+  function draw(container,status,inline){
+  const place=h("select",{},h("option",{value:"header"},"Top right of first page"),h("option",{value:"footer"},"Bottom right of every page"));
+  const defaultPlace=resume.settings.certificatePlacement || (items.some(i=>i.badge?.image) || !inline?"footer":"header");
+  place.value=defaultPlace;
+  place.onchange=()=>{resume.settings.certificatePlacement=place.value;renderCertificates();refresh();};
   const choices=items.filter(item=>item.name.trim()).map(item=>{
     const show=h("input",{type:"checkbox",checked:item.badge?.shown===true});
     const file=h("input",{type:"file",accept:"image/png,image/jpeg,image/webp"});
     const existingLink=[item.link,item.issuer,item.name].filter(Boolean).join(" ").match(/https:\/\/[^\s<>"]+/i)?.[0];
     const link=h("input",{type:"url",placeholder:"https://…",value:item.badge?.url||existingLink||""});
     const thumb=item.badge?.image ? h("img",{src:item.badge.image,alt:"",class:"certificate-thumb"}) : null;
-    const load=button("Get image from website",()=>attach(null,false),"ghost");
+    const load=button("Get image from website",()=>attach(null,inline),"ghost");
     const live=()=>file.isConnected && resume.sections.includes(section) && section.items.includes(item);
     async function attach(upload,display) {
       if(file.disabled)return;
@@ -587,26 +594,28 @@ function renderCertificates() {
         if(!live())return;
         if(!item.badge?.image && items.filter(i=>i.badge?.image).length>=3)throw Error("Remove an attached image before adding a fourth.");
         item.badge={image,url:upload?"":link.value,shown:display || item.badge?.shown===true};
-        status.textContent=item.badge.shown?"Image added to the footer.":"Image ready. Select it to show it in the footer.";
+        resume.settings.certificatePlacement??=place.value;
+        status.textContent=item.badge.shown?"Image added to your résumé.":"Image ready. Select it to show it on your résumé.";
         renderCertificates();refresh();
       }catch(error){if(live())status.textContent=error instanceof TypeError?"The website did not share its image. Upload the image file instead.":error.message;}
       finally{if(live()){file.disabled=link.disabled=show.disabled=load.disabled=false;file.value="";show.checked=item.badge?.shown===true;}}
     }
-    file.onchange=()=>{if(file.files[0])attach(file.files[0],false);};
+    file.onchange=()=>{if(file.files[0])attach(file.files[0],inline);};
     show.onchange=()=>{
       if(show.checked && !item.badge?.image){
         if(link.value.trim())attach(null,true);
         else {show.checked=false;status.textContent="Upload an image or enter the issuer link for "+item.name+".";link.focus();}
         return;
       }
-      if(item.badge){item.badge.shown=show.checked;refresh();}
+      if(item.badge){item.badge.shown=show.checked;renderCertificates();refresh();}
     };
     const remove=item.badge?.image && button("Remove image",()=>{delete item.badge;status.textContent="Image removed.";renderCertificates();refresh();},"ghost");
     return h("div",{class:"certificate-choice"},h("label",{class:"certificate-toggle"},show,thumb,item.name),
       h("label",{},"Issuer page or image link",link),load,h("label",{},"Upload image",file),remove);
   });
-  $("certificate-options").replaceChildren(...(section?.visible===false?[h("p",{class:"hint"},"Show the Certifications section to include its images.")]:
+  container.replaceChildren(h("label",{},"Badge placement",place),...(section?.visible===false?[h("p",{class:"hint"},"Show the Certifications section to include its images.")]:
     choices.length?choices:[h("p",{class:"hint"},"Add a named certification to choose its image.")]));
+  }
 }
 
 async function certificateThumbnail(blob) {
@@ -782,7 +791,7 @@ function renderSectionCard(section, index, count) {
         refresh({structure: true});
       }, "danger"),
     ),
-    formatControl,body,recover,sectionEditor(section.type,section),
+    formatControl,section.type==="certifications" && h("div",{},h("strong",{},"Certificate images"),h("div",{id:"entry-certificate-options"}),h("small",{id:"entry-certificate-status",role:"status"})),body,recover,sectionEditor(section.type,section),
   );
   {
     foldCard(card,section,"sections",sectionHandle,()=>section.title || def.label,()=>{
@@ -854,11 +863,11 @@ $("undo-detail").onclick = () => {
 };
 
 function renderSections() {
-  renderCertificates();
   const active=document.activeElement?.closest("#sections .outline-item");
   const focused=active && resume.sections.flatMap(s=>[s,...(s.items||[])]).find(model=>disclosureFor.get(model)===active);
   $("sections").replaceChildren(...resume.sections.map((section, index) =>
     renderSectionCard(section, index, resume.sections.length)));
+  renderCertificates();
   if (focused) disclosureFor.get(focused)?.firstElementChild.focus({preventScroll:true});
   const select = $("new-type");
   if (!select.options.length) {

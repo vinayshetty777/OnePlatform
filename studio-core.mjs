@@ -542,28 +542,30 @@ function formatSection(section, terms, labels, format) {
   return fmtSection(section.title, fmtLines(section.text).map(line => `<p>${leadOrEmphasis(line, terms)}</p>`).join(""));
 }
 
-function renderFormatHtml(resume, overrides = {}, continuation = false, footer="") {
+const badgeHeader=(header,badges)=>badges?'<div class="credential-heading"><div>'+header+'</div><div class="credential-badges">'+badges+'</div></div>':header;
+function renderFormatHtml(resume, overrides = {}, continuation = false, footer="",badges="") {
   const s = {...resume.settings, ...overrides};
   const terms = emphasisTerms(resume);
   const body = fmtSection(resumeLabels(resume).summary, resume.summary && "<p>"+emphasize(resume.summary,terms)+"</p>") +
     resume.sections.filter(section => section.visible).map(section => formatSection(section, terms, resumeLabels(resume),s.competencyFormat)).join("");
   return `<div${languageAttributes(resume.language)} class="doc fmt fmt-${esc(resume.template)}${continuation ? " resume-continuation" : ""}" style="${resumeFontStyle(s.font)}font-size:${Number(s.size) || 9.6}pt;line-height:${Number(s.leading) || 1.3}">` +
-    (continuation ? "" : portraitMasthead(formatHeader(resume),portraitTag(s),s)) + body + footer + "</div>";
+    (continuation ? "" : badgeHeader(portraitMasthead(formatHeader(resume),portraitTag(s),s),badges)) + body + footer + "</div>";
 }
 
 export function renderResumeHtml(resume, overrides = {}) {
   resume=printFields(cleanResumeProse(cloneResume(resume)));
   const badges=certificateBadges(resume);
-  const footer=badges.length ? '<footer class="certificate-footer" aria-label="Certification badges">'+
-    badges.map(i=>`<img alt="${esc(i.name)}" width="100" height="58" src="${i.badge.image}">`).join("")+'</footer>' : "";
+  const images=badges.map(i=>`<img alt="${esc(i.name)}" width="100" height="58" src="${i.badge.image}">`).join("");
+  const header=resume.settings.certificatePlacement==="header"?images:"";
+  const footer=!header && images?'<footer class="certificate-footer" aria-label="Certification badges">'+images+'</footer>':"";
   const cut = resume.settings.pages === 2 && resume.pageBreakBefore
     ? resume.sections.findIndex(section => section.id === resume.pageBreakBefore && section.visible) : -1;
-  return cut>=0 ? renderResumePart({...resume,sections:resume.sections.slice(0,cut)},overrides,false)+
-    renderResumePart({...resume,summary:"",sections:resume.sections.slice(cut)},overrides,true,footer) : renderResumePart(resume,overrides,false,footer);
+  return cut>=0 ? renderResumePart({...resume,sections:resume.sections.slice(0,cut)},overrides,false,"",header)+
+    renderResumePart({...resume,summary:"",sections:resume.sections.slice(cut)},overrides,true,footer) : renderResumePart(resume,overrides,false,footer,header);
 }
 
-function renderResumePart(resume, overrides, continuation, footer="") {
-  if (FORMAT_TEMPLATES.has(resume.template)) return renderFormatHtml(resume, overrides, continuation,footer);
+function renderResumePart(resume, overrides, continuation, footer="",badges="") {
+  if (FORMAT_TEMPLATES.has(resume.template)) return renderFormatHtml(resume, overrides, continuation,footer,badges);
   const p = resume.personal;
   const contact = contactItems(p).map(item => item.html);
   const visible = resume.sections.filter(s => s.visible);
@@ -583,7 +585,7 @@ function renderResumePart(resume, overrides, continuation, footer="") {
   const photo=portraitTag(s,resume.template==="studio");
   const header = (p.name ? `<h1>${esc(p.name)}</h1>` : "") + headline + `<p class="contact">${contact.join(" | ")}</p>`;
   return `<div${languageAttributes(resume.language)} class="doc resume tpl-${esc(resume.template)}${resumeFontStyle(s.font) ? " selected-font" : ""}${continuation ? " resume-continuation" : ""}" style="${resumeFontStyle(s.font)}--accent:${safeColor(s.accent)};font-size:${Number(s.size) || 10.5}pt;line-height:${Number(s.leading) || 1.35}">` +
-    (continuation ? "" : `<header class="rh${photo ? " portrait-header" : ""}" data-side="${s.portraitSide === "right" ? "right" : "left"}">${photo}${photo ? "<div>"+header+"</div>" : header}</header>`) + content + footer + "</div>";
+    (continuation ? "" : badgeHeader(`<header class="rh${photo ? " portrait-header" : ""}" data-side="${s.portraitSide === "right" ? "right" : "left"}">${photo}${photo ? "<div>"+header+"</div>" : header}</header>`,badges)) + content + footer + "</div>";
 }
 
 // Shows an ISO date from the date picker as "5 December 2026"; any other text is shown as typed.
@@ -2710,6 +2712,7 @@ export function resumeDocxXml(resume, urls = []) {
   if (p.headline) out.push(docxParagraph(run(p.headline, {size: 24, color: "333333"}), {align: "center", spaceAfter: 40}));
   const contact = [p.email, p.phone, p.location, ...String(p.links || "").split(/[\n|]/)].map(s => String(s || "").trim()).filter(Boolean);
   if (contact.length) out.push(docxParagraph(run(contact.join(" | "), {size: 19}), {align: "center", spaceAfter: 160}));
+  groupBadgeHeading(out,resume,out.length);
   if (String(resume.summary || "").trim()) {
     out.push(docxParagraph(run(resumeLabels(resume).summary), {style: "Heading1", keepNext: true}));
     out.push(docxParagraph(run(resume.summary)));
@@ -2865,6 +2868,16 @@ function imageRun(id,name,rel,width,height,shape="rect"){
   return '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><wp:extent cx="'+width+'" cy="'+height+'"/><wp:docPr id="'+id+'" name="'+xmlEscape(name)+'"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="'+xmlEscape(name)+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+rel+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+width+'" cy="'+height+'"/></a:xfrm><a:prstGeom prst="'+shape+'"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
 
+function groupBadgeHeading(paragraphs,resume,count){
+  if(resume.settings.certificatePlacement!=="header")return;
+  const badges=certificateBadges(resume);
+  if(!badges.length)return;
+  const runs=badges.map((item,i)=>imageRun(i+2,item.name,"cert"+(i+1),936000,540000)).join("");
+  const width=badges.length*1500;
+  const cell=(content,w)=>'<w:tc><w:tcPr><w:tcW w:w="'+w+'" w:type="dxa"/></w:tcPr>'+content+'</w:tc>';
+  const header=paragraphs.splice(0,count).join("") || "<w:p/>";
+  paragraphs.unshift('<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="'+(9800-width)+'"/><w:gridCol w:w="'+width+'"/></w:tblGrid><w:tr>'+cell(header,9800-width)+cell(docxParagraph(runs,{align:"right"}),width)+'</w:tr></w:tbl>');
+}
 function packResumeDocx(files,settings,badges=[]){
   const docRel="word/_rels/document.xml.rels", types="[Content_Types].xml";
   const relationship=(id,kind,target)=>'<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+kind+'" Target="'+target+'"/>';
@@ -2883,6 +2896,10 @@ function packResumeDocx(files,settings,badges=[]){
       embed(path,item.badge.image);
       rels.push(relationship(id,"image","media/"+path));
       runs.push(imageRun(i+2,item.name,id,936000,540000));
+    }
+    if(settings.certificatePlacement==="header"){
+      files[docRel]=files[docRel].replace("</Relationships>",rels.join("")+"</Relationships>");
+      return zipStore(files);
     }
     files["word/footer1.xml"]='<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'+runs.join('<w:r><w:t xml:space="preserve"> </w:t></w:r>')+'</w:p></w:ftr>';
     files["word/_rels/footer1.xml.rels"]='<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+rels.join("")+'</Relationships>';
@@ -3034,6 +3051,8 @@ function centredDocx(resume) {
       default: return para(blk, `${keep}${spacing(blk.gapBefore || 0, blk.gapAfter || 0)}`);
     }
   });
+  const firstBody=blocks.findIndex(b=>!["name","headline","contact"].includes(b.kind));
+  groupBadgeHeading(out,resume,firstBody<0?blocks.length:firstBody);
   const letter = paper === "letter";
   const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' + out.join("") +
