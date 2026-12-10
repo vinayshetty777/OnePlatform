@@ -17,6 +17,7 @@ const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8"))
   .replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
 const coreExports = ["SECTION_TYPES","RESUME_TEMPLATES","coverReference","jobStrengths","postingCompany","postingTitle","translateDoc","emptyResume","atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
 // Stop the build if the Worker calls a shared function that is not in the list above (it would fail at run time).
+coreExports.push("emptyCover","coverBlocks","postingAddress");
 const notBundled = [...new Set([...workerSource.matchAll(/StudioCore\.([A-Za-z_$][\w$]*)/g)].map(m => m[1]))].filter(name => !coreExports.includes(name));
 if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions missing from coreExports in build.mjs: " + notBundled.join(", "));
 const source = ["const StudioCore = (() => {", coreSource, "return {" + coreExports.join(", ") + "};", "})();", workerSource].join(String.fromCharCode(10));

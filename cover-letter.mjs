@@ -1,6 +1,6 @@
 import {documentLanguage,bindLanguagePicker} from "./document-language.mjs";
 import {
-  coverReference, postingTitle, coverPageFraction, COVER_TEMPLATES, emptyCover, migrateCover, migrateResume, parseCv, renderCoverHtml,
+  coverReference, coverBlocks, postingTitle, coverPageFraction, COVER_TEMPLATES, emptyCover, migrateCover, migrateResume, parseCv, renderCoverHtml,
   resumeText, keywordMatch, postingCompany, postingAddress,
 } from "/cv-assets/studio-core.js";
 import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, readLocal, extractCvDocument, applyPrintSize} from "/cv-assets/studio-ui.js";
@@ -62,6 +62,10 @@ try {
   if (account) storageKey = account.storageKey || "";
 } catch {}
 const linkedFromResume=new URLSearchParams(location.search).get("from")==="resume" && Boolean(applicationProject);
+if(storageKey && !location.search){
+  const recent=await fetch("/api/application?latest-cover=1",{headers:{"X-Workspace-Account":storageKey}}).then(r=>r.ok?r.json():null).catch(()=>null);
+  if(recent?.name)location.replace("/cover-letter?"+new URLSearchParams({project:recent.name,workspace:"1",from:"resume"}));
+}
 const localKey = storageKey && "studio:cover:" + storageKey+(applicationProject?"|"+applicationProject:"");
 const resumeLocalKey = storageKey && "studio:resume:" + storageKey;
 let coverFit = {fits: true};
@@ -125,7 +129,7 @@ function sampleForLength(mode) {
   const paragraphs = mode === "half" ? [opening, evidence[0] + " " + evidence[1], close] :
     [opening,...evidence.slice(0, mode === "three-quarter" ? 5 : 8),close];
   return {...emptyCover(),sender:{name:"Alex Morgan",phone:"+1 202 555 0146",email:"alex@example.com",location:"Berlin",links:"https://linkedin.com/in/example https://github.com/example"},
-    job:{role:"Product Analyst"},recipient:{company:"Northbridge Market",address:"Berlin"},subject:"Application: Product Analyst",greeting:"Dear Northbridge team,",paragraphs};
+    job:{role:"Product Analyst"},recipient:{company:"Northbridge Market",address:"Berlin"},subject:"Application: Product Analyst",greeting:"Dear Northbridge team,",paragraphs:coverBlocks(paragraphs,coverReference(mode).blocks)};
 }
 
 const letterMeasure=h("div",{class:"length-measure sheet no-print","aria-hidden":"true"});
@@ -181,7 +185,7 @@ function fitGeneratedBody(letter,options,reference) {
     }
     return [...blocks,closing];
   }
-  let best=initial.fits?{blocks:letter.paragraphs,fit:initial,extra:false}:null;
+  let best=initial.fits && letter.paragraphs.length===reference.blocks?{blocks:letter.paragraphs,fit:initial,extra:false}:null;
   let low=0,high=initial.onTarget && letter.paragraphs.length===reference.blocks?-1:sentences.length;
   while(low<=high){
     const n=Math.floor((low+high)/2);
@@ -198,7 +202,7 @@ function fitGeneratedBody(letter,options,reference) {
   // The signature follows actual text. No spacer is inserted.
   if(best.fit.limit-best.fit.height>3){
     const base=Number(letter.settings.leading)||1.3654;
-    let low=base,high=base+.18;
+    let low=base,high=base+.34;
     for(let step=0;step<7;step++){
       const leading=(low+high)/2;
       const fit=fitLetter({...letter,fitLeading:leading});
@@ -376,9 +380,23 @@ function renderBody() {
     ...paragraphs.map((text, index) => {
       const paragraphHandle = handle("Paragraph");
       const hint=h("small",{},text.slice(0,68));
+      const feedback=h("small",{role:"status"});
       const fields=h("div",{class:"outline-fields"},
         area(text,value=>{paragraphs[index]=value;hint.textContent=value.slice(0,68);refresh();},4),
         h("div", {class: "row-actions"},
+          button("Enhance this block",async e=>{
+            const control=e.currentTarget,original=paragraphs[index],snapshot=JSON.stringify(paragraphs);
+            const profile=$("cv-text").value.trim()||cover.sourceCv,job=jobText()||cover.sourceJob,language=cover.language||"en";
+            if(!original.trim()||!profile||!job){feedback.textContent="Add the résumé, posting and paragraph first.";return;}
+            control.disabled=true;feedback.textContent="Revising this paragraph…";
+            try{
+              const r=await fetch("/api/draft",{method:"POST",headers:{"Content-Type":"application/json","X-Workspace-Account":storageKey},body:JSON.stringify({kind:"cover_block",profile,job,language,block:original})});
+              const data=await r.json();if(!r.ok || !data.text)throw Error(data.error||"Could not revise this paragraph.");
+              if(!control.isConnected || cover.paragraphs!==paragraphs || JSON.stringify(paragraphs)!==snapshot || ($("cv-text").value.trim()||cover.sourceCv)!==profile || (jobText()||cover.sourceJob)!==job)return;
+              paragraphs[index]=data.text;fields.querySelector("textarea").value=data.text;hint.textContent=data.text.slice(0,68);refresh();
+              feedback.textContent=data.text===original?"Reviewed. The current wording was retained.":"Paragraph updated.";
+            }catch(error){feedback.textContent=error.message;}finally{control.disabled=false;}
+          },"ghost"),feedback,
           button("Up", () => { moveInList(paragraphs, index, index - 1); refresh({structure: true}); }, "ghost", {disabled: index === 0}),
           button("Down", () => { moveInList(paragraphs, index, index + 1); refresh({structure: true}); }, "ghost", {disabled: index === paragraphs.length - 1}),
           button("Remove", () => { paragraphs.splice(index, 1); refresh({structure: true}); }, "danger", {disabled: paragraphs.length <= 1}),
@@ -553,7 +571,9 @@ $("generate").onclick = async () => {
         } catch { /* Keep the reviewed draft. */ }
       }
     }
+    candidate.paragraphs=coverBlocks(candidate.paragraphs,reference.blocks,candidate.language);
     const supplemented=fitGeneratedBody(candidate,draft.options,reference);
+    candidate.paragraphs=coverBlocks(candidate.paragraphs,reference.blocks,candidate.language);
     if(supplemented && !draft.starter)candidate.draftSource="assisted";
     if($("cv-text").value.trim()!==profile || jobText()!==job || cover.job.role!==originalRole || cover.recipient.company!==originalCompany ||
        $("letter-language").value!==requested || (cover.settings.lengthMode||"full")!==mode || cover.template!==template){
@@ -625,16 +645,16 @@ $("reset").onclick = () => {
 $("print").onclick = () => window.print();
 $("job").oninput = () => renderChecks();
 
-function rebuildAll() {
+function rebuildAll(save=true) {
   renderGallery();
   bindStyle();
   renderDetails();
   renderBody();
-  refresh();
+  if(save)refresh();else {renderPreview();renderChecks();}
 }
 
 $("sample-panel").open = false;
-rebuildAll();
+rebuildAll(false);
 
 async function loadLetterProjects() {
   const response = await fetch("/api/resume-projects");
@@ -659,7 +679,7 @@ async function openFromProject() {
   params.delete("generate");
   if(applicationProject)history.replaceState(null,"",location.pathname+"?"+params);
   else history.replaceState(null,"",location.pathname);
-  if(loaded && generate)$("generate").click();
+  if(loaded && generate && !(restoredWorkspaceCover && cover.sourceCv===$("cv-text").value && cover.sourceJob===jobText() && cover.paragraphs.some(p=>p.trim())))$("generate").click();
 }
 openFromProject().catch(() => {});
 

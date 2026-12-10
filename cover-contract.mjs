@@ -34,7 +34,7 @@ function proseLanguage(text) {
 function inspectLetter(doc, sources) {
   const {language,profile,job}=sources;
   if(doc?.language!==language)return {issue:"Return the required language code and write all paragraphs in that language."};
-  if(!Array.isArray(doc.paragraphs) || doc.paragraphs.length<3 || doc.paragraphs.length>12)return {issue:"Return three to twelve distinct body paragraphs."};
+  if(!Array.isArray(doc.paragraphs) || doc.paragraphs.length<2 || doc.paragraphs.length>12)return {issue:"Return distinct body paragraphs for the selected length."};
   const resume=sourceText(profile), posting=sourceText(job);
   const numbers=s=>s.match(/\d+(?:[.,]\d+)*/g)||[];
   const body=[], seen=new Set();
@@ -121,7 +121,7 @@ function starterContent({profile,job,language,targetRole,targetCompany,sharedSki
   ];
   const evidence=[...new Set(ranked)].slice(0,5).map(generatedText);
   const bank=[...evidence.slice(1),...proposals].map(generatedText);
-  const opening=generatedText(first+" "+connection), count=paragraphTarget-2;
+  const opening=generatedText(first+" "+connection), count=({2:1,3:5,4:8}[paragraphTarget] ?? paragraphTarget-2);
   const middle=bank.slice(0,count);
   if(evidence[0])middle[0]=evidence[0]+" "+middle[0];
   return {letter:[opening,...middle,close].join("\n\n"),extra:bank.slice(count),bank:[...evidence,...proposals].map(generatedText)};
@@ -155,6 +155,11 @@ export async function generateCoverDraft(input,{resume,role,company,skills,refer
       const localized={...sources,language:output};
       const inspected=inspectLetter(doc,localized);
       if(inspected.letter){
+        if(input.lengthMode && doc.paragraphs.length<reference.blocks){
+          const segments=new Intl.Segmenter(output,{granularity:"sentence"});
+          const sentences=doc.paragraphs.reduce((n,p)=>n+Array.from(segments.segment(p.text)).length,0);
+          if(sentences<reference.blocks){repair={issue:"Write "+reference.blocks+" complete body paragraphs within the supplied word target."};continue;}
+        }
         const review=await complete("cover_review",reviewSchema,reviewer,{...localized,...frame,letter:inspected.letter},500);
         const failed=checks.filter(check=>review?.[check]!==true);
         if(!failed.length)return {cover_letter:inspected.letter,language:output,...frame,validated:true,source:"model",warnings:[],

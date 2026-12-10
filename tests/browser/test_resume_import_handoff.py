@@ -30,6 +30,8 @@ with worker() as (url, db), sync_playwright() as pw:
             route.fulfill(json={"plan":{"name":ref(cv[0]),"headline":ref(cv[1]),"summary":ref(cv[6]),
                 "blocks":[{"line":lines.index("Outreach"),"type":"custom","heading":True}],
                 "skills":[{"line":lines.index(cv[6]),"text":"SQL"}],"additional":[]}})
+        elif body["kind"]=="cover_block":
+            route.fulfill(json={"text":"I built weekly SQL reports and tested the reporting pipeline."})
         elif body["kind"]=="cover_letter":
             route.fulfill(json={"source":"starter","language":"en","cover_letter":"I built weekly SQL reports for client teams. I would welcome the opportunity to discuss that work at Nordlicht GmbH."})
         else:
@@ -49,6 +51,21 @@ with worker() as (url, db), sync_playwright() as pw:
     page.locator("#build-job").fill(job)
     page.locator("#build").click()
     expect(page.locator("#build-status")).to_contain_text("Saved as project",timeout=60000)
+    expect(page.locator("#build-status")).to_contain_text("project cover letter is ready")
+    letter=ctx.new_page()
+    letter.route("**/api/draft",handle)
+    letter.goto(url+"/cover-letter")
+    expect(letter.locator("#sheet .letter-blocks p")).to_have_count(4)
+    expect(letter.locator("#sheet")).to_contain_text("Renée M.")
+    before=letter.locator("#sheet .letter-blocks p").all_text_contents()
+    letter.locator("#edit-letter").click()
+    letter.locator("#body details > summary").nth(1).click()
+    letter.locator("#body details").nth(1).get_by_role("button",name="Enhance this block").click()
+    expect(letter.locator("#sheet .letter-blocks p").nth(1)).to_have_text("I built weekly SQL reports and tested the reporting pipeline.")
+    after=letter.locator("#sheet .letter-blocks p").all_text_contents()
+    assert before[:1]+before[2:]==after[:1]+after[2:]
+    expect(letter.locator("#save-status")).to_contain_text("Saved")
+    letter.close()
     sheet=page.locator("#sheet")
     expect(sheet).to_contain_text("Renée M.",ignore_case=True)
     expect(sheet).to_contain_text("Reporting Analyst",ignore_case=True)

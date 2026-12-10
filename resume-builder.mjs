@@ -1818,6 +1818,16 @@ async function buildFromSource() {
   // open project instead of adding a numbered copy.
   const saved = await saveForJob(resume.personal.headline || "Résumé", sameJob ? previousProject : "");
   if(saved.name)await saver.flush();
+  if(enhanceMode && saved.name){
+    status.textContent="Résumé saved. Preparing your project cover letter…";
+    const name=saved.name;
+    coverInProgress=fetch("/api/application?"+new URLSearchParams({project:name,action:"generate-cover"}),{method:"POST",headers:{"X-Workspace-Account":storageKey}})
+      .then(async r=>{if(!r.ok)return false;const result=await r.json();return !!(result.saved||result.preserved);}).catch(()=>false);
+    const ready=await coverInProgress;
+    if(activeProject!==name)return;
+    if(ready)summary+=" Your project cover letter is ready.";
+    else summary+=" Open Cover Letter to generate or retry your project letter.";
+  }
   status.textContent = summary + (saved.name ? (saved.updated ? " Updated project “" : " Saved as project “") + saved.name +
     "” with this job description." : "") + " Undo is in the ATS check. " + $("page-meta").textContent;
 }
@@ -2180,7 +2190,9 @@ $("prep-from-resume").onclick = async () => {
   }
 };
 
+let coverInProgress;
 async function openProjectCover(generate) {
+  if(coverInProgress)await coverInProgress;
   if (!jobText()) return projectStatus("Add the job description first, then write the cover letter.");
   let name = activeProject;
   clearTimeout(projectTimer);

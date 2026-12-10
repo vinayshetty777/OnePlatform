@@ -603,9 +603,24 @@ export function coverPageFraction(mode) {
 
 // A4 reference PDFs: body words, paragraph count and signature baseline from the top (points).
 export function coverReference(mode) {
-  if (mode === "half") return {words:141, blocks:3, baseline:436};
-  if (mode === "three-quarter") return {words:294, blocks:7, baseline:596};
-  return {words:440, blocks:10, baseline:748};
+  if (mode === "half") return {words:141, blocks:2, baseline:436};
+  if (mode === "three-quarter") return {words:294, blocks:3, baseline:596};
+  return {words:440, blocks:4, baseline:748};
+}
+
+export function coverBlocks(paragraphs,count,language="en"){
+  const clean=paragraphs.map(p=>p.trim()).filter(Boolean);
+  if(clean.length===count)return clean;
+  const segmenter=new Intl.Segmenter(language,{granularity:"sentence"});
+  const sentences=clean.flatMap(p=>Array.from(segmenter.segment(p),s=>s.segment.trim()).filter(Boolean));
+  const blocks=[];
+  for(let left=Math.min(count,sentences.length);left>0;left--){
+    const goal=sentences.join(" ").length/left;
+    let block=sentences.shift();
+    while(sentences.length>=left && (left===1 || block.length+sentences[0].length/2<goal))block+=" "+sentences.shift();
+    blocks.push(block);
+  }
+  return blocks;
 }
 
 export function renderCoverHtml(cover, overrides = {}) {

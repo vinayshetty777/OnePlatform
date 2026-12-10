@@ -64,6 +64,7 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
             assert result["validated"] is False and result["source"] == "starter"
             expect(page.locator("#draft-status")).to_contain_text("Starter")
         sheet = page.locator("#sheet")
+        expect(sheet.locator(".letter-blocks p")).to_have_count({"half":2,"three-quarter":3,"full":4}[length])
         expect(sheet.locator(".closing")).to_contain_text("Mit freundlichen Grüßen" if language=="de" else "Kind regards")
         expect(sheet.locator(".greeting")).to_contain_text("Sehr geehrte" if language=="de" else "Dear Hiring Manager")
         expect(sheet.locator(".subject")).to_contain_text("Bewerbung" if language=="de" else "Application")
