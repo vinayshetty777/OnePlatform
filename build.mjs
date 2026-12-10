@@ -61,6 +61,7 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "studio-core.js": "studio-core.mjs",
   "generated-text.mjs": "generated-text.mjs",
   "resume-builder.js": "resume-builder.mjs",
+  "certificate-images.mjs":"certificate-images.mjs",
   "cover-letter.js": "cover-letter.mjs",
   "job-geo.js": "job-geo.mjs",
   "countries.mjs": "countries.mjs",
@@ -115,6 +116,7 @@ await writeFile(new URL("dist/server/generated-text.mjs",root),cvAssets["generat
 await writeFile(new URL("dist/server/regional-search.mjs",root),await readFile(new URL("regional-search.mjs",root)));
 await writeFile(new URL("dist/server/ats-rules.mjs",root),await readFile(new URL("ats-rules.mjs",root)));
 await writeFile(new URL("dist/server/section-agent.mjs",root),await readFile(new URL("section-agent.mjs",root)));
+await writeFile(new URL("dist/server/certificate-images.mjs",root),cvAssets["certificate-images.mjs"]);
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
 await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));

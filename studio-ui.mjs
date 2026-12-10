@@ -211,10 +211,13 @@ export function fitToPages({sheet, render, settings, target, paper, minPages = 0
   const scale = Number((/scale\(([\d.]+)\)/.exec(sheet.style.transform) || [])[1]) || 1;
   const measure = candidate => {
     sheet.innerHTML = render(candidate);
-    const heights = Array.from(sheet.querySelectorAll(".doc"), doc => doc.getBoundingClientRect().height / scale);
+    const badge=sheet.querySelector(".certificate-footer");
+    const bodyLimit=badge ? limit-10*96/25.4 : limit;
+    const heights = Array.from(sheet.querySelectorAll(".doc"), doc => doc.getBoundingClientRect().height / scale -
+      (doc.contains(badge) && badge && getComputedStyle(badge).position!=="absolute" ? badge.getBoundingClientRect().height/scale : 0));
     const height = heights.reduce((total,h) => total+h, 0);
-    const pages = Math.max(1, heights.reduce((total,h) => total + Math.max(1, Math.ceil(h / limit)), 0));
-    return {...candidate, pages, height, limit, fill: height / limit, fits: pages <= target};
+    const pages = Math.max(1, heights.reduce((total,h) => total + Math.max(1, Math.ceil(h / bodyLimit)), 0));
+    return {...candidate, pages, height, limit:bodyLimit, fill: height / bodyLimit, fits: pages <= target};
   };
   const base = {size: Number(settings.size), leading: Number(settings.leading)};
   let result = null;

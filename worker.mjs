@@ -5,6 +5,7 @@ import * as PrivacyMail from "./privacy-mail.mjs";
 import {deliveryMode,sendServiceMail,serviceMessage,supportAddress,signupVerificationMinutes} from "./service-mail.mjs";
 import {POSTING_LIMIT} from "./posting-context.mjs";
 import * as SectionAgent from "./section-agent.mjs";
+import {readCertificateImage} from "./certificate-images.mjs";
 import {proseInstruction,generatedText,cleanResumeProse} from "./generated-text.mjs";
 import {generateCoverDraft} from "./cover-contract.mjs";
 import {regionalJobPage} from "./regional-search.mjs";
@@ -39,10 +40,10 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g,c => ({
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
 })[c]);
 
-function html(body, status = 200, allowPortraits = false) {
+function html(body, status = 200, allowPortraits = false, credentialLinks=false) {
   return new Response(body,{status,headers:{
     ...headers,"Content-Type":"text/html; charset=utf-8",
-    "Content-Security-Policy":(allowPortraits ? "img-src 'self' data:; " : "") + "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
+    "Content-Security-Policy":(allowPortraits ? "img-src 'self' data:; " : "") + (credentialLinks?"connect-src 'self' https:; ":"")+"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com",
   }});
 }
 
@@ -1371,7 +1372,7 @@ async function draft(req, env, user) {
   return generateDocuments(input,req,env);
 }
 async function generateDocuments(input,req,env){
-  const kinds = ["resume_import","section","resume", "cover_letter", "bullets", "summary", "translate", "interview"];
+  const kinds = ["resume_import","ats_review","section","resume", "cover_letter", "bullets", "summary", "translate", "interview"];
   if (input?.kind !== undefined && !kinds.includes(input.kind)) return json({error: "Unknown drafting request."}, 400);
   const kind = input?.kind ?? "legacy";
   const interview = kind === "interview";
@@ -1391,6 +1392,16 @@ async function generateDocuments(input,req,env){
       body:JSON.stringify({model:provider.model,messages,stream:false,...provider.chatOptions,...settings})});
     const content=provider.type==="api"?response.choices?.[0]?.message?.content:response.message?.content;
     try { return JSON.parse(content); } catch { return null; }
+  }
+  if(kind==="ats_review"){
+    if(!SectionAgent.validAtsReview(input))return json({error:"Review the résumé, posting and requested target."},400);
+    const data={job:input.job,target:input.target,score:input.score,language:input.language,keywords:input.keywords||[],
+      units:input.units.map(({id,type,heading,field,source,context})=>({id,type,heading,field,source,context,
+        guidance:field==="reference"?"Read-only context.":SectionAgent.rules[type][field][1],
+        maxWords:field==="reference"?0:SectionAgent.lineLimit(type,{field,source})}))};
+    const result=await completion("ats_review",SectionAgent.editorSchema,SectionAgent.atsReviewInstruction,data,Math.min(7000,400+data.units.length*250));
+    if(!Array.isArray(result?.edits))return json({error:"The agent did not return a complete review."},502);
+    return json({edits:SectionAgent.verifiedAtsEdits(data,result)});
   }
   if(kind==="resume_import"){
     const {lines,template}=input;
@@ -1570,6 +1581,11 @@ function groundingWarnings(output, source, {pronouns = false} = {}) {
 }
 
 const studioLimit = 150000;
+function resumeSaveLimit(doc){
+  const items=Array.isArray(doc?.sections)?doc.sections.filter(s=>s?.type==="certifications" && Array.isArray(s.items)).flatMap(s=>s.items):[];
+  return studioLimit+items.filter(i=>typeof i?.badge?.image==="string" && i.badge.image.length<=12000 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(i.badge.image)).slice(0,3).reduce((n,i)=>n+i.badge.image.length,0);
+}
 
 // ---------- Auto-apply: sending email applications ----------
 // A prepared application is a résumé project with an `autoApply` record (job, channel, cover letter, status). This
@@ -2118,9 +2134,10 @@ async function resumeProjects(req,env,user,url) {
     return json({deleted:true});
   }
   const body = await req.text();
-  if (body.length > studioLimit) return json({error:"Project exceeds the save limit."},413);
+  if (body.length > studioLimit+36000) return json({error:"Project exceeds the save limit."},413);
   let project;
   try { project = JSON.parse(body); } catch { return json({error:"Invalid project."},400); }
+  if(body.length>resumeSaveLimit(project?.document))return json({error:"Project exceeds the save limit."},413);
   if (!name || !validStudioDocument("resume",project?.document) || typeof project.cv !== "string" || typeof project.job !== "string")
     return json({error:"Invalid résumé project."},400);
   if (project.autoApply) return json({error:"Automated applications are paused."},410);
@@ -2156,12 +2173,12 @@ async function studioDocument(req, env, user, url, kind) {
   if (req.method === "PUT") {
     if (req.headers.get("Origin") !== url.origin) return json({error:"Invalid request origin."}, 403);
     const raw = await req.text();
-    if (raw.length > studioLimit) return json({error:"This document is too large to save."}, 413);
+    if (raw.length > studioLimit+(kind==="resume"?36000:0)) return json({error:"This document is too large to save."}, 413);
     let input;
     try { input = JSON.parse(raw); } catch { return json({error:"Invalid document."}, 400); }
     if (!validStudioDocument(kind, input?.document)) return json({error:"Invalid document."}, 400);
     const body = JSON.stringify(input.document);
-    if (body.length > studioLimit) return json({error:"This document is too large to save."}, 413);
+    if (body.length > (kind==="resume"?resumeSaveLimit(input.document):studioLimit)) return json({error:"This document is too large to save."}, 413);
     const updatedAt = Date.now();
     await env.DB.prepare(
       "INSERT INTO studio_documents (account_key, kind, body, updated_at) VALUES (?,?,?,?) " +
@@ -2779,7 +2796,7 @@ export default {
         }
         if(pro){
           const workspace=countryPage?PAGE:tool==="/cover-letter"?COVER_LETTER_PAGE:RESUME_BUILDER_PAGE;
-          return html(workspace,200,!countryPage);
+          return html(workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
         }
         const intro=renderOverview(tool,{country:account?account.country:previewCountry(req),signedIn:Boolean(account)});
         let page=TOOL_OVERVIEW_PAGE.replace("__TOOL_NAME__",overviewTitle(tool)).replace("__TOOL_OVERVIEW__",()=>intro);
@@ -2906,6 +2923,13 @@ export default {
         if(path==="/api/checkout")return await prepaidCheckout(req,env,user,url,market);
         if (path === "/api/portal") return await billing(req, env, user, path);
         if (path === "/api/draft") return await draft(req, env, user);
+        if (path === "/api/certificate-image") {
+          if(!account || (await planFor(req,env,user)).plan!=="pro")return json({error:"This tool requires Pro."},402);
+          const link=await req.text();
+          if(link.length>2048)return json({error:"The certificate link is too long."},400);
+          try{const image=await readCertificateImage(link,{issuerOnly:true});return new Response(image,{headers:{"Content-Type":image.type,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});}
+          catch{return json({error:"The issuer image could not be read. Use a direct image link or upload your file."},422);}
+        }
         if (path === "/api/job-text" || path === "/api/ats-job-text") return await jobFromLink(req,env,user);
       }
       return json({error:"Page not found."}, 404);

@@ -1,4 +1,5 @@
 import {bindLanguagePicker} from "./document-language.mjs";
+import {certificateUrl,supportedIssuer,readCertificateImage} from "./certificate-images.mjs";
 import {takeAtsInput} from "/cv-assets/ats-handoff.js";
 import {projectPosting} from "./posting-context.mjs";
 import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,sectionBatches,sectionGuidance,reviewSectionEdits,rules as sectionRules} from "/cv-assets/section-agent.js";
@@ -552,10 +553,85 @@ function moveItem(list, index, offset) {
 
 function renderItemFields(section, item) {
   return SECTION_TYPES[section.type].fields.map(([key, label, kind]) => {
-    const onChange = value => { item[key] = value; refresh(); };
+    const onChange = value => { item[key] = value; if(section.type==="certifications" && key==="name")renderCertificates(); refresh(); };
     return h("label", {"data-field":key}, label, kind === "bullets" || kind === "text" ? area(item[key], onChange, kind === "text" ? 2 : 3) : input(item[key], onChange));
   });
 }
+
+function renderCertificates() {
+  const section=resume.sections.find(s=>s.type==="certifications"), items=section?.items || [];
+  const status=$("certificate-status");
+  const choices=items.filter(item=>item.name.trim()).map(item=>{
+    const show=h("input",{type:"checkbox",checked:item.badge?.shown===true});
+    const file=h("input",{type:"file",accept:"image/png,image/jpeg,image/webp"});
+    const existingLink=[item.link,item.issuer,item.name].filter(Boolean).join(" ").match(/https:\/\/[^\s<>"]+/i)?.[0];
+    const link=h("input",{type:"url",placeholder:"https://…",value:item.badge?.url||existingLink||""});
+    const thumb=item.badge?.image ? h("img",{src:item.badge.image,alt:"",class:"certificate-thumb"}) : null;
+    const load=button("Get image from website",()=>attach(null,false),"ghost");
+    const live=()=>file.isConnected && resume.sections.includes(section) && section.items.includes(item);
+    async function attach(upload,display) {
+      if(file.disabled)return;
+      file.disabled=link.disabled=show.disabled=load.disabled=true;
+      status.textContent="Reading certificate image…";
+      try{
+        let blob=upload;
+        if(!blob){
+          const url=certificateUrl(link.value);
+          if(supportedIssuer(url)){
+            const response=await fetch("/api/certificate-image",{method:"POST",body:url.href});
+            if(!response.ok)throw Error("The issuer image could not be read. Use a direct image link or upload your file.");
+            blob=await response.blob();
+          }else blob=await readCertificateImage(url.href);
+        }
+        const image=await certificateThumbnail(blob);
+        if(!live())return;
+        if(!item.badge?.image && items.filter(i=>i.badge?.image).length>=3)throw Error("Remove an attached image before adding a fourth.");
+        item.badge={image,url:upload?"":link.value,shown:display || item.badge?.shown===true};
+        status.textContent=item.badge.shown?"Image added to the footer.":"Image ready. Select it to show it in the footer.";
+        renderCertificates();refresh();
+      }catch(error){if(live())status.textContent=error instanceof TypeError?"The website did not share its image. Upload the image file instead.":error.message;}
+      finally{if(live()){file.disabled=link.disabled=show.disabled=load.disabled=false;file.value="";show.checked=item.badge?.shown===true;}}
+    }
+    file.onchange=()=>{if(file.files[0])attach(file.files[0],false);};
+    show.onchange=()=>{
+      if(show.checked && !item.badge?.image){
+        if(link.value.trim())attach(null,true);
+        else {show.checked=false;status.textContent="Upload an image or enter the issuer link for "+item.name+".";link.focus();}
+        return;
+      }
+      if(item.badge){item.badge.shown=show.checked;refresh();}
+    };
+    const remove=item.badge?.image && button("Remove image",()=>{delete item.badge;status.textContent="Image removed.";renderCertificates();refresh();},"ghost");
+    return h("div",{class:"certificate-choice"},h("label",{class:"certificate-toggle"},show,thumb,item.name),
+      h("label",{},"Issuer page or image link",link),load,h("label",{},"Upload image",file),remove);
+  });
+  $("certificate-options").replaceChildren(...(section?.visible===false?[h("p",{class:"hint"},"Show the Certifications section to include its images.")]:
+    choices.length?choices:[h("p",{class:"hint"},"Add a named certification to choose its image.")]));
+}
+
+async function certificateThumbnail(blob) {
+  if(!["image/jpeg","image/png","image/webp"].includes(blob.type) || !blob.size || blob.size>4*1024*1024)
+    throw Error("Choose a PNG, JPEG or WebP image up to 4 MB.");
+  const bitmap=await createImageBitmap(blob);
+  try{
+    const canvas=document.createElement("canvas");
+    for(const width of [312,208,156]){
+      canvas.width=width;canvas.height=Math.round(width*15/26);
+      const ctx=canvas.getContext("2d"),scale=Math.min(canvas.width/bitmap.width,canvas.height/bitmap.height);
+      const w=bitmap.width*scale,h=bitmap.height*scale;
+      ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(bitmap,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+      const data=canvas.toDataURL("image/jpeg",.76);
+      if(data.length<=12000)return data;
+    }
+    throw Error("Choose a smaller image of the certificate or badge.");
+  }finally{bitmap.close();}
+}
+
+$("manage-certificates").onclick=()=>{
+  editorNav.select("edit");$("sections-panel").open=true;
+  $("new-type").value="certifications";$("add-section").click();
+};
 
 function renderItemBlock(section) {
   const sectionItems = section.items;
@@ -695,7 +771,7 @@ function renderSectionCard(section, index, count) {
       h("strong", {}, def.label),
       h("label", {class: "hint", style: "margin:0;font-weight:500"},
         h("input", {type: "checkbox", checked: section.visible, style: "width:auto;margin-right:.3rem",
-          onchange: e => { section.visible = e.target.checked; refresh(); }}), "Show in resume")),
+          onchange: e => { section.visible = e.target.checked; if(section.type==="certifications")renderCertificates();refresh(); }}), "Show in resume")),
     h("label", {}, "Section heading", heading),
     h("div", {class: "row-actions"},
       button("Move up", () => { moveItem(resume.sections, index, -1); refresh({structure: true}); }, "ghost", {disabled: index === 0}),
@@ -778,6 +854,7 @@ $("undo-detail").onclick = () => {
 };
 
 function renderSections() {
+  renderCertificates();
   const active=document.activeElement?.closest("#sections .outline-item");
   const focused=active && resume.sections.flatMap(s=>[s,...(s.items||[])]).find(model=>disclosureFor.get(model)===active);
   $("sections").replaceChildren(...resume.sections.map((section, index) =>
@@ -918,9 +995,9 @@ function renderAts() {
       h("span", {class: "ats-points"}, "up to +" + item.points))),
   );
   const optimize=$("ats-optimize");
-  optimize.disabled = optimizingTarget || !validTarget($("ats-exact").value) || report.score===target || !report.hasJob || isBlank(resume);
+  optimize.disabled = optimizingTarget || !validTarget($("ats-exact").value) || !report.hasJob || isBlank(resume);
   optimize.textContent = optimizingTarget ? "Optimizing…" : "Optimize to "+target+"%";
-  optimize.title = report.score===target ? "Your résumé already matches this target." : !report.hasJob ? "Add the job description first." :
+  optimize.title = !report.hasJob ? "Add the job description first." :
     isBlank(resume) ? "Build or enter your résumé first." : "Choose evidence-backed edits for this score and page length.";
 }
 
@@ -1016,16 +1093,16 @@ $("ats-optimize").onclick = async () => {
   const target = Number(entered);
   resume.settings.atsTarget=target;
   const original=resume, snapshot=JSON.stringify(resume), project=activeProject;
-  const headline=$("ats-headline").checked, useAi=$("build-ai").checked;
+  const headline=$("ats-headline").checked;
   const status=$("ats-status"), paper=resume.settings.paper==="letter"?"letter":"a4";
   const sheet=h("div",{class:"length-measure sheet"+(paper==="letter"?" letter":""),"aria-hidden":"true"});
   const options={target,sourceCv:cv,allowHeadline:headline,measuredPages:measured,measure:doc=>
     fitToPages({sheet,paper,target:doc.settings.pages,minPages:doc.settings.pages===2?1.5:0.8,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)})};
   const report=displayedAtsReport(original,job,{sourceCv:cv,measuredPages:measured});
-  if (!report.hasJob || isBlank(original) || report.score===target) return;
+  if (!report.hasJob || isBlank(original)) return;
   const current=()=>resume===original && activeProject===project && validTarget($("ats-exact").value) &&
     Number($("ats-exact").value)===target && atsTarget()===target && jobText()===job &&
-    sourceCv()===cv && $("ats-headline").checked===headline && $("build-ai").checked===useAi && JSON.stringify(resume)===snapshot;
+    sourceCv()===cv && $("ats-headline").checked===headline && JSON.stringify(resume)===snapshot;
   optimizingTarget=true;
   $("ats-optimize").disabled=true;
   $("ats-optimize").textContent="Optimizing…";
@@ -1036,16 +1113,32 @@ $("ats-optimize").onclick = async () => {
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
     let result=planAtsTarget(original,job,options);
     let aiUnavailable=false;
-    if (report.score<target && result.score!==target && useAi) {
-      status.textContent="Reviewing résumé wording for your "+target+"% target…";
-      try {
-        const fixes=await atsTargetRewrites(original,job,target,report,askAi);
-        if (fixes.length && current()) {
-          const revised=planAtsTarget(original,job,{...options,agentFixes:fixes});
-          if (atsTargetDistance(revised.score,target)<atsTargetDistance(result.score,target)) result=revised;
+    const reviewedBlocks=new Set();
+    status.textContent="Reviewing résumé wording in every visible section for your "+target+"% target…";
+    try {
+      const fixes=await atsTargetRewrites(result.doc,job,target,report,request=>{
+        if(!current())throw Error("Inputs changed");
+        for(const unit of request.units)reviewedBlocks.add(unit.type+"/"+unit.heading);
+        return askAi(request);
+      },{allowHeadline:headline});
+      if(fixes.length && current()){
+        const accept=(candidate,labels)=>{
+          markAgentTuned(candidate,job);
+          const fit=options.measure(candidate);
+          if(!fit.fits)return false;
+          const score=displayedAtsReport(candidate,job,{sourceCv:cv,measuredPages:fit.pages}).score;
+          const comparable=isAgentTuned(result.doc,job) ? result.score :
+            atsReport(result.doc,job,{sourceCv:cv,measuredPages:result.pages}).score;
+          if(atsTargetDistance(score,target)>atsTargetDistance(comparable,target))return false;
+          result={doc:candidate,pages:fit.pages,score,applied:[...result.applied,...labels]};
+          return true;
+        };
+        const combined=fixes.reduce((doc,fix)=>fix.apply(doc)||doc,result.doc);
+        if(combined!==result.doc && !accept(combined,fixes.map(f=>f.label))){
+          for(const fix of fixes){const doc=fix.apply(result.doc);if(doc)accept(doc,[fix.label]);}
         }
-      } catch { aiUnavailable=true; }
-    }
+      }
+    } catch { aiUnavailable=true; }
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
     if (result.applied.length) {
       result.doc.settings.atsTarget=target;
@@ -1064,7 +1157,9 @@ $("ats-optimize").onclick = async () => {
       gap+" points remain to reach "+target+"%. "+(terms?.length ? "Add a specific example if you have experience with "+terms.join(", ")+"." :
         manual?.text || "Review the score breakdown for evidence you can add within the page limit."))+changes+
       (reviewAdjustment ? " The score change includes removal of the "+reviewAdjustment+"-point pre-review adjustment." : "")+
-      (aiUnavailable?" The AI review was unavailable for this run.":"");
+      (aiUnavailable?" The AI review was unavailable for this run.":reviewedBlocks.size?
+        " The agent reviewed "+reviewedBlocks.size+" résumé "+(reviewedBlocks.size===1?"block.":"blocks.")+
+        (result.applied.length?"":" No supported wording change matched the target more closely or kept the same fit."):"");
   } catch {
     status.textContent="The optimizer could not finish checking this résumé. Please try again.";
   } finally {sheet.remove();optimizingTarget=false;renderAts();}
@@ -1664,6 +1759,14 @@ async function buildFromSource() {
   const built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle:selectedTitle, jobTitle: $("build-job").dataset.importedTitle || "",
       preserveAll:true, pages: choice === "auto" ? undefined : Number(choice)});
   let candidate = {...built.doc, settings: {...resume.settings, pages: built.pages, size: built.doc.settings.size, leading: built.doc.settings.leading}};
+  if(previous.sourceCv===cvText){
+    const identity=i=>JSON.stringify([i.name,i.issuer,i.date]);
+    const prior=new Map(previous.sections.filter(s=>s.type==="certifications").flatMap(s=>s.items)
+      .filter(i=>i.badge?.image).map(i=>[identity(i),i.badge]));
+    for(const cert of candidate.sections.filter(s=>s.type==="certifications").flatMap(s=>s.items)){
+      if(prior.has(identity(cert)))cert.badge={...prior.get(identity(cert))};
+    }
+  }
   if(selectedName)candidate.personal.name=selectedName;
   if(uploadPortrait!==undefined)candidate.settings.portrait=uploadPortrait;
   candidate.layoutChoice = $("build-layout").value;

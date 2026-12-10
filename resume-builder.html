@@ -17,7 +17,7 @@ __PLATFORM_MENU__
       <div class="editor-tabs" role="tablist" aria-label="Résumé editing tools">
         <button type="button" role="tab" id="editor-tab-setup" aria-controls="editor-tools-setup" aria-selected="true"><i aria-hidden="true" class="tab-paper"></i>Set up</button>
         <button type="button" role="tab" id="editor-tab-edit" aria-controls="editor-tools-edit" aria-selected="false" tabindex="-1"><i aria-hidden="true" class="tab-lines"></i>Edit</button>
-        <button type="button" role="tab" id="editor-tab-review" aria-controls="editor-tools-review" aria-selected="false" tabindex="-1"><i aria-hidden="true" class="tab-check"></i>Review</button>
+        <button type="button" role="tab" id="editor-tab-review" aria-controls="editor-tools-review" aria-selected="false" tabindex="-1"><i aria-hidden="true" class="tab-check"></i>ATS &amp; Review</button>
       </div>
     </div>
     <details id="build-panel" class="pane-section">
@@ -130,6 +130,11 @@ __PLATFORM_MENU__
     <details id="manual" class="pane-section">
       <summary>Template and style</summary>
       <button type="button" id="style-picker">Compare résumé templates</button>
+      <details class="review-fold" id="certificate-panel"><summary>Certificate images in the footer</summary>
+        <p class="hint">Choose up to three images for the bottom right of each résumé page.</p>
+        <div id="certificate-options"></div><button id="manage-certificates" type="button" class="ghost">Edit certifications</button>
+        <small id="certificate-status" role="status"></small>
+      </details>
       <div class="two">
         <label>Accent colour<input id="accent" type="color" value="#1f5f5b"></label>
         <label>Paper<select id="paper"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>

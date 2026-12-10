@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseCv,markAgentTuned,isAgentTuned,displayedAtsReport,planAtsTarget,resumeText,renderResumeHtml,migrateResume} from "../studio-core.mjs";
-import {atsTargetRewrites,validSection} from "../section-agent.mjs";
+import {atsTargetRewrites,validAtsReview} from "../section-agent.mjs";
 
 const sourceCv="Casey Example\nData Engineer\ncasey@example.org   +49 123 456 7890\nSummary\nBuilt and tested data pipelines for daily reporting.\nExperience\nData Engineer, Example Co, Berlin\n2022 - 2024\n• Maintained SQL reports for operations.\n• Built pipelines for 20 teams.\n• Measured ingestion delays for hourly reporting.\nSkills\nPython, SQL, Kafka, dbt, Docker, Airflow, Terraform, Kubernetes, Spark, Power BI\nEducation\nM.Sc Computing, North University 2019 - 2021";
 const job="Data Engineer\nBuild pipelines with Python, SQL, Kafka, dbt, Docker, Airflow, Terraform, Kubernetes, Spark and Power BI. Python.";
@@ -93,8 +93,9 @@ test("requests a target-aware edit and accepts only genuine changes supported by
   const doc=fixture();
   const report=displayedAtsReport(doc,job,options);
   const fixes=await atsTargetRewrites(doc,job,90,report,async request=>{
-    assert.ok(validSection(request));
-    assert.match(request.documentContext,/64%.*90%/);
+    assert.ok(validAtsReview(request));
+    assert.equal(request.score,64); assert.equal(request.target,90); assert.equal(request.kind,"ats_review");
+    assert.deepEqual(new Set(request.units.map(u=>u.type)),new Set(["summary","skills","experience","education","headline"]));
     const unit=request.units.find(u=>u.source==="Responsible for SQL reports.");
     const other=request.units.find(u=>u.source.includes("20 teams"));
     return {edits:[{id:unit.id,text:"Owned SQL reports.",quote:"SQL reports"},

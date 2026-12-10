@@ -35,25 +35,24 @@ with worker() as (url, db), sync_playwright() as pw:
         page.get_by_role("button",name="Edit section",exact=True).click()
         expect(page.locator("#sections summary").filter(has_text="Core Competencies")).to_have_count(1)
         style = page.get_by_label("Competency format")
-        assert style.locator("option").count() == 4
+        assert style.locator("option").count() == 2
         skills = doc.locator("section").filter(has=page.get_by_role("heading", name="Core Competencies"))
         style.select_option("bars")
         expect(skills).to_contain_text("SQL (DDL, DML) | C++ | .NET")
-        style.select_option("lines")
-        expect(skills.locator("p")).to_have_count(3)
-        style.select_option("bullets")
-        expect(skills.locator("li")).to_have_count(3)
+        style.select_option("comma")
+        expect(skills).to_contain_text("SQL (DDL, DML), C++, .NET")
+        style.select_option("bars")
         with page.expect_download() as downloaded:
             page.locator("#download-docx").click()
         with ZipFile(downloaded.value.path()) as archive:
             assert b'w:ascii="Georgia"' in archive.read("word/styles.xml")
             xml = ET.fromstring(archive.read("word/document.xml"))
-            assert len(xml.findall(".//{*}numPr")) == 3
+            assert len(xml.findall(".//{*}numPr")) == 0
             assert "Builds reporting tools. Reviews integrations." in "".join(xml.itertext())
         page.locator("#print").click()
         expect(page.locator("#preview-print")).to_be_enabled(timeout=20000)
         frame = page.frame_locator("#preview-frame")
-        expect(frame.locator(".pagedjs_page .competency-list li")).to_have_count(3)
+        expect(frame.locator(".pagedjs_page").first).to_contain_text("SQL (DDL, DML) | C++ | .NET")
         print_markup = frame.locator("html").evaluate("""el=>{
           const copy=el.cloneNode(true); copy.querySelectorAll('script').forEach(s=>s.remove()); return copy.outerHTML;
         }""")
@@ -63,7 +62,7 @@ with worker() as (url, db), sync_playwright() as pw:
         assert b"Georgia" in pdf and pdf.startswith(b"%PDF-"), "Font missing from printed PDF"
         printed.close()
         page.reload()
-        expect(doc.locator(".competency-list li")).to_have_count(3)
+        expect(doc).to_contain_text("SQL (DDL, DML) | C++ | .NET")
         assert doc.locator("h1").evaluate("el=>getComputedStyle(el).fontFamily").startswith("Georgia")
         assert not errors, errors
         ctx.close()

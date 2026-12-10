@@ -42,15 +42,11 @@ test("all templates keep the masthead and summary unbulleted in each competency 
     const blocks=centredBlocks(doc).blocks;
     const skillBlocks=blocks.slice(blocks.findIndex(b=>b.runs[0]?.text==="CORE COMPETENCIES")+1);
     const text=plainResumeForDownload(doc);
-    if (format==="bullets" || format==="lines") {
-      assert.deepEqual(skillBlocks.map(b=>b.runs[0].text),rows);
-      assert.ok(skillBlocks.every(b=>b.kind===(format==="bullets"?"bullet":"para")));
-      assert.equal((xml.match(/<w:numPr>/g)||[]).length,format==="bullets"?4:0);
-      assert.equal((html.match(/<li>/g)||[]).length,format==="bullets"?4:0);
-      assert.ok(text.includes(rows.map(row=>(format==="bullets"?"• ":"")+row).join("\n")));
-    } else {
-      const line=rows.join(format==="comma"?", ":" | ");
-      assert.ok(plain.includes(line) && xml.includes(line) && text.includes(line));
-    }
+    const line=rows.join(format==="bars"?" | ":", ");
+    assert.ok(plain.includes(line) && xml.includes(line) && text.includes(line));
+    assert.deepEqual(skillBlocks.map(b=>b.runs[0].text),[line]);
+    assert.doesNotMatch(html,/<li>/);
+    assert.doesNotMatch(xml,/<w:numPr>/);
+    if(format==="lines" || format==="bullets")assert.equal(migrateResume(doc).settings.competencyFormat,"comma");
   }
 });

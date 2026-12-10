@@ -63,7 +63,7 @@ export const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
 const safeColor = value => /^#[0-9a-fA-F]{6}$/.test(value || "") ? value : "#1f5f5b";
 
 export const RESUME_FONTS = ["Arial", "Calibri", "Cambria", "Georgia", "Times New Roman", "Verdana"];
-export const COMPETENCY_FORMATS = {comma:"Comma-separated", bullets:"Bullet list", bars:"Vertical bars", lines:"One per line"};
+export const COMPETENCY_FORMATS = {comma:"Comma-separated", bars:"Vertical bars"};
 function resumeFontStyle(font) {
   if (!RESUME_FONTS.includes(font)) return "";
   const fallback = ["Georgia", "Cambria", "Times New Roman"].includes(font) ? "serif" : "sans-serif";
@@ -92,7 +92,7 @@ function printFields(resume) {
     ({...section, title:sectionHeading(section.type, plainLine(section.title))}))};
 }
 
-function competencyRows(text, format) {
+function competencyItems(text) {
   const items = [];
   for (const raw of String(text || "").split(/\r?\n/)) {
     const line = plainLine(raw);
@@ -111,13 +111,15 @@ function competencyRows(text, format) {
       start = i+1;
     }
   }
-  if (!items.length || format === "lines" || format === "bullets") return items;
-  return [items.join(format === "bars" ? " | " : ", ")];
+  return items;
+}
+function competencyRows(text, format) {
+  const items=competencyItems(text);
+  return items.length ? [items.join(format === "bars" ? " | " : ", ")] : [];
 }
 
 function competencyHtml(section, format, render = esc) {
   const rows = competencyRows(section.text, format);
-  if (format === "bullets" && rows.length) return '<ul class="competency-list">' + rows.map(row => "<li>"+render(row)+"</li>").join("") + "</ul>";
   return rows.map(row => "<p>"+render(row)+"</p>").join("");
 }
 
@@ -463,6 +465,12 @@ function portraitMasthead(header,photo,settings){
   return `<div class="portrait-header" data-side="${settings.portraitSide==="right"?"right":"left"}">${photo}<div>${header}</div></div>`;
 }
 
+export function certificateBadges(resume) {
+  return resume.sections.filter(s=>s.type==="certifications" && s.visible!==false).flatMap(s=>s.items || [])
+    .filter(i=>i.badge?.shown===true && i.name?.trim() && typeof i.badge.image==="string" && i.badge.image.length<=12000 &&
+      /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(i.badge.image)).slice(0,3);
+}
+
 function formatHeader(resume) {
   const p = resume.personal;
   const name = p.name ? `<h1>${esc(p.name)}</h1>` : "";
@@ -534,28 +542,28 @@ function formatSection(section, terms, labels, format) {
   return fmtSection(section.title, fmtLines(section.text).map(line => `<p>${leadOrEmphasis(line, terms)}</p>`).join(""));
 }
 
-function renderFormatHtml(resume, overrides = {}, continuation = false) {
+function renderFormatHtml(resume, overrides = {}, continuation = false, footer="") {
   const s = {...resume.settings, ...overrides};
   const terms = emphasisTerms(resume);
   const body = fmtSection(resumeLabels(resume).summary, resume.summary && "<p>"+emphasize(resume.summary,terms)+"</p>") +
     resume.sections.filter(section => section.visible).map(section => formatSection(section, terms, resumeLabels(resume),s.competencyFormat)).join("");
   return `<div${languageAttributes(resume.language)} class="doc fmt fmt-${esc(resume.template)}${continuation ? " resume-continuation" : ""}" style="${resumeFontStyle(s.font)}font-size:${Number(s.size) || 9.6}pt;line-height:${Number(s.leading) || 1.3}">` +
-    (continuation ? "" : portraitMasthead(formatHeader(resume),portraitTag(s),s)) + body + "</div>";
+    (continuation ? "" : portraitMasthead(formatHeader(resume),portraitTag(s),s)) + body + footer + "</div>";
 }
 
 export function renderResumeHtml(resume, overrides = {}) {
   resume=printFields(cleanResumeProse(cloneResume(resume)));
+  const badges=certificateBadges(resume);
+  const footer=badges.length ? '<footer class="certificate-footer" aria-label="Certification badges">'+
+    badges.map(i=>`<img alt="${esc(i.name)}" width="100" height="58" src="${i.badge.image}">`).join("")+'</footer>' : "";
   const cut = resume.settings.pages === 2 && resume.pageBreakBefore
     ? resume.sections.findIndex(section => section.id === resume.pageBreakBefore && section.visible) : -1;
-  if (cut >= 0) {
-    return renderResumePart({...resume, sections:resume.sections.slice(0,cut)}, overrides, false) +
-      renderResumePart({...resume, summary:"", sections:resume.sections.slice(cut)}, overrides, true);
-  }
-  return renderResumePart(resume, overrides, false);
+  return cut>=0 ? renderResumePart({...resume,sections:resume.sections.slice(0,cut)},overrides,false)+
+    renderResumePart({...resume,summary:"",sections:resume.sections.slice(cut)},overrides,true,footer) : renderResumePart(resume,overrides,false,footer);
 }
 
-function renderResumePart(resume, overrides, continuation) {
-  if (FORMAT_TEMPLATES.has(resume.template)) return renderFormatHtml(resume, overrides, continuation);
+function renderResumePart(resume, overrides, continuation, footer="") {
+  if (FORMAT_TEMPLATES.has(resume.template)) return renderFormatHtml(resume, overrides, continuation,footer);
   const p = resume.personal;
   const contact = contactItems(p).map(item => item.html);
   const visible = resume.sections.filter(s => s.visible);
@@ -575,7 +583,7 @@ function renderResumePart(resume, overrides, continuation) {
   const photo=portraitTag(s,resume.template==="studio");
   const header = (p.name ? `<h1>${esc(p.name)}</h1>` : "") + headline + `<p class="contact">${contact.join(" | ")}</p>`;
   return `<div${languageAttributes(resume.language)} class="doc resume tpl-${esc(resume.template)}${resumeFontStyle(s.font) ? " selected-font" : ""}${continuation ? " resume-continuation" : ""}" style="${resumeFontStyle(s.font)}--accent:${safeColor(s.accent)};font-size:${Number(s.size) || 10.5}pt;line-height:${Number(s.leading) || 1.35}">` +
-    (continuation ? "" : `<header class="rh${photo ? " portrait-header" : ""}" data-side="${s.portraitSide === "right" ? "right" : "left"}">${photo}${photo ? "<div>"+header+"</div>" : header}</header>`) + content + "</div>";
+    (continuation ? "" : `<header class="rh${photo ? " portrait-header" : ""}" data-side="${s.portraitSide === "right" ? "right" : "left"}">${photo}${photo ? "<div>"+header+"</div>" : header}</header>`) + content + footer + "</div>";
 }
 
 // Shows an ISO date from the date picker as "5 December 2026"; any other text is shown as typed.
@@ -811,7 +819,7 @@ export function localCoverLetter(cover, resume, description = "", evidenceLimit)
 export function plainResumeForDownload(resume) {
   const doc = printFields(resume), format = doc.settings?.competencyFormat;
   for (const section of doc.sections) if (section.type === "skills") {
-    section.text = competencyRows(section.text,format).map(row => format === "bullets" ? "• "+row : row).join("\n");
+    section.text = competencyRows(section.text,format).join("\n");
   }
   return resumeLines(doc).join("\n") + "\n";
 }
@@ -931,7 +939,7 @@ function consolidateResume(doc) {
         return true;
       });
     } else {
-      const lines = included.flatMap(s=>primary.type==="skills" ? competencyRows(s.text,"lines") : String(s.text || "").split(/\r?\n/));
+      const lines = included.flatMap(s=>primary.type==="skills" ? competencyItems(s.text) : String(s.text || "").split(/\r?\n/));
       const unique = new Map();
       for (const line of lines.map(line=>line.trim()).filter(Boolean)) {
         const id = primary.type==="skills" ? line.toLowerCase() : line;
@@ -2715,7 +2723,7 @@ export function resumeDocxXml(resume, urls = []) {
     out.push(docxParagraph(run(section.title || type.label), {style: "Heading1", keepNext: true, pageBreakBefore:resume.settings.pages === 2 && resume.pageBreakBefore === section.id}));
     if (section.type === "skills") {
       const format = resume.settings.competencyFormat;
-      for (const row of competencyRows(section.text,format)) out.push(docxParagraph(run(row),{numbered:format === "bullets"}));
+      for (const row of competencyRows(section.text,format)) out.push(docxParagraph(run(row)));
       continue;
     }
     if (type.mode === "text") {
@@ -2853,14 +2861,35 @@ export function zipStore(files) {
   return result;
 }
 
-function packResumeDocx(files,settings){
+function imageRun(id,name,rel,width,height,shape="rect"){
+  return '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><wp:extent cx="'+width+'" cy="'+height+'"/><wp:docPr id="'+id+'" name="'+xmlEscape(name)+'"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="'+xmlEscape(name)+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+rel+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+width+'" cy="'+height+'"/></a:xfrm><a:prstGeom prst="'+shape+'"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+}
+
+function packResumeDocx(files,settings,badges=[]){
+  const docRel="word/_rels/document.xml.rels", types="[Content_Types].xml";
+  const relationship=(id,kind,target)=>'<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+kind+'" Target="'+target+'"/>';
+  const embed=(path,data)=>{files["word/media/"+path]=Uint8Array.from(atob(data.split(",")[1]),c=>c.charCodeAt(0));};
+  if(portraitTag(settings) || badges.length)files[types]=files[types].replace("</Types>",'<Default Extension="jpg" ContentType="image/jpeg"/></Types>');
   if(portraitTag(settings)){
-    const drawing='<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><wp:extent cx="648000" cy="648000"/><wp:docPr id="1" name="Profile photo"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Portrait"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="portrait"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="648000" cy="648000"/></a:xfrm><a:prstGeom prst="'+(settings.portraitShape==="round"?"ellipse":"rect")+'"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+    const drawing=imageRun(1,"Profile photo","portrait",648000,648000,settings.portraitShape==="round"?"ellipse":"rect");
     files["word/document.xml"]=files["word/document.xml"].replace("<w:body>",'<w:body><w:p><w:pPr><w:jc w:val="'+(settings.portraitSide==="right"?"right":"left")+'"/></w:pPr>'+drawing+'</w:p>');
-    files["word/media/portrait.jpg"]=Uint8Array.from(atob(settings.portrait.split(",")[1]),c=>c.charCodeAt(0));
-    const rel="word/_rels/document.xml.rels";
-    files[rel]=files[rel].replace("</Relationships>",'<Relationship Id="portrait" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/portrait.jpg"/></Relationships>');
-    files["[Content_Types].xml"]=files["[Content_Types].xml"].replace("</Types>",'<Default Extension="jpg" ContentType="image/jpeg"/></Types>');
+    embed("portrait.jpg",settings.portrait);
+    files[docRel]=files[docRel].replace("</Relationships>",relationship("portrait","image","media/portrait.jpg")+"</Relationships>");
+  }
+  if(badges.length){
+    const rels=[], runs=[];
+    for(const [i,item] of badges.entries()){
+      const id="cert"+(i+1),path=id+".jpg";
+      embed(path,item.badge.image);
+      rels.push(relationship(id,"image","media/"+path));
+      runs.push(imageRun(i+2,item.name,id,936000,540000));
+    }
+    files["word/footer1.xml"]='<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'+runs.join('<w:r><w:t xml:space="preserve"> </w:t></w:r>')+'</w:p></w:ftr>';
+    files["word/_rels/footer1.xml.rels"]='<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+rels.join("")+'</Relationships>';
+    files[docRel]=files[docRel].replace("</Relationships>",relationship("certFooter","footer","footer1.xml")+"</Relationships>");
+    files[types]=files[types].replace("</Types>",'<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>');
+    files["word/document.xml"]=files["word/document.xml"].replace("<w:sectPr>",'<w:sectPr><w:footerReference w:type="default" r:id="certFooter"/>')
+      .replace(/(<w:pgMar[^>]* w:bottom=")\d+"/,(_,prefix)=>prefix+'1360"').replace('w:footer="0"','w:footer="280"');
   }
   return zipStore(files);
 }
@@ -2876,7 +2905,7 @@ export function resumeDocx(resume) {
   const socialRels = urls.map((url,i) => '<Relationship Id="social' + (i+1) +
     '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="' + xmlEscape(url) + '"/>').join("");
   return packResumeDocx({...docxParts,[rels]:docxParts[rels].replace("</Relationships>",()=>socialRels+"</Relationships>"), "docProps/core.xml": core, "word/document.xml": documentXml,
-    "word/styles.xml": docxStyles(resume), "word/numbering.xml": docxNumbering},resume.settings);
+    "word/styles.xml": docxStyles(resume), "word/numbering.xml": docxNumbering},resume.settings,certificateBadges(resume));
 }
 
 // ---------- Centred template as files (DOCX and PDF) ----------
@@ -2965,7 +2994,7 @@ export function centredBlocks(resume) {
       for (const item of items) b("bullet", [{text: item.name, bold: true}, ...(item.level ? [{text: " – " + String(item.level).replace(/^\(([^()]*)\)$/, "$1")}] : [])]);
     } else if (section.type === "skills" && String(section.text || "").trim()) {
       const format = r.settings.competencyFormat, list = competencyRows(section.text,format);
-      if (list.length) { heading(title); for (const line of list) b(format === "bullets" ? "bullet" : "para",[{text:line}]); }
+      if (list.length) { heading(title); for (const line of list) b("para",[{text:line}]); }
     } else if (section.type === "achievements" && fmtLines(section.text).length) {
       heading(title); bullets(fmtLines(section.text));
     } else if (SECTION_TYPES[section.type]?.mode === "text" && fmtLines(section.text).length) {
@@ -3037,7 +3066,7 @@ export function resumeDocxCentred(resume) {
     "<dc:title>" + xmlEscape([name, resume.personal?.headline].filter(Boolean).join(" – ") || "Résumé") + "</dc:title><dc:creator>" + xmlEscape(name) + "</dc:creator></cp:coreProperties>";
   const c = centredDocx(resume);
   return packResumeDocx({...docxParts, "word/_rels/document.xml.rels": c.rels, "docProps/core.xml": core, "word/document.xml": c.xml,
-    "word/styles.xml": c.styles, "word/numbering.xml": c.numbering},resume.settings);
+    "word/styles.xml": c.styles, "word/numbering.xml": c.numbering},resume.settings,certificateBadges(resume));
 }
 
 // ---------- Auto-apply: shared by the Auto-apply page and the daily run on the server ----------

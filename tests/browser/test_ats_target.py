@@ -46,7 +46,17 @@ with worker() as (url, db), sync_playwright() as pw:
     page = context.new_page()
     page_errors, drafts = [], []
     page.on("pageerror", lambda e: page_errors.append(str(e)))
-    page.route("**/api/draft",lambda route:drafts.append(route))
+    pending=[]
+    hold=False
+    def review(route):
+        data=route.request.post_data_json
+        assert data["kind"]=="ats_review"
+        drafts.append(data)
+        if hold:
+            pending.append(route)
+        else:
+            route.fulfill(json={"edits":[]})
+    page.route("**/api/draft",review)
     page.goto(url+"/home")
     page.evaluate("""async ([cv,job])=>{
       const {parseCv,markAgentTuned}=await import('/cv-assets/studio-core.js');
@@ -83,7 +93,7 @@ with worker() as (url, db), sync_playwright() as pw:
     sheet=page.locator("#sheet")
     assert page.locator("#ats-applied-fields .ats-revision").count()>0
     before_undo=sheet.inner_text()
-    assert not drafts
+    assert any(r["target"]==90 and "Python" in r["job"] for r in drafts)
     page.locator("#ats-undo").click()
     expect(score).to_have_text("64%")
     assert sheet.inner_text()!=before_undo
@@ -112,6 +122,7 @@ with worker() as (url, db), sync_playwright() as pw:
     slider.fill("86")
     button.click()
     expect(score).to_have_text("86%")
+    assert any(r["target"]==86 for r in drafts)
     expect(status).to_contain_text("reached exactly")
     expect(page.locator("#ats-applied-fields")).to_be_visible()
     page.wait_for_function("""async old=>{const r=await (await fetch('/api/resume-projects?name=Engineering')).json();
@@ -152,19 +163,22 @@ with worker() as (url, db), sync_playwright() as pw:
     page.locator("#build-panel > summary").click()
     page.locator("#build-job").fill("Platform Security Specialist\nUnternehmen: BWI\nStandort: Bonn\nÜber uns\nBei uns arbeitet die BWI für die Bundeswehr.\nDein Profil\nErfahrung mit Fortran und Solidity.\nKenntnisse in OpenShift und Wundversorgung.")
     open_review(page)
+    hold=True
     slider.fill("100")
     content=page.locator("#sheet").inner_text()
     with page.expect_request("**/api/draft"):
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
     exact.fill("90")
-    drafts[-1].fulfill(json={"edits":[]})
+    pending.pop().fulfill(json={"edits":[]})
     expect(status).to_contain_text("inputs changed")
     assert page.locator("#sheet").inner_text()==content
     with page.expect_request("**/api/draft"):
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
-    drafts[-1].fulfill(json={"edits":[]})
+    hold=False
+    pending.pop().fulfill(json={"edits":[]})
+    expect(status).to_contain_text("points remain to reach 90%")
     actual=int(score.inner_text().strip("%"))
     assert actual<90
     expect(status).to_contain_text(f"{90-actual} points remain to reach 90%")
