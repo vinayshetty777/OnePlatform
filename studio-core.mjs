@@ -2258,7 +2258,33 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
   const sourceLines=(source?.sections||[]).filter(s=>["experience","projects","skills","education"].includes(s.type))
     .flatMap(s=>s.items?s.items.flatMap(i=>[i.bullets,i.description,i.link,i.details]):[s.text]).filter(Boolean)
     .flatMap(value=>value.split("\n")).filter(line=>!negatedSkill.test(line));
-  const evidence = report.missing.filter(k => k.inSource && looksLikeTool(k.term, sourceCv) && sourceLines.some(line=>atsHas(line,k.term)));
+  const declaredSkills=new Set(sourceCv?skillList(source).filter(s=>!negatedSkill.test(s)).map(atsNorm):[]);
+  const evidence = report.missing.filter(k => k.inSource && (declaredSkills.has(atsNorm(k.term)) || looksLikeTool(k.term, sourceCv)) && sourceLines.some(line=>atsHas(line,k.term)));
+  // Use the posting's abbreviation where the candidate already spelled out its meaning.
+  const abbreviations=[
+    ["EH&S",/\b(?:environmental?|environmental protection),? health (?:and|&) safety\b/i],
+    ["GTS",/\bSAP Global Trade Services\b/i],["ETL",/\bextract,? transform,? (?:and|&) load\b/i],
+    ["CRM",/\bcustomer relationship management\b/i],["BI",/\bbusiness intelligence\b/i],
+    ["CI/CD",/\bcontinuous integration (?:and|&) continuous (?:delivery|deployment)\b/i],
+  ];
+  for(const [term,phrase] of abbreviations){
+    if(!atsHas(description,term) || atsHas(resumeText(resume),term))continue;
+    fixes.push({id:"abbreviation-"+term,label:"Match the posting’s terminology for "+term,apply(doc){
+      const next=cloneResume(doc);
+      const fields=[[next,"summary"]];
+      for(const section of next.sections.filter(s=>s.visible)){
+        if(section.type==="skills")fields.push([section,"text"]);
+        if(["experience","projects"].includes(section.type))
+          for(const item of section.items)fields.push([item,"description"],[item,"bullets"]);
+      }
+      for(const [owner,key] of fields){
+        if(!owner[key] || !phrase.test(owner[key]))continue;
+        owner[key]=owner[key].replace(phrase,match=>match+" ("+term+")");
+        return next;
+      }
+      return null;
+    }});
+  }
   const skillSections=resume.sections.filter(s=>s.type==="skills" || (s.type==="custom" && /skill/i.test(s.title)));
   const groups = skillSections.length && !skillSections.some(s=>s.visible) ? [] :
     individualSkills ? evidence.map(k=>[k]) : evidence.length ? [evidence] : [];
@@ -2284,6 +2310,18 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
     }});
   }
   if (sourceCv) {
+    const summaryLines=String(source.summary||"").split(/\n+|(?<=[.!?])\s+(?=[A-ZÄÖÜ])/u)
+      .map(line=>line.trim()).filter(line=>line.length>=15 && line.length<=300 && !negatedSkill.test(line));
+    for(const [index,line] of summaryLines.entries()){
+      const terms=report.missing.filter(k=>atsHas(line,k.term));
+      if(!terms.length)continue;
+      fixes.push({id:"restore-summary-"+index,label:"Restore matching summary evidence from the uploaded résumé",apply(doc){
+        if(!terms.some(k=>!atsHas(resumeText(doc),k.term)))return null;
+        const next=cloneResume(doc);
+        next.summary=[next.summary.trim(),line].filter(Boolean).join(" ");
+        return next;
+      }});
+    }
     for (const field of ["email","phone"]) {
       if (resume.personal[field]?.trim() || !source.personal[field]?.trim()) continue;
       fixes.push({id:"contact-"+field,label:"Restore your "+field+" from the uploaded CV",apply(doc){

@@ -994,7 +994,7 @@ function renderAts() {
     "Found in résumé: " + (report.keywords.filter(k => k.inResume).map(k => k.term).join(", ") || "none"),
     "Missing from résumé: " + (report.missing.map(k => k.term).join(", ") || "none")
   ].join("\n") : "";
-  const manual = report.hasJob ? atsManualSuggestions(resume, job, {sourceCv: sourceCv()}) : [];
+  const manual = report.hasJob ? atsManualSuggestions(resume, job, {sourceCv: sourceCv()}).filter(item=>!item.terms) : [];
   $("ats-fixes").replaceChildren(
     options.length ? h("h3", {class: "ats-h"}, "Fixes using your own CV") : "",
     ...options.map(option => h("div", {class: "ats-fix"}, h("span", {}, option.fix.label),
@@ -1122,12 +1122,10 @@ $("ats-optimize").onclick = async () => {
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
     let result=planAtsTarget(original,job,options);
     let aiUnavailable=false;
-    const reviewedBlocks=new Set();
     status.textContent="Reviewing résumé wording in every visible section for your "+target+"% target…";
     try {
       const fixes=await atsTargetRewrites(result.doc,job,target,report,request=>{
         if(!current())throw Error("Inputs changed");
-        for(const unit of request.units)reviewedBlocks.add(unit.type+"/"+unit.heading);
         return askAi(request);
       },{allowHeadline:headline});
       if(fixes.length && current()){
@@ -1155,20 +1153,20 @@ $("ats-optimize").onclick = async () => {
     }
     const actual=displayedAtsReport(resume,job,{sourceCv:cv,measuredPages:measured}).score;
     const gap=target-actual;
-    const progress=result.applied.length ? "ATS match "+report.score+"% → "+actual+"%. " : "Your résumé stays at "+actual+"%. ";
+    const before=visibleAtsFields(original),after=visibleAtsFields(resume),blocks=new Set();
+    for(const key of new Set([...before.keys(),...after.keys()])){
+      if(before.get(key)?.value===after.get(key)?.value)continue;
+      const id=key.split("/")[0];
+      blocks.add(id==="contact"?"Header":id==="summary"?"Summary":id==="layout"?"Layout":
+        (resume.sections.find(s=>s.id===id)||original.sections.find(s=>s.id===id))?.title || "Section");
+    }
     const reviewAdjustment=!isAgentTuned(original,job) && isAgentTuned(resume,job)
       ? atsReport(original,job,{sourceCv:cv,measuredPages:options.measuredPages}).score-report.score : 0;
-    const changes=result.applied.length ? " Changes applied: "+[...new Set(result.applied)].join(" · ")+"." : "";
-    const manual=gap>0 ? atsManualSuggestions(result.doc,job,{sourceCv:cv})[0] : null;
-    const terms=manual?.terms?.slice(0,4);
-    status.textContent=progress+(gap===0?"Your "+target+"% target was reached exactly.":
-      gap<0?"The closest available match at or above "+target+"% is "+actual+"%. The original skills and work history are preserved.":
-      gap+" points remain to reach "+target+"%. "+(terms?.length ? "Add a specific example if you have experience with "+terms.join(", ")+"." :
-        manual?.text || "Review the score breakdown for evidence you can add within the page limit."))+changes+
+    status.textContent=(blocks.size?"Résumé tuned for your ":"Résumé checked against your ")+target+"% target. Measured ATS match: "+actual+"%."+
+      (gap===0?" Target reached exactly.":"")+
+      (blocks.size?" Modified blocks: "+[...blocks].join(", ")+".":" No blocks changed.")+
       (reviewAdjustment ? " The score change includes removal of the "+reviewAdjustment+"-point pre-review adjustment." : "")+
-      (aiUnavailable?" The AI review was unavailable for this run.":reviewedBlocks.size?
-        " The agent reviewed "+reviewedBlocks.size+" résumé "+(reviewedBlocks.size===1?"block.":"blocks.")+
-        (result.applied.length?"":" No supported wording change matched the target more closely or kept the same fit."):"");
+      (aiUnavailable?" The AI review was unavailable for this run.":"");
   } catch {
     status.textContent="The optimizer could not finish checking this résumé. Please try again.";
   } finally {sheet.remove();optimizingTarget=false;renderAts();}

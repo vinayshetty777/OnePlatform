@@ -2,6 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseCv,markAgentTuned,isAgentTuned,displayedAtsReport,planAtsTarget,resumeText,renderResumeHtml,migrateResume} from "../studio-core.mjs";
 import {atsTargetRewrites,validAtsReview} from "../section-agent.mjs";
+import {atsFixes} from "../studio-core.mjs";
+
+test("matches abbreviations inside the evidenced block and restores declared domain skills",()=>{
+  const cv="Casey Example\nData Analyst\nSummary\nBuilt SAP Global Trade Services reports.\nSkills\nDistribution, SQL";
+  const doc=parseCv(cv);
+  doc.sections.find(s=>s.type==="skills").text="SQL";
+  const posting="Data Analyst\nRequirements\nGTS, Distribution and Python. Prepare reports for shipping.";
+  const fixes=atsFixes(doc,posting,{sourceCv:cv,individualSkills:true});
+  const renamed=fixes.find(f=>f.id==="abbreviation-GTS").apply(doc);
+  assert.match(renamed.summary,/SAP Global Trade Services \(GTS\)/);
+  assert.ok(fixes.find(f=>f.id==="skill-distribution"));
+  assert.equal(fixes.some(f=>f.id==="skill-python"),false);
+});
 
 const sourceCv="Casey Example\nData Engineer\ncasey@example.org   +49 123 456 7890\nSummary\nBuilt and tested data pipelines for daily reporting.\nExperience\nData Engineer, Example Co, Berlin\n2022 - 2024\n• Maintained SQL reports for operations.\n• Built pipelines for 20 teams.\n• Measured ingestion delays for hourly reporting.\nSkills\nPython, SQL, Kafka, dbt, Docker, Airflow, Terraform, Kubernetes, Spark, Power BI\nEducation\nM.Sc Computing, North University 2019 - 2021";
 const job="Data Engineer\nBuild pipelines with Python, SQL, Kafka, dbt, Docker, Airflow, Terraform, Kubernetes, Spark and Power BI. Python.";

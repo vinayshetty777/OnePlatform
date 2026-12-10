@@ -178,10 +178,11 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(status).to_contain_text("Reviewing résumé wording")
     hold=False
     pending.pop().fulfill(json={"edits":[]})
-    expect(status).to_contain_text("points remain to reach 90%")
+    expect(status).to_contain_text("90% target. Measured ATS match:")
     actual=int(score.inner_text().strip("%"))
     assert actual<90
-    expect(status).to_contain_text(f"{90-actual} points remain to reach 90%")
+    expect(status).to_contain_text(f"Measured ATS match: {actual}%")
+    expect(status).not_to_contain_text("Add a specific example")
     for noise in ["bundeswehr","bwi","bonn"," uns","91%"]:
         assert noise not in status.inner_text().lower()
     assert "Solidity" not in page.locator("#sheet").inner_text()
