@@ -885,6 +885,8 @@ async function jsearch(env, role, location, days, country, batch) {
   return result;
 }
 async function jsearchQuery(env, role, location, days, country, batch) {
+  // Brackets in a title ("SQA Engineer (QA)") make JSearch return nothing.
+  role=String(role || "").replace(/\([^)]*\)|\[[^\]]*\]/g," ").replace(/\s+/g," ").trim();
   const {pageSize:size,maxPages:defaultPages}=jobSources.jsearch;
   const maxPages = Math.min(8, Math.max(1, Number.parseInt(env.JSEARCH_MAX_PAGES,10) || defaultPages));
   const direct = env.JSEARCH_API_KEY.startsWith("ak_");

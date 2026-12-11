@@ -58,48 +58,66 @@ label{display:block;margin:10px 0 3px;font-weight:650}
 #cv-results-actions label{min-width:145px}#cv-results-actions select{display:block}
 .cv-paywall{padding:16px;background:repeating-linear-gradient(0deg,#edf3eb,#edf3eb 8px,#f9fbf7 9px,#f9fbf7 22px);border:1px solid #d3ddd4;border-radius:10px;margin-top:12px}
 .cv-match-detail{line-height:1.55}.cv-match{white-space:nowrap;margin-inline-start:auto}
+.hero-compact{padding:clamp(18px,3vw,28px);margin:16px 0}.hero-compact h1{font-size:clamp(1.9rem,4vw,2.6rem)}.hero-compact p{margin-top:8px}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.link-button{background:none;border:0;color:#174e3c;text-decoration:underline;font-weight:600;padding:6px 4px;cursor:pointer}
+.cv-step{margin-bottom:12px}
+.cv-where{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px;align-items:start}
+.cv-where>button{align-self:start;margin-top:24px;min-height:44px}
+@media(max-width:760px){.cv-where{grid-template-columns:1fr}.cv-where>button{margin-top:4px;width:100%}}
+.more-filters{margin:10px 0}.more-filters>summary{cursor:pointer;font-weight:600;color:#174e3c;padding:6px 0}
+.cv-summary{background:#eff6ee;border:1px solid #cfe0d1;border-radius:12px;padding:12px 14px;margin-top:6px}
+.cv-summary-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.search-progress{display:flex;align-items:center;gap:10px}.search-progress::before{content:"";width:16px;height:16px;border-radius:50%;border:3px solid #cfe0d1;border-top-color:#174e3c;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.search-progress::before{animation:none}}
+.job a.primary-link{background:#174e3c;color:#fff;border-color:#174e3c}
+.job .more-actions{display:inline-block}.job .more-actions>summary{list-style:none;cursor:pointer;border:1px solid #9db8a8;border-radius:8px;padding:6px 10px;font-weight:600;color:#174e3c}
+.job .more-actions[open]>div{display:flex;gap:7px;flex-wrap:wrap;margin-top:7px}
+#status:empty,#coverage:empty{display:none}
+#cv-results-actions{margin-top:8px}
 </style>
 </head>
 <body>
 __PLATFORM_MENU__
 <main>
 <nav class="desk-tabs" aria-label="Job search workspace"><a href="/jobs" aria-current="page">Find jobs</a><a href="/jobs/prep">Interview prep</a></nav>
-<section class="hero"><h1>Job search</h1><p>Search employer career boards with your CV or a job title.</p></section>
+<section class="hero hero-compact"><h1>Find jobs</h1><p>Upload your CV once. We search JSearch (Google Jobs) and employer career boards, then rank every job by how well it fits you.</p></section>
 <section class="search-panel" aria-label="Job search">
-  <div class="controls search-mode"><button id="switch-search" type="button" class="secondary">Search by title instead</button><button id="cv-saved-jobs" type="button" class="secondary">My applications</button></div>
+  <div class="controls search-mode"><button id="switch-search" type="button" class="link-button">Search by title instead</button><button id="cv-saved-jobs" type="button" class="secondary">My applications</button></div>
   <section id="cv-search" aria-labelledby="cv-search-title">
-    <h2 id="cv-search-title">Search from your CV</h2>
+    <h2 id="cv-search-title" class="visually-hidden">Search from your CV</h2>
     <p id="cv-search-status" class="muted" role="status"></p>
-    <div id="cv-search-actions" class="controls" hidden><button type="button" id="cv-change" class="secondary">Change CV</button><button type="button" id="cv-filters-edit" class="secondary">Edit filters</button></div>
     <form id="cv-search-form">
-      <fieldset id="cv-file-step"><legend>1. Your CV</legend>
+      <div id="cv-file-step" class="cv-step">
         __CV_UPLOAD_job-cv-file__
         <button id="use-saved-cv" type="button" class="secondary" aria-pressed="false" hidden>Use my saved résumé</button>
-      </fieldset>
-      <fieldset><legend>2. Where</legend>
+      </div>
+      <div class="cv-where">
+        <div><label for="cv-country">Country</label><select class="role-field" id="cv-country"></select></div>
+        <div><label for="cv-cities">City <span class="muted">(optional)</span></label><input id="cv-cities" class="role-field" placeholder="e.g. Berlin" maxlength="302" aria-describedby="cv-city-hint">
+          <small id="cv-city-hint" class="muted">Up to three, separated by semicolons.</small></div>
+        <div><label for="cv-days">Posted within</label><select class="role-field" id="cv-days"><option value="30">Last 30 days</option><option value="14">Last 14 days</option><option value="7">Last 7 days</option><option value="3">Last 3 days</option><option value="1">Last day</option><option value="">Any time</option></select></div>
+        <button id="run-cv-search" type="submit" class="primary">Find jobs</button>
+      </div>
+      <label class="check-line"><input id="cv-remote" type="checkbox" checked> Include remote jobs</label>
+      <details id="cv-more-filters" class="more-filters"><summary>More filters</summary>
         <div class="cv-search-grid">
-          <div><label for="cv-country">Country</label><select class="role-field" id="cv-country"></select></div>
-          <div><label for="cv-cities">Cities (optional)</label><input id="cv-cities" class="role-field" placeholder="Bengaluru or Bengaluru; Mysuru" maxlength="302" aria-describedby="cv-city-hint">
-            <small id="cv-city-hint" class="muted">Separate up to three cities with semicolons.</small></div>
           <div><label for="cv-area">Area</label><select class="role-field" id="cv-area"><option value="city">City only</option><option value="state">Region</option><option value="country">Whole country</option></select></div>
-        </div><label class="check-line"><input id="cv-remote" type="checkbox"> Include remote</label>
-      </fieldset>
-      <fieldset><legend>3. Filters</legend>
-        <div class="cv-search-grid">
-          <div><label for="cv-days">Posted within</label><select class="role-field" id="cv-days"><option value="30">Last 30 days</option><option value="14">Last 14 days</option><option value="7">Last 7 days</option><option value="3">Last 3 days</option><option value="1">Last day</option><option value="">Any time</option></select></div>
           <div><label for="cv-work">Work mode</label><select class="role-field" id="cv-work"><option value="">Any</option><option>Remote</option><option>Hybrid</option><option>On-site</option></select></div>
-          <div><label for="cv-experience">Experience level</label><select class="role-field" id="cv-experience"><option value="">Any</option><option>Entry</option><option>Mid</option><option>Senior</option><option>Lead</option></select></div>
-          <div><label for="cv-language">Posting language</label><input class="role-field" id="cv-language" placeholder="Any" maxlength="40"></div>
-          <div><label for="cv-salary">Minimum annual salary</label><input class="role-field" type="number" id="cv-salary" min="0" max="50000000" placeholder="In local currency"></div>
+          <div><label for="cv-experience">Job level</label><select class="role-field" id="cv-experience"><option value="">Any</option><option>Entry</option><option>Mid</option><option>Senior</option><option>Lead</option></select></div>
         </div>
-        <label class="check-line"><input id="cv-visa" type="checkbox"> Visa sponsorship offered</label>
-        <label class="check-line"><input id="cv-email" type="checkbox" disabled> Email me new matches <small class="muted">Coming later</small></label>
-      </fieldset>
-      <button id="run-cv-search" type="submit" class="primary">Find matches</button>
+        <label class="check-line"><input id="cv-visa" type="checkbox"> Only jobs that offer visa sponsorship</label>
+      </details>
+      <input id="cv-language" type="hidden" value=""><input id="cv-salary" type="hidden" value=""><input id="cv-email" type="checkbox" hidden>
     </form>
-    <div id="cv-chips" hidden>
-      <div id="cv-roles" class="cv-chips"></div><div id="cv-skills" class="cv-chips"></div>
-      <label for="cv-level">My level</label><select id="cv-level" class="role-field"><option value="">Not specified</option><option>Entry</option><option>Mid</option><option>Senior</option><option>Lead</option></select>
+    <div id="cv-chips" class="cv-summary" hidden>
+      <div class="cv-summary-head"><strong>Searching for</strong>
+        <span id="cv-search-actions" class="controls" hidden><button type="button" id="cv-change" class="link-button">Change CV</button><button type="button" id="cv-filters-edit" class="link-button">Change location or filters</button></span></div>
+      <div id="cv-roles" class="cv-chips"></div>
+      <details class="more-filters"><summary>Skills and level used for ranking</summary>
+        <div id="cv-skills" class="cv-chips"></div>
+        <label for="cv-level">My level</label><select id="cv-level" class="role-field"><option value="">Not specified</option><option>Entry</option><option>Mid</option><option>Senior</option><option>Lead</option></select>
+      </details>
     </div>
   </section>
   <div class="country-row" id="title-country">
@@ -139,7 +157,7 @@ __PLATFORM_MENU__
   </div>
   <div id="cv-paywall" class="cv-paywall" hidden><a class="action" href="/plans">Unlock all matches with Pro</a></div>
   <details id="source-detail" hidden><summary>Search coverage by source</summary><ul id="source-counts"></ul></details>
-  <div id="filters" class="filters" role="group" aria-label="Filter job results" hidden>
+  <details id="filters" class="filters more-filters" aria-label="Filter job results" hidden><summary>Filter and sort results</summary>
     <div class="filter-row">
       <label>Work mode<select id="workMode"><option value="">All work modes</option></select></label>
       <label>Employment type<select id="employmentType"><option value="">All employment types</option></select></label>
@@ -159,10 +177,10 @@ __PLATFORM_MENU__
       <label>Sort by<select id="sort"><option value="relevance">Relevance</option><option value="newest">Newest first</option><option value="salary">Highest salary</option><option value="fit">Best fit to my résumé</option></select></label>
     </div>
     <div class="filter-foot"><span><label><input id="related" type="checkbox"> Include related roles</label> <label><input id="with-salary" type="checkbox"> Only jobs that show a salary</label></span><button id="clear-filters" type="button" class="secondary">Clear filters</button></div>
-  </div>
+  </details>
   <aside id="listing-trends" hidden><h3 id="activity-title">Role activity</h3><p id="activity-detail"></p><div id="activity-roles"></div></aside>
   <div id="results"></div>
-  <button id="load-more" type="button" class="secondary" hidden>Load more matching jobs</button>
+  <button id="load-more" type="button" class="secondary" hidden>Show more jobs</button>
 </section>
 <a id="signin" target="_top" href="/login" hidden>Sign in</a>
 </main>
@@ -446,6 +464,7 @@ function render() {
     $("cv-results-actions").hidden=$("cv-paywall").hidden=true;
   }
   $("load-more").disabled=loading;
+  document.querySelector(".split.heading").hidden=cvMode && !showingSaved && !jobs.length && !loading && !cvProfile;
   $("source-detail").hidden=showingSaved || !Object.keys(totals).length;
   const inProgress=applicationView==="in-progress";
   $("heading").textContent = showingSaved ? (inProgress?"Applications in progress":"My submitted applications") : cvMode && cvProfile ? "Jobs matching your CV" : [searchedRole || "Jobs", searchedLocation || labels[country]].join(" · ");
@@ -496,8 +515,8 @@ function render() {
       const badge=node("span",match.score+"% match","fit cv-match "+(match.score>=60?"high":match.score>=35?"mid":"low"));
       top.append(badge);
       const total=match.matched.length+match.missing.length;
-      const lines=[total?match.matched.length+" of "+total+" skills"+(match.matched.length?": "+match.matched.slice(0,8).join(", "):""):"",
-        match.missing.length?"Missing: "+match.missing.slice(0,8).join(", "):"",match.reasons.join(" · ")];
+      const lines=[[total?"Your skills: "+match.matched.length+" of "+total+(match.matched.length?" ("+match.matched.slice(0,6).join(", ")+")":""):"",
+        match.missing.length?"Missing: "+match.missing.slice(0,5).join(", "):""].filter(Boolean).join(" · ")];
       for(const line of lines.filter(Boolean))card.append(node("p",line,"muted cv-match-detail"));
     }else card.append(skillComparison(job));
     const actions = node("div", "", "buttons");
@@ -562,6 +581,16 @@ function render() {
         }
         if(saved.submitted)actions.append(node("span","Submitted "+new Date(saved.submitted).toLocaleDateString(),"muted"));
       }
+    }
+    if(match){
+      // Keep the three main actions visible; the rest go under "More".
+      const secondary=[...actions.children].filter(el=>/Practise this interview|cover letter|View application/i.test(el.textContent));
+      if(secondary.length){
+        const more=node("details","","more-actions"),inner=node("div");
+        more.append(node("summary","More"),inner);inner.append(...secondary);actions.append(more);
+      }
+      const view=[...actions.children].find(el=>/View (employer|source) posting/.test(el.textContent));
+      if(view){view.textContent="View job";view.classList.add("primary-link");actions.prepend(view);}
     }
     card.append(actions); return card;
   }));
@@ -818,8 +847,8 @@ function cvFilters() {
 function syncCvArea(){
   const area=$("cv-area").value;
   $("cv-cities").disabled=area==="country";
-  $("cv-cities").labels[0].textContent=area==="state"?"Regions (optional)":"Cities (optional)";
-  $("cv-city-hint").textContent=area==="state"?"Separate up to three regions with semicolons.":"Separate up to three cities with semicolons.";
+  $("cv-cities").labels[0].textContent=area==="state"?"Region (optional)":"City (optional)";
+  $("cv-city-hint").textContent=area==="country"?"Searching the whole country.":area==="state"?"Up to three, separated by semicolons.":"Up to three, separated by semicolons.";
 }
 $("cv-area").onchange=syncCvArea;
 function loadCvFilters(filters){
@@ -848,7 +877,7 @@ function renderCvChips() {
     const add=document.createElement("form");
     add.className="cv-chips";
     const input=node("input");
-    input.required=true;input.maxLength=field==="titles"?100:90;input.setAttribute("aria-label",field==="titles"?"Add a role":"Add a skill");
+    input.required=true;input.maxLength=field==="titles"?100:90;input.placeholder=field==="titles"?"Add a role":"Add a skill";input.setAttribute("aria-label",field==="titles"?"Add a role":"Add a skill");
     const submit=node("button","+");submit.setAttribute("aria-label",field==="titles"?"Add role":"Add skill");
     add.append(input,submit);
     add.onsubmit=event=>{
@@ -856,7 +885,7 @@ function renderCvChips() {
       const value=input.value.trim();
       if(value && !values.some(existing=>existing.toLowerCase()===value.toLowerCase()))changeCvProfile({...cvProfile.profile,[field]:[...values,value]});
     };
-    container.replaceChildren(node("strong",label),...values.map((value,i)=>button(value+" ×",()=>changeCvProfile({
+    container.replaceChildren(...(field==="titles"?[]:[node("strong",label)]),...values.map((value,i)=>button(value+" ×",()=>changeCvProfile({
       ...cvProfile.profile,[field]:values.filter((_,index)=>index!==i),
     }))),...(values.length<limit?[add]:[]));
   }
@@ -906,7 +935,12 @@ $("cv-search-form").onsubmit=async event=>{
   }catch(error){$("cv-search-status").textContent=error.message;}
   finally{$("run-cv-search").disabled=false;$("use-saved-cv").disabled=false;}
 };
+let cvInFlight="";
 async function readCvResults(after) {
+  const signature=JSON.stringify([cvProfile?.filters,cvProfile?.profile?.titles,after || ""]);
+  // The same search already running (a double click or a second trigger) is not sent again.
+  if(loading && signature===cvInFlight)return;
+  cvInFlight=signature;
   const version=++cvRequest;
   if(!cvProfile.profile.titles.length){
     $("cv-search-status").textContent="Add a role to search for jobs.";return;
@@ -914,18 +948,17 @@ async function readCvResults(after) {
   if(!after){jobs=[];cvNext=null;cvTotal=cvLocked=0;weaker=false;}
   loading=true;showingSaved=false;
   $("heading").textContent="Jobs matching your CV";
-  $("status").textContent=after?"Finding more matches…":"Searching job sources…";
+  $("status").textContent=after?"Finding more jobs…":"Searching Google Jobs and employer career boards. This usually takes 20 to 40 seconds.";
+  $("status").classList.add("search-progress");
   $("cv-search-status").textContent="";
   render();
   try{
     const data=await api("/api/jobs/from-cv",{filters:cvProfile.filters,...(after && {after})});
     if(version!==cvRequest)return;
     jobs.push(...data.jobs);cvNext=data.next;cvTotal=data.total;cvLocked=data.locked || 0;cvTeaser=data.teaser;
-    $("status").textContent=data.similar && cvTotal?"No exact matches, showing similar jobs":cvTotal?cvTotal+" matches found.":
-      cvNext?"No matches on these pages. Load more to keep searching.":"No matching jobs found. Try a wider area or fewer filters.";
-    const sourceCount=new Set(jobs.map(job=>job.provider || job.source).filter(Boolean)).size;
-    const coverage=jobs.length?"Showing "+jobs.length+(jobs.length===1?" job":" jobs")+" from "+sourceCount+(sourceCount===1?" source.":" sources."):"";
-    $("coverage").textContent=[coverage,...(data.warnings || []),
+    $("status").textContent=data.similar && cvTotal?"No exact matches. Showing similar jobs across the whole country.":cvTotal?"":
+      cvNext?"No matches yet. Press “Show more jobs” to keep searching.":"No matching jobs. Try “Last 30 days”, the whole country, or add another role.";
+    $("coverage").textContent=[...(data.warnings || []),
       data.paidLimitReached?"Daily paid-search limit reached. Free sources and cached results remain available.":""].filter(Boolean).join(" ");
   }catch(error){
     if(version!==cvRequest)return;
@@ -941,7 +974,7 @@ async function readCvResults(after) {
     }
     $("status").textContent=error.message;
   }
-  finally{if(version===cvRequest){loading=false;render();}}
+  finally{if(version===cvRequest){loading=false;$("status").classList.remove("search-progress");render();}}
 }
 async function startCvMode() {
   if(cvReady && cvProfile){renderCvChips();if(!showingSaved)await readCvResults();return;}

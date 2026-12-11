@@ -3847,13 +3847,20 @@ export function cvSearchTitle(value,companies=[]){
     const roles=parts.filter(part=>employmentRoleRe.test(part));
     title=roles.find(part=>dataEngineeringRole.test(part)) || roles[0] || parts.at(-1);
   }
+  title=title.replace(/\([^)]*\)|\[[^\]]*\]/g," ").replace(/\s+/g," ").trim();
+  // "Quality Assurance Analyst Software Test" is not a title any board uses: end it at the last job noun.
+  const nouns=[...title.matchAll(/\b(?:engineer|analyst|manager|developer|scientist|specialist|consultant|architect|designer|intern|director|lead|tester|sdet|administrator|coordinator|officer|technician|assistant|associate|executive|nurse|teacher|accountant)s?\b/giu)];
+  if(nouns.length){
+    const last=nouns.at(-1),end=last.index+last[0].length;
+    if(title.slice(end).trim() && !/^\s*(?:i{1,3}|iv|[1-4])\s*$/i.test(title.slice(end)))title=title.slice(0,end);
+  }
   const words=title.match(/[\p{L}\p{N}+#.-]+/gu) || [];
   if(words.length>5){
     const normalized=normalizedRole(title);
     title=explicitSearchRoles.find(role=>(" "+normalized+" ").includes(" "+role+" ")) ||
       words.slice(-5).join(" ");
   }
-  const acronyms=new Set(["AI","API","BI","CNC","ETL","HR","IT","ML","QA","SAP","SEO","SRE","UI","UX"]);
+  const acronyms=new Set(["II","III","IV","AI","API","BI","CNC","ETL","HR","IT","ML","QA","SAP","SEO","SRE","UI","UX"]);
   return title.trim().replace(/\p{L}[\p{L}\p{N}]*/gu,word=>acronyms.has(word.toUpperCase())?word.toUpperCase():
     word.toUpperCase()===word || word.toLowerCase()===word
       ? word[0].toUpperCase()+word.slice(1).toLowerCase():word).replace(/\bMlops\b/g,"MLOps").replace(/\bDevops\b/g,"DevOps");
