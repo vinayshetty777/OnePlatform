@@ -846,11 +846,14 @@ function cvFilters() {
 }
 function syncCvArea(){
   const area=$("cv-area").value;
-  $("cv-cities").disabled=area==="country";
+  $("cv-cities").disabled=false;
   $("cv-cities").labels[0].textContent=area==="state"?"Region (optional)":"City (optional)";
-  $("cv-city-hint").textContent=area==="country"?"Searching the whole country.":area==="state"?"Up to three, separated by semicolons.":"Up to three, separated by semicolons.";
+  $("cv-city-hint").textContent=area==="country"?"Whole country selected. Type a city to narrow it.":area==="state"?"Up to three, separated by semicolons.":"Up to three, separated by semicolons.";
 }
 $("cv-area").onchange=syncCvArea;
+$("cv-cities").addEventListener("input",()=>{
+  if($("cv-cities").value.trim() && $("cv-area").value==="country"){$("cv-area").value="city";syncCvArea();}
+});
 function loadCvFilters(filters){
   $("cv-country").value=filters.country || country;
   $("cv-cities").value=(filters.cities || []).join("; ");
@@ -906,7 +909,7 @@ async function changeCvProfile(profile) {
 }
 $("cv-level").onchange=()=>changeCvProfile({...cvProfile.profile,level:$("cv-level").value});
 $("cv-change").onclick=()=>showCvSetup(true);
-$("cv-filters-edit").onclick=()=>showCvSetup(false);
+$("cv-filters-edit").onclick=()=>{showCvSetup(false);$("cv-more-filters").open=true;$("cv-cities").focus();};
 $("use-saved-cv").onclick=()=>{
   cvUseSaved=true;cvReading=null;clearCvUpload(cvInput);
   $("use-saved-cv").setAttribute("aria-pressed","true");
@@ -929,7 +932,7 @@ $("cv-search-form").onsubmit=async event=>{
     const data=await api("/api/jobs/cv-profile",input);
     cvProfile=data.search;cvTeaser=data.teaser;
     loadCvFilters(cvProfile.filters);
-    $("cv-search-form").hidden=true;
+    $("cv-file-step").hidden=true;
     renderCvChips();
     await readCvResults();
   }catch(error){$("cv-search-status").textContent=error.message;}
@@ -988,7 +991,7 @@ async function startCvMode() {
     if(!cvMode)return;
     if(cvProfile){
       loadCvFilters(cvProfile.filters);
-      $("cv-search-form").hidden=true;
+      $("cv-search-form").hidden=false;$("cv-file-step").hidden=true;
       renderCvChips();
       if(!showingSaved)await readCvResults();
     }
