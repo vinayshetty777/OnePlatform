@@ -3176,8 +3176,10 @@ async function cvSearchApi(req,env,ctx,url,user,account){
   if(!pro && env.CV_SEARCH_FREE_TEASER!=="1")return json({error:"CV search requires Pro.",url:"/plans"},402);
   const key=await accountKey(user);
   let search=await savedCvSearch(env.DB,key);
-  if(search?.cvText && search.profile?.revision!==3){
-    const previousProfile=search.profile?.revision===2?search.profile:undefined;
+  if(search?.cvText && search.profile?.revision!==4){
+    // Revision 3 could pick project or internship lines as roles, so its titles are derived again.
+    const previousProfile=search.profile?.revision===2?search.profile:
+      search.profile?.revision===3?{...search.profile,titles:undefined,canonicalTitle:undefined}:undefined;
     search={...search,profile:StudioCore.searchProfileFromCv(search.cvText,previousProfile)};
   }
   const setup=url.pathname.endsWith("/cv-profile");

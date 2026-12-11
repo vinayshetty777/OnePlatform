@@ -59,7 +59,7 @@ export async function updateCvSearch({db,key,prior,input,core,defaultCountry,isC
   if(!cvText)return {error:"Upload a CV or use a saved résumé first.",status:400};
   const cvHash=newCv?await digest(cvText):prior.cvHash;
   let profile=prior?.profile;
-  if(!profile || cvHash!==prior.cvHash || newCv && profile.revision!==3){
+  if(!profile || cvHash!==prior.cvHash || newCv && profile.revision!==4){
     profile=core.searchProfileFromCv(cvText);
     const refined=await refine?.(profile,cvText) || [];
     if(refined.length){
@@ -115,7 +115,10 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
     (!filters.sponsorship || job.visa==="Offered") && (!filters.salary || Number(job.salaryMin)>=filters.salary);
   const remembered=new Set();
   let requests=0,successful=0;
-  while((first.length || later.length) && jobs.size<60 && requests<Math.max(6,search.profile.titles.length*locations.length)){
+  // "Load more" keeps following next pages until it has new jobs to show, so a click never returns nothing
+  // while a source still has pages.
+  const requestLimit=after?Math.max(24,search.profile.titles.length*locations.length*4):Math.max(6,search.profile.titles.length*locations.length);
+  while((first.length || later.length) && jobs.size<60 && requests<requestLimit && !(after && jobs.size>=20)){
     // Start unused titles before following a provider's next page.
     const queue=first.length?first:later;
     const batch=queue.splice(0,3);
@@ -157,7 +160,7 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
   const next=!free && (first.length || later.length)?crypto.randomUUID():null;
   if(next){
     const state={first,later,identity,widened,total:previousTotal+ordered.length,seen:[...seen,...remembered].slice(-1500)};
-    await db.prepare("INSERT INTO cv_job_search_pages(token,account_key,expires,body) VALUES(?,?,unixepoch()+1800,?)").bind(next,key,JSON.stringify(state)).run();
+    await db.prepare("INSERT INTO cv_job_search_pages(token,account_key,expires,body) VALUES(?,?,unixepoch()+21600,?)").bind(next,key,JSON.stringify(state)).run();
   }
   return {jobs:free?ordered.slice(0,3):ordered,total:previousTotal+ordered.length,similar:widened,
     ...(free && {locked:Math.max(0,ordered.length-3)}),next,providers:[...providers],warnings:[...warnings]};

@@ -301,3 +301,43 @@ test("world keyword boards get the selected country, skip Remotive and respect r
   assert.ok(!result.providers.includes("Remotive"));
   assert.ok(result.warnings.some(w=>w.includes("Australian coverage")));
 });
+
+test("PAID_SOURCES_ALWAYS calls Google Jobs even when free results meet the target",async t=>{
+  const {env}=setup(t);
+  Object.assign(env,{SEARCHAPI_API_KEY:"fixture",PAID_MIN_FREE_RESULTS:"2",PAID_SOURCES_ALWAYS:"1"});
+  const order=[];
+  t.mock.method(globalThis,"fetch",async raw=>{
+    const url=new URL(raw);
+    if(url.hostname==="boards-api.greenhouse.io" && url.pathname.includes("/stripe/"))
+      return Response.json({jobs:[1,2].map(id=>({title:"Data Analyst",company_name:"Free "+id,location:{name:"London, United Kingdom"},
+        absolute_url:"https://employer.example/"+id,content:"Reporting work"}))});
+    if(url.hostname==="www.searchapi.io"){order.push("searchapi");return Response.json({jobs:[match(3)]});}
+    return emptyBoard(url);
+  });
+  const first=await lookup(env);
+  assert.deepEqual(order,["searchapi"]);
+  assert.ok(first.jobs.some(job=>job.url==="https://openings.example/3"));
+  assert.doesNotMatch(first.warnings.join(" "),/free results met the target/);
+});
+
+test("unlimited paid caps never pause a provider",async t=>{
+  const {env}=setup(t);
+  Object.assign(env,{SEARCHAPI_API_KEY:"fixture",PAID_SOURCES_ALWAYS:"1",PAID_USER_DAILY_CALLS:"unlimited",
+    SEARCHAPI_DAILY_CALLS:"unlimited",SEARCHAPI_MONTHLY_CALLS:"unlimited",JOB_API_DAILY_CALL_LIMIT:"unlimited"});
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async raw=>{
+    const url=new URL(raw);
+    if(url.hostname==="www.searchapi.io"){
+      calls++;
+      const role=url.searchParams.get("q").split(" in ")[0];
+      return Response.json({jobs:[match(calls,"London",role)]});
+    }
+    return emptyBoard(url);
+  });
+  const roles=Array.from({length:15},(_,i)=>"Analyst Role "+i);
+  for(const role of roles){
+    const page=await lookup({...env,jobAccount:"alice"},"GB",role);
+    assert.doesNotMatch(page.warnings.join(" "),/limit reached|budget reached/);
+  }
+  assert.equal(calls,15);
+});

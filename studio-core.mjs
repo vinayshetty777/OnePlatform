@@ -3648,6 +3648,8 @@ export const similarTitles = {
   "business analyst": ["data analyst", "business intelligence analyst"],
   "data scientist": ["machine learning engineer", "applied scientist"],
   "machine learning engineer": ["ml engineer", "data scientist", "ai engineer"],
+  "artificial intelligence engineer": ["machine learning engineer", "mlops engineer", "data scientist"],
+  "mlops engineer": ["machine learning engineer", "artificial intelligence engineer", "data scientist"],
   "software engineer": ["software developer", "backend engineer", "full stack developer"],
   "backend engineer": ["backend developer", "software engineer"],
   "frontend engineer": ["frontend developer", "react developer"],
@@ -3854,7 +3856,7 @@ export function cvSearchTitle(value,companies=[]){
   const acronyms=new Set(["AI","API","BI","CNC","ETL","HR","IT","ML","QA","SAP","SEO","SRE","UI","UX"]);
   return title.trim().replace(/\p{L}[\p{L}\p{N}]*/gu,word=>acronyms.has(word.toUpperCase())?word.toUpperCase():
     word.toUpperCase()===word || word.toLowerCase()===word
-      ? word[0].toUpperCase()+word.slice(1).toLowerCase():word);
+      ? word[0].toUpperCase()+word.slice(1).toLowerCase():word).replace(/\bMlops\b/g,"MLOps").replace(/\bDevops\b/g,"DevOps");
 }
 
 function cvSearchSkills(cv,roles,cvText,companies,previousSkills){
@@ -3905,6 +3907,9 @@ function cvSearchSkills(cv,roles,cvText,companies,previousSkills){
   return [...skills.values()].sort((a,b)=>b.count-a.count).slice(0,15).map(({term})=>term);
 }
 
+const cvSearchInstitution=/\b(?:university|universit[äa]t|hochschule|college|institute|school|academy|akademie|srh|iit|nit|bits|tu|lmu|rwth|kit)\b/iu;
+const cvSearchTraineeRole=/\b(?:intern|internship|praktikant(?:in)?|praktikum|werkstudent(?:in)?|working student|trainee|apprentice)\b/iu;
+
 export function searchProfileFromCv(cvText,previousProfile) {
   const cv=parseCv(cvText);
   const roles=cv.sections.filter(section=>section.type==="experience").flatMap(section=>section.items || []);
@@ -3913,9 +3918,22 @@ export function searchProfileFromCv(cvText,previousProfile) {
     return currentRole(role.end)?Infinity:(date.year || 0)*12+(date.month || 0);
   };
   const companies=experienceCompanies(cv);
-  const own=[...roles].sort((a,b)=>recency(b)-recency(a)).map(role=>cvSearchTitle(role.title,[role.company,...companies])).filter(Boolean).slice(0,2);
-  const headline=cvSearchTitle(cv.personal.headline,companies);
-  const primary=own[0] || headline;
+  // Only occupational titles are searchable: project, thesis or university lines that land in Experience
+  // ("Privacy-Preserving Recommendation System, SRH Berlin") return no jobs on any board.
+  const searchable=title=>{
+    if(!title || !employmentRoleRe.test(title))return false;
+    if((title.match(/[\p{L}\p{N}+#.-]+/gu) || []).length>5)return false;
+    cvPlaceNames.lastIndex=0;
+    return !cvPlaceNames.test(title) && !cvSearchInstitution.test(title);
+  };
+  const ownAll=[...roles].sort((a,b)=>recency(b)-recency(a))
+    .map(role=>cvSearchTitle(role.title,[role.company,...companies])).filter(searchable);
+  const headlineTitle=cvSearchTitle(cv.personal.headline,companies);
+  const headline=searchable(headlineTitle)?headlineTitle:"";
+  // Past internships only lead the search when the CV has no other role to search for.
+  const career=[...ownAll,headline].filter(title=>title && !cvSearchTraineeRole.test(title));
+  const own=(career.length?ownAll.filter(title=>!cvSearchTraineeRole.test(title)):ownAll).slice(0,2);
+  const primary=(own[0] && !(headline && cvSearchTraineeRole.test(own[0]))?own[0]:"") || headline || own[0] || "";
   const evidence=atsNorm(cvText);
   const related=primary && normalizedRole(primary)==="data engineer"
     ? ["Big Data Engineer",...(atsHas(evidence,"Databricks")?["Databricks Engineer"]:[]),...(atsHas(evidence,"Azure")?["Azure Data Engineer"]:[])]
@@ -3930,7 +3948,7 @@ export function searchProfileFromCv(cvText,previousProfile) {
   const previousLevel=previousProfile?.level;
   const estimatedPrevious=searchLevels[previousProfile?.years<2?0:previousProfile?.years<5?1:previousProfile?.years<8?2:3];
   const manualLevel=searchLevels.includes(previousLevel) && previousLevel!==estimatedPrevious;
-  return {titles:previousProfile?.titles || titles,canonicalTitle:previousProfile?.canonicalTitle || primary,revision:3,
+  return {titles:previousProfile?.titles || titles,canonicalTitle:previousProfile?.canonicalTitle || primary,revision:4,
     years,level:manualLevel?previousLevel:level,skills:cvSearchSkills(cv,roles,cvText,companies,previousProfile?.skills),
     languages,location:cvContactLocation(cv.personal.location,companies)};
 }

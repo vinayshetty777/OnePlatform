@@ -267,3 +267,37 @@ test("an empty CV search retries only the canonical title country-wide and keeps
   assert.equal(calls[5].options.area,"country");
   assert.equal(calls[5].position.exact,true);
 });
+
+test("CV search ignores project, university and internship lines when choosing roles",()=>{
+  const mlCv=`Sam Rivera
+Artificial Intelligence Engineer
+sam@example.invalid | Berlin, Germany
+Experience
+Privacy-Preserving Recommendation System, SRH Berlin
+SRH Berlin University | Oct 2024 – Mar 2025
+Built a federated recommendation model with FAISS and drift monitoring in Evidently.
+Research Intern
+Fraunhofer Institute | Apr 2023 – Sep 2023
+Trained TensorFlow CNN classifiers and tracked experiments in MLflow.
+Skills
+Python, FastAPI, Docker, MLflow, Azure, scikit-learn`;
+  const profile=searchProfileFromCv(mlCv);
+  assert.equal(profile.canonicalTitle,"Artificial Intelligence Engineer");
+  assert.ok(profile.titles.includes("Machine Learning Engineer"),profile.titles.join(", "));
+  assert.ok(profile.titles.includes("MLOps Engineer"),profile.titles.join(", "));
+  assert.ok(!profile.titles.some(title=>/privacy|srh|berlin|recommendation/i.test(title)),profile.titles.join(", "));
+  assert.ok(!profile.titles.some(title=>/intern/i.test(title)),profile.titles.join(", "));
+  assert.equal(profile.revision,4);
+});
+
+test("an internship stays searchable when it is the only role on the CV",()=>{
+  const profile=searchProfileFromCv(`Kim Lee
+kim@example.invalid
+Experience
+Data Science Intern
+Acme | Jan 2024 – Jun 2024
+Built Python models for churn.
+Skills
+Python, SQL`);
+  assert.match(profile.titles.join(" "),/Intern/);
+});

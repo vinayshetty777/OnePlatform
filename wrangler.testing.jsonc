@@ -16,9 +16,11 @@
 		}
 	],
 	"vars": {
-		"PAID_USER_DAILY_CALLS": "500",
-		"JSEARCH_DAILY_CALLS": "500",
-		"JSEARCH_MONTHLY_CALLS": "5000",
+		"PAID_USER_DAILY_CALLS": "unlimited",
+		"JSEARCH_DAILY_CALLS": "unlimited",
+		"JSEARCH_MONTHLY_CALLS": "unlimited",
+		"PAID_SOURCES_ALWAYS": "1",
+		"GOOGLE_JOBS_PROVIDER": "jsearch",
 		"ARBEITNOW_ENABLED": "0",
 		"DRAFT_PROVIDER": "openai",
 		"MODEL_API_MODEL": "gpt-6.1-terra",

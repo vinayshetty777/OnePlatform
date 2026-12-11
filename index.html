@@ -264,7 +264,8 @@ async function api(url, data) {
   const body = await res.json();
   if (!res.ok) {
     if (res.status === 401) $("signin").hidden = false;
-    throw new Error(body.error);
+    const error=new Error(body.error);error.status=res.status;
+    throw error;
   }
   return body;
 }
@@ -926,7 +927,20 @@ async function readCvResults(after) {
     const coverage=jobs.length?"Showing "+jobs.length+(jobs.length===1?" job":" jobs")+" from "+sourceCount+(sourceCount===1?" source.":" sources."):"";
     $("coverage").textContent=[coverage,...(data.warnings || []),
       data.paidLimitReached?"Daily paid-search limit reached. Free sources and cached results remain available.":""].filter(Boolean).join(" ");
-  }catch(error){if(version===cvRequest)$("status").textContent=error.message;}
+  }catch(error){
+    if(version!==cvRequest)return;
+    // An expired "Load more" position restarts the search and keeps the jobs already shown.
+    if(after && error.status===410){
+      const shown=jobs.slice();
+      loading=false;
+      await readCvResults();
+      const known=new Set(jobs.map(job=>job.url));
+      jobs.unshift(...shown.filter(job=>!job.url || !known.has(job.url)));
+      render();
+      return;
+    }
+    $("status").textContent=error.message;
+  }
   finally{if(version===cvRequest){loading=false;render();}}
 }
 async function startCvMode() {
