@@ -3857,12 +3857,21 @@ export function cvSearchTitle(value,companies=[]){
       ? word[0].toUpperCase()+word.slice(1).toLowerCase():word);
 }
 
-function cvSearchSkills(cv,roles,cvText,companies){
+function cvSearchSkills(cv,roles,cvText,companies,previousSkills){
   const sections=cv.sections.filter(section=>section.type==="skills" ||
     section.type==="custom" && /skill|kenntnisse|kompetenzen/i.test(section.title || ""));
   const skills=new Map(),explicit=new Set();
+  const employers=companies.map(name=>atsNorm(name).trim()).filter(Boolean);
   for(const {text} of sections){
     for(const line of String(text || "").split(/\r?\n/)){
+      const metadata=line.match(/^\s*(?:employer|company|client|project|product)\s*(?:[:：]|[-–—]\s)\s*(.*)$/iu);
+      const dates=line.match(yearRange);
+      if(metadata || dates){
+        const label=metadata?.[1] ?? line.slice(0,dates.index);
+        const name=atsNorm(label.split(/[,|]/u,1)[0]).trim();
+        if(name)employers.push(name);
+        continue;
+      }
       const content=line.replace(/^[^,:;()]{1,60}?(?:\s+[-–—]\s+|:\s*)/u,"");
       let depth=0,term="";
       const push=()=>{
@@ -3881,11 +3890,11 @@ function cvSearchSkills(cv,roles,cvText,companies){
   }
   const bullets=roles.flatMap(role=>role.bullets || []).join(" ");
   const evidence=atsNorm(cvText);
-  const employers=companies.map(name=>atsNorm(name).trim()).filter(Boolean);
+  const isSkill=term=>term && !employers.some(name=>name===term || term.includes(" ") && name.startsWith(term+" "));
+  if(Array.isArray(previousSkills))return previousSkills.filter(term=>isSkill(atsNorm(term).trim()));
   for(const term of [...explicit,...searchTools]){
     const normalized=atsNorm(term).trim();
-    if(!normalized || skills.has(normalized) || employers.some(name=>name===normalized ||
-      normalized.includes(" ") && name.startsWith(normalized+" ")))continue;
+    if(!isSkill(normalized) || skills.has(normalized))continue;
     const listed=explicit.has(term);
     if(!listed && [...explicit].some(value=>atsHas(value,term)))continue;
     const short=normalized.match(/^apache (.+)$/)?.[1];
@@ -3896,7 +3905,7 @@ function cvSearchSkills(cv,roles,cvText,companies){
   return [...skills.values()].sort((a,b)=>b.count-a.count).slice(0,15).map(({term})=>term);
 }
 
-export function searchProfileFromCv(cvText) {
+export function searchProfileFromCv(cvText,previousProfile) {
   const cv=parseCv(cvText);
   const roles=cv.sections.filter(section=>section.type==="experience").flatMap(section=>section.items || []);
   const recency=role=>{
@@ -3914,11 +3923,15 @@ export function searchProfileFromCv(cvText) {
   const variants=(similarTitles[normalizedRole(primary)] || []).filter(title=>!["databricks engineer","azure data engineer"].includes(title));
   const titles=expandTitles([primary,...related,...own.slice(1),headline,...variants.map(title=>cvSearchTitle(title))],false).slice(0,4);
   const months=experienceMonthsFor(roles);
-  const years=Math.floor(months/12);
+  const years=months?Math.floor(months/12):null;
+  const level=months?searchLevels[months<24?0:months<60?1:months<96?2:3]:"";
   const languages=cv.sections.filter(section=>section.type==="languages").flatMap(section=>section.items || [])
     .map(({name,level})=>({name,level,code:languageCodeFor(name)})).filter(({name})=>name);
-  return {titles,canonicalTitle:primary,revision:2,years,level:searchLevels[months<24?0:months<60?1:months<96?2:3],
-    skills:cvSearchSkills(cv,roles,cvText,companies),
+  const previousLevel=previousProfile?.level;
+  const estimatedPrevious=searchLevels[previousProfile?.years<2?0:previousProfile?.years<5?1:previousProfile?.years<8?2:3];
+  const manualLevel=searchLevels.includes(previousLevel) && previousLevel!==estimatedPrevious;
+  return {titles:previousProfile?.titles || titles,canonicalTitle:previousProfile?.canonicalTitle || primary,revision:3,
+    years,level:manualLevel?previousLevel:level,skills:cvSearchSkills(cv,roles,cvText,companies,previousProfile?.skills),
     languages,location:cvContactLocation(cv.personal.location,companies)};
 }
 
@@ -3957,8 +3970,9 @@ export function jobMatch(job, profile, cvText) {
     return [...target].filter(word=>jobWords.has(word)).length / (new Set([...target,...jobWords]).size || 1);
   }));
   const level=jobMatchLevel(job);
-  const difference=Math.abs(searchLevels.indexOf(level)-searchLevels.indexOf(profile.level));
-  const seniority=difference===0?1:difference===1?.5:0;
+  const candidateLevel=searchLevels.indexOf(profile.level);
+  const difference=Math.abs(searchLevels.indexOf(level)-candidateLevel);
+  const seniority=difference===0?1:candidateLevel<0 || difference===1?.5:0;
   const languageMap={A1:1,A2:2,B1:3,B2:4,C1:5,C2:6};
   const requiredLanguages=Object.entries(searchLanguages).filter(([,names])=>{
     const language="(?:"+names+")";

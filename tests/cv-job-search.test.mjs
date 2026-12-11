@@ -27,6 +27,8 @@ Skills
 Databricks – Unity Catalog, Notebooks, Databricks Dev Toolkit (MCP server, VS Code extension)
 Cloud and Big Data – Apache Spark, Delta Lake, Kafka
 Orchestration: Azure Data Factory, Python, SQL, SQL
+Oracle Healthcare, Bengaluru – Mar 2020 to Apr 2023 (38 months)
+Product: Patient Scheduling Platform
 Experience
 ORACLE HEALTHCARE SOFTWARE & DATA ENGINEER
 Oracle Healthcare | Mar 2020 – Apr 2023
@@ -45,7 +47,9 @@ test("CV search prefers the recent role, counts four years, and detects tools an
   assert.deepEqual(new Set(profile.skills),new Set(["SQL","Python","Airflow"]));
   assert.deepEqual(profile.languages,[{name:"Deutsch",level:"C1",code:"de"}]);
   assert.equal(profile.location,"Bengaluru, India");
-  assert.equal(searchProfileFromCv("Alex Morgan\nData Engineer\nSkills\nSQL and Python").level,"Entry");
+  const undated=searchProfileFromCv("Alex Morgan\nData Engineer\nSkills\nSQL and Python");
+  assert.equal(undated.level,"");
+  assert.equal(undated.years,null);
 });
 
 test("CV search extracts a canonical occupation and ranks whole skills without wrapping brackets",()=>{
@@ -59,8 +63,41 @@ test("CV search extracts a canonical occupation and ranks whole skills without w
   for(const skill of ["Unity Catalog","Apache Spark","Delta Lake","Kafka","Azure Data Factory",
     "Databricks Dev Toolkit MCP server, VS Code extension"])assert.ok(profile.skills.includes(skill),skill);
   assert.equal(profile.skills.filter(skill=>skill==="SQL").length,1);
+  assert.ok(!profile.skills.includes("Oracle Healthcare"));
+  assert.ok(!profile.skills.includes("Patient Scheduling Platform"));
   assert.ok(profile.skills.every(skill=>!/[()[\]]/.test(skill)));
-  assert.equal(searchProfileFromCv(compoundTitleCv.replace("Mar 2020","May 2022")).level,"Entry");
+  assert.equal(searchProfileFromCv(compoundTitleCv.replaceAll(/Mar 2020/gi,"May 2022")).level,"Entry");
+});
+
+test("CV search adds separate roles, counts overlapping dates once, and applies the 2, 5 and 8 year boundaries",()=>{
+  const profileFor=(firstEnd,secondStart,secondEnd)=>searchProfileFromCv(`Alex Morgan
+Data Engineer
+Experience
+Data Engineer
+Acme | Jan 2015 – ${firstEnd}
+Built Python pipelines.
+Data Engineer
+Example Labs | ${secondStart} – ${secondEnd}
+Maintained SQL integrations.`);
+  assert.equal(profileFor("Jun 2016","Mar 2016","Nov 2016").level,"Entry");
+  assert.equal(profileFor("Jun 2016","Mar 2016","Dec 2016").level,"Mid");
+  assert.equal(profileFor("Dec 2016","Jan 2018","Dec 2020").level,"Senior");
+  assert.equal(profileFor("Dec 2018","Jul 2018","Dec 2022").level,"Lead");
+});
+
+test("saved profiles keep edited chips and discard employment metadata",()=>{
+  const current=searchProfileFromCv(compoundTitleCv,{
+    revision:2, titles:["Analytics Engineer"],canonicalTitle:"Analytics Engineer",years:3,level:"Senior",
+    skills:["Oracle Healthcare","Patient Scheduling Platform","Python","Snowflake"],
+  });
+  assert.equal(current.level,"Senior");
+  assert.deepEqual(current.titles,["Analytics Engineer"]);
+  assert.deepEqual(current.skills,["Python","Snowflake"]);
+  const undated=searchProfileFromCv("Alex Morgan\nData Engineer\nSkills\nSQL",{
+    revision:2,titles:["Data Engineer"],years:0,level:"Entry",skills:["SQL"],
+  });
+  assert.equal(undated.level,"");
+  assert.equal(undated.years,null);
 });
 
 test("server match scoring explains supported skills, missing skills and required languages",()=>{

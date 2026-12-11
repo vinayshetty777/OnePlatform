@@ -3176,9 +3176,9 @@ async function cvSearchApi(req,env,ctx,url,user,account){
   if(!pro && env.CV_SEARCH_FREE_TEASER!=="1")return json({error:"CV search requires Pro.",url:"/plans"},402);
   const key=await accountKey(user);
   let search=await savedCvSearch(env.DB,key);
-  if(search?.cvText && search.profile?.revision!==2 && search.profile?.titles?.some(title=>
-    StudioCore.cvSearchTitle(title).toLowerCase()!==title.toLowerCase())){
-    search={...search,profile:StudioCore.searchProfileFromCv(search.cvText)};
+  if(search?.cvText && search.profile?.revision!==3){
+    const previousProfile=search.profile?.revision===2?search.profile:undefined;
+    search={...search,profile:StudioCore.searchProfileFromCv(search.cvText,previousProfile)};
   }
   const setup=url.pathname.endsWith("/cv-profile");
   const saved=()=>availableJobSearchCv(env.DB,key,StudioCore);

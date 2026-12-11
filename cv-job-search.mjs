@@ -59,7 +59,7 @@ export async function updateCvSearch({db,key,prior,input,core,defaultCountry,isC
   if(!cvText)return {error:"Upload a CV or use a saved résumé first.",status:400};
   const cvHash=newCv?await digest(cvText):prior.cvHash;
   let profile=prior?.profile;
-  if(!profile || cvHash!==prior.cvHash || newCv && profile.revision!==2){
+  if(!profile || cvHash!==prior.cvHash || newCv && profile.revision!==3){
     profile=core.searchProfileFromCv(cvText);
     const refined=await refine?.(profile,cvText) || [];
     if(refined.length){
@@ -70,7 +70,7 @@ export async function updateCvSearch({db,key,prior,input,core,defaultCountry,isC
   if(input.profile && (!Array.isArray(input.profile.titles) || !Array.isArray(input.profile.skills)))return {error:"Provide the roles and skills to save.",status:400};
   if(input.profile){
     const titles=list(list(input.profile.titles,5,100).map(title=>core.cvSearchTitle(title)),5,100);
-    profile={...profile,titles,skills:list(input.profile.skills,20,90),level:pick(input.profile.level,levels,profile.level)};
+    profile={...profile,titles,skills:list(input.profile.skills,20,90),level:pick(input.profile.level,["",...levels],profile.level)};
   }
   const filters=cvSearchFilters(input.filters || prior?.filters,defaultCountry,isCountry);
   if(newCv && filters.area==="city" && !filters.cities.length){
