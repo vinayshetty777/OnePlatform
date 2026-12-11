@@ -45,7 +45,7 @@ async function toolPage(file) {
 }
 // Monochrome theme and motion layer on every page (see mono.mjs, theme.css, motion.mjs).
 const {monoHtml,monoCss}=await import("./mono.mjs");
-const SHOWCASE=new Set(["landing.html","home.html","plans.html","welcome.html","tool-overview.html","support.html","privacy-de.html","privacy-en.html","copilot-privacy.html"]);
+const SHOWCASE=new Set(["landing.html","home.html","plans.html","tool-overview.html","support.html","privacy-de.html","privacy-en.html","copilot-privacy.html"]);
 function decorate(html,file){
   const showcase=SHOWCASE.has(file);
   const motion=["gsap.js","split-text.js",...(showcase?["scroll-trigger.js","flip.js","lenis.js"]:[]),"motion.js"].map(name=>'<script defer src="/cv-assets/'+name+'"></script>').join("");
@@ -53,7 +53,7 @@ function decorate(html,file){
     .replace(/<html\b([^>]*)>/i,(_,attrs)=>"<html"+attrs+(showcase?' data-motion="showcase"':"")+">")
     // Auth pages (welcome.html) run under a nonce-only policy, so they skip the inline boot line.
     .replace(/<head\b([^>]*)>/i,(m)=>file==="welcome.html"?m:m+'<script>var c=document.documentElement.classList;c.add("op-js","op-motion");try{localStorage.getItem("op-motion")==="off"&&c.add("op-still")}catch(e){}</script>')
-    .replace(/<\/head>/i,()=>'<link rel="stylesheet" href="/cv-assets/theme.css"></head>')
+    .replace(/<\/head>/i,()=>'<link rel="stylesheet" href="/cv-assets/theme.css"><link rel="stylesheet" href="/cv-assets/ds.css"></head>')
     .replace(/<\/body>(?![\s\S]*<\/body>)/i,()=>motion+"</body>");
 }
 const page = await toolPage("index.html");
@@ -79,6 +79,8 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "cv-upload-ui.mjs":"cv-upload-ui.mjs",
   "tool-overview.css":"tool-overview.css",
   "theme.css":"theme.css",
+  "ds.css":"ds.css",
+  "auth-scene.js":"auth-scene.mjs",
   "reel-hero.css":"reel-hero.css",
   "reel-hero.js":"reel-hero.mjs",
   "reel-pose.js":"reel-pose.mjs",

@@ -17,6 +17,7 @@
 
   ready(() => {
     routeBar();
+    headerScroll();
     const splits = [...document.querySelectorAll("[data-op-split]")];
     if (reduce) return show(splits);
     spotlight();
@@ -43,7 +44,7 @@
 
   /* ---------- Tabs and segmented controls: the active highlight slides between options ---------- */
   function pills() {
-    const groups = document.querySelectorAll(".switcher,.desk-tabs,.preview-modes,.seg,[role=tablist],.editor-tabs,.status-switch,.tabs-aa,.op-pills");
+    const groups = document.querySelectorAll(".switcher,.desk-tabs,.preview-modes,.seg,[role=tablist],.editor-tabs,.status-switch,.tabs-aa,.op-pills,.op-header .op-tools");
     const ACTIVE = ":is([aria-pressed=true],[aria-selected=true],[aria-current]:not([aria-current=false]))";
     for (const group of groups) {
       if (quiet(group) || group.querySelector(":scope > .op-pill")) continue;
@@ -55,7 +56,8 @@
       const transition = active.style.transition;
       active.style.transition = "none";
       const style = getComputedStyle(active);
-      const paint = style.backgroundColor, radius = style.borderRadius, shadow = style.boxShadow;
+      const nav = group.matches(".op-tools");
+      const paint = nav ? "#ffffff" : style.backgroundColor, radius = nav ? "999px" : style.borderRadius, shadow = nav ? "none" : style.boxShadow;
       active.style.transition = transition;
       if (!paint || paint === "transparent" || /rgba\(.*,\s*0\)$/.test(paint)) continue;
       const pill = document.createElement("span");
@@ -164,6 +166,25 @@
     document.addEventListener("drop", capture, true);
   }
 
+  /* ---------- Header: slides away while you scroll down and returns as soon as you scroll up ---------- */
+  function headerScroll() {
+    const header = document.querySelector(".op-header,header.top");
+    if (!header) return;
+    let last = scrollY, ticking = false;
+    addEventListener("scroll", () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const y = scrollY, open = header.querySelector("details[open],[aria-expanded=true]");
+        if (!open && y > 160 && y > last + 4) header.classList.add("ds-hide");
+        else if (y < last - 4 || y < 160) header.classList.remove("ds-hide");
+        last = y;
+      });
+    }, {passive: true});
+    header.addEventListener("focusin", () => header.classList.remove("ds-hide"));
+  }
+
   /* ---------- Workspace dashboard: an opening scene, and résumé papers that turn over in 3D ---------- */
   function dashboard() {
     const panel = document.querySelector("main.workspace > .feature");
@@ -227,6 +248,30 @@
     const ST = window.ScrollTrigger;
     if (!ST || !gsap.matchMedia) return;
     const HEAD = 78; // the sticky header
+    // Marquee band: loops on its own and speeds up (or reverses) with the scroll.
+    const track = document.querySelector(".ds-marquee-track");
+    if (track) {
+      const loop = gsap.to(track, {xPercent: -50, duration: 28, ease: "none", repeat: -1});
+      let boost = gsap.to({}, {});
+      ST.create({trigger: track.parentElement, start: "top bottom", end: "bottom top", onUpdate: self => {
+        const v = gsap.utils.clamp(-6, 6, self.getVelocity() / 300);
+        boost.kill();
+        boost = gsap.timeline().to(loop, {timeScale: v || 1, duration: 0.15}).to(loop, {timeScale: self.direction < 0 ? -1 : 1, duration: 1.2, ease: "power2.out"});
+      }});
+    }
+    // Numbers count up when they come into view.
+    document.querySelectorAll("[data-ds-count]").forEach(el => {
+      const target = Number(el.dataset.dsCount), n = {v: 0};
+      ST.create({trigger: el, start: "top 88%", once: true, onEnter: () =>
+        gsap.to(n, {v: target, duration: 1.4, ease: "expo.out", onUpdate: () => { el.textContent = String(Math.round(n.v)); }})});
+    });
+    // Giant footer wordmark: letters rise into place as the footer arrives.
+    const mark = document.querySelector(".ds-bigmark");
+    if (mark && window.SplitText) {
+      const split = new window.SplitText(mark, {type: "chars"});
+      gsap.from(split.chars, {yPercent: 110, opacity: 0, stagger: 0.04, ease: "none",
+        scrollTrigger: {trigger: mark, start: "top bottom", end: "bottom 92%", scrub: 0.6}});
+    }
     const mm = gsap.matchMedia();
     mm.add("(min-width: 900px)", () => {
       // 1. How it works: the section pins; the steps travel past the fixed visual, which the page script
@@ -300,6 +345,8 @@
     document.body.append(nav);
     sections.forEach((sec, i) => window.ScrollTrigger.create({trigger: sec, start: "top 50%", end: "bottom 50%",
       onToggle: self => { if (self.isActive) links.forEach((l, j) => l.toggleAttribute("aria-current", j === i)); }}));
+    document.querySelectorAll(".site-footer,.final").forEach(dark => window.ScrollTrigger.create({trigger: dark, start: "top 55%", end: "bottom 45%",
+      onToggle: self => nav.classList.toggle("on-dark", self.isActive)}));
     gsap.fromTo(nav, {autoAlpha: 0, x: 20}, {autoAlpha: 1, x: 0, ease: "none",
       scrollTrigger: {trigger: sections[0], start: "top 80%", end: "top 40%", scrub: true}});
   }

@@ -254,7 +254,96 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   :where(a,button,summary){min-width:44px;min-height:44px}
   :where(a,summary){display:inline-flex;align-items:center}
 }
-</style><link rel="stylesheet" href="/cv-assets/reel-hero.css"><script type="module" src="/cv-assets/reel-hero.js"></script></head>
+</style>
+<style id="ds-landing">
+/* ===== New landing design (design system: ds.css). Old rules above stay only for the demos' internals. ===== */
+:root{--ink:#0a0a0a;--deep:#0a0a0a;--deep2:#0a0a0a;--line:#e3e3e3;--muted:#5c5c5c;background:#f7f7f7}
+body.op-landing{background:#f7f7f7}
+.op-landing :is(h1,h2,h3,.big,.morph-stage,.step h3,.flow-visual h3,.plan h3,.company-footer h2,.site-footer h2){font-family:var(--ds-display)!important;font-weight:650!important;letter-spacing:-.045em!important}
+.op-landing .eyebrow::before{display:none}
+.op-landing .eyebrow{color:var(--ds-grey-2)!important}
+/* Header: floating capsule */
+header.top{position:sticky;top:10px;margin:10px auto 0;width:min(1240px,calc(100% - 20px));border-radius:999px;background:rgb(10 10 10 / .94)!important;color:#fff;border:0!important;
+  box-shadow:0 18px 40px -24px rgb(0 0 0 / .7),inset 0 0 0 1px rgb(255 255 255 / .08);transition:translate .45s var(--ds-ease)}
+header.top.ds-hide{translate:0 calc(-100% - 24px)}
+header.top .wrap{min-height:58px;padding-inline:18px 8px;max-width:none}
+header.top .brand,header.top .brand .op-symbol{color:#fff}
+header.top .op-wordmark{font:700 19px/1 var(--ds-display)!important;letter-spacing:-.04em!important}
+header.top .op-wordmark small{font:500 9px/1.2 var(--ds-mono)!important;letter-spacing:.16em!important;text-transform:uppercase;color:#9a9a9a}
+.top nav a,.visitor-tools summary{color:#d6d6d6;font-weight:560!important;font-size:14px!important}
+.top nav .links a{opacity:1;padding:8px 12px;border-radius:999px}.top nav .links a:hover{background:rgb(255 255 255 / .08);color:#fff}
+.top nav .cta.dark{background:#fff!important;color:#0a0a0a!important;padding:11px 20px}
+.visitor-tools>div{background:#0f0f0f;border-color:#2a2a2a;border-radius:18px}.visitor-tools>div a{color:#e5e5e5}
+.progress{display:none}
+/* Reel copy */
+.reel-title{font-family:var(--ds-display)!important;font-weight:650!important;letter-spacing:-.06em!important;line-height:.92!important;font-size:clamp(46px,6vw,96px)!important}
+.reel-copy{max-width:min(820px,88vw)!important}
+.reel-title em{font-style:normal;color:var(--ds-grey-3)}
+.reel-actions .cta{background:#0a0a0a!important;color:#fff!important;padding:16px 26px!important}
+/* Marquee band */
+.ds-marquee{position:relative;overflow:hidden;background:#0a0a0a;color:#fff;padding:clamp(18px,2.4vw,30px) 0;border-block:1px solid #1f1f1f}
+.ds-marquee-track{display:flex;width:max-content;gap:clamp(28px,4vw,60px);will-change:transform}
+.ds-marquee span{font:650 clamp(48px,8vw,128px)/.9 var(--ds-display);letter-spacing:-.06em;white-space:nowrap;display:inline-flex;align-items:center;gap:clamp(28px,4vw,60px)}
+.ds-marquee span:nth-child(even){color:transparent;-webkit-text-stroke:1.5px #7a7a7a}
+.ds-marquee span::after{content:"";width:.28em;height:.28em;border-radius:50%;background:#fff}
+/* Section heads: numbered */
+main{counter-reset:ds-sec}
+section.block>.block-head{counter-increment:ds-sec;display:grid;grid-template-columns:120px minmax(0,1fr);column-gap:24px;max-width:none;margin-bottom:clamp(30px,4vw,56px);padding-top:22px;border-top:1px solid #d4d4d4}
+section.block>.block-head::before{content:counter(ds-sec,decimal-leading-zero);grid-row:1/span 3;font:500 13px/1.6 var(--ds-mono);letter-spacing:.1em;color:var(--ds-grey-2)}
+section.block>.block-head h2{font-size:clamp(40px,5.6vw,84px)!important;line-height:.95!important;margin:14px 0 18px!important;max-width:16ch}
+section.block>.block-head p{max-width:58ch;font-size:18px;color:var(--ds-grey-1)}
+.op-deck section.block>.block-head{border-top:0;padding-top:0}
+/* Old hero (live demo) */
+.hero{border-bottom:0;padding-top:clamp(56px,8vw,110px)}
+.hero h1{font-size:clamp(44px,4.6vw,72px)!important;line-height:.98!important}
+.hero h1 em span::after{display:none}
+.hero-kicker::before{display:none}
+.console{border-radius:28px!important;border-color:#e0e0e0!important;box-shadow:0 50px 100px -60px rgb(0 0 0 / .55)!important}
+.preview-modes{border-radius:999px}.preview-modes button{border-radius:999px!important}
+.chip-btn{border-radius:999px!important}
+/* Demo surfaces */
+.lab{border-radius:28px;border-color:#e3e3e3}
+.toggle{border-radius:18px}
+.gauge-top .big{font-size:110px!important;letter-spacing:-.07em!important}
+.morph-card{border-radius:28px;background:#0a0a0a}
+.morph-stage{font-weight:500!important;letter-spacing:-.02em!important}
+.pill{border-radius:999px}
+.flow-visual{border-radius:28px;background:#0a0a0a;color:#fff;border-color:#0a0a0a}
+.flow-visual h3{font-size:44px!important}.flow-visual p{color:#bdbdbd}
+.step h3{font-size:clamp(28px,2.6vw,40px)!important}
+.step::before{font-family:var(--ds-mono)}
+.col{border-radius:22px;background:#ededed}
+/* Stats strip */
+.ds-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:clamp(64px,9vw,120px);border-block:1px solid #d4d4d4}
+.ds-stat{padding:clamp(22px,3vw,40px) clamp(14px,2vw,28px);border-left:1px solid #d4d4d4}.ds-stat:first-child{border-left:0}
+.ds-stat b{display:block;font:650 clamp(64px,8vw,132px)/.9 var(--ds-display);letter-spacing:-.07em;font-variant-numeric:tabular-nums}
+.ds-stat span{display:block;margin-top:14px;font:500 11.5px/1.4 var(--ds-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ds-grey-2)}
+/* Feature cards: black */
+.feature{background:#0a0a0a!important;color:#fff;border-color:#0a0a0a!important;border-radius:28px!important;padding:30px!important}
+.feature p{color:#b8b8b8!important}
+.feature .glyph{background:#fff!important;color:#0a0a0a!important;border-radius:16px!important;width:56px!important;height:56px!important;font-size:26px!important}
+.feature:hover{border-color:#fff!important}
+/* FAQ */
+.faq{max-width:none}
+.faq details{padding:26px 0}
+.faq summary{font:620 clamp(20px,2vw,28px)/1.2 var(--ds-display);letter-spacing:-.03em}
+.faq summary::after{content:"+"!important;display:grid;place-items:center;width:44px!important;height:44px;border-radius:50%;border:1.5px solid #0a0a0a;font:400 24px/1 var(--ds-text)!important;transition:rotate .45s var(--ds-ease),background .3s,color .3s}
+.faq details[open] summary::after{rotate:45deg;background:#0a0a0a;color:#fff}
+.faq p{font-size:17px}
+/* Final */
+.final{background:#0a0a0a!important;color:#fff;border-radius:36px;padding:clamp(40px,7vw,96px)!important}
+.final h2{font-size:clamp(46px,6.6vw,104px)!important;line-height:.92!important}
+.final .typed{border-right-color:#fff}
+.final .cta{background:#fff!important;color:#0a0a0a!important;padding:18px 30px!important;font-size:17px}
+/* Footer + giant wordmark */
+.site-footer{background:#0a0a0a;color:#fff;margin-top:clamp(64px,9vw,120px);overflow:hidden}
+.ds-bigmark{margin:0;padding:0 0 clamp(10px,2vw,24px);font:650 clamp(64px,15.6vw,250px)/.8 var(--ds-display);letter-spacing:-.075em;white-space:nowrap;color:#fff;text-align:center}
+.ds-bigmark span{display:inline-block}
+@media(max-width:900px){.ds-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ds-stat:nth-child(3){border-left:0}.ds-stat:nth-child(n+3){border-top:1px solid #d4d4d4}
+  section.block>.block-head{grid-template-columns:1fr}section.block>.block-head::before{grid-row:auto}}
+@media(max-width:640px){header.top{top:6px;width:calc(100% - 12px);margin-top:6px;border-radius:26px}}
+</style>
+<link rel="stylesheet" href="/cv-assets/reel-hero.css"><script type="module" src="/cv-assets/reel-hero.js"></script></head>
 <body class="op-landing">
 <a class="skip" href="#main">Skip to content</a>
 <div id="reel-loader" class="reel-loader">
@@ -289,6 +378,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   </div>
   <p class="reel-hint" aria-hidden="true">Drag to browse</p>
 </section>
+<div class="ds-marquee" aria-hidden="true"><div class="ds-marquee-track"><span>Tailor</span><span>Check</span><span>Write</span><span>Track</span><span>Tailor</span><span>Check</span><span>Write</span><span>Track</span></div></div>
 <main id="main" class="wrap">
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero-grid">
@@ -354,6 +444,12 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
       <div class="step" data-n="5" data-icon="📌" data-h="Track" data-p="Every application, its status and date."><h3>Track every application</h3><p>Each job is its own project with the exact résumé you sent. Mark it applied, interview, offer or rejected, and open the right version when the recruiter calls.</p></div>
     </div>
   </div>
+</section>
+<section class="ds-stats" aria-label="One Platform in numbers">
+  <div class="ds-stat"><b data-ds-count="6">6</b><span>ATS checks on every résumé</span></div>
+  <div class="ds-stat"><b data-ds-count="3">3</b><span>Clean layouts to choose from</span></div>
+  <div class="ds-stat"><b data-ds-count="2">2</b><span>Pages at most, never three</span></div>
+  <div class="ds-stat"><b data-ds-count="3">3</b><span>Free ATS checks, no card</span></div>
 </section>
 
 <div class="op-deck">
@@ -482,7 +578,8 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 <section><h3>Contact support</h3><p>Need help with your account, billing, or a job listing? <a href="/support">Write to our support team</a>.</p>
 <address><a href="mailto:support@oneplatformcareers.com">support@oneplatformcareers.com</a>
 </address></section>
-<p><a href="/impressum">Impressum</a> · <a href="/terms?lang=en">Prepaid terms</a> · <a href="/withdraw">Vertrag widerrufen</a> · <a href="/privacy" lang="de">Datenschutz</a> · <a href="/privacy?lang=en">Privacy notice</a></p></div></div></footer>
+<p><a href="/impressum">Impressum</a> · <a href="/terms?lang=en">Prepaid terms</a> · <a href="/withdraw">Vertrag widerrufen</a> · <a href="/privacy" lang="de">Datenschutz</a> · <a href="/privacy?lang=en">Privacy notice</a></p></div>
+<p class="ds-bigmark" aria-hidden="true">One Platform</p></div></footer>
 
 <script>
 (() => {
