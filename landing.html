@@ -302,7 +302,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
       </div>
       <p class="facts">3 free ATS checks · 1 free tailored preview · No card needed</p>
     </div>
-    <div class="console" data-op-parallax="18" id="tailored-example" role="region" aria-labelledby="preview-title">
+    <div class="console" id="tailored-example" role="region" aria-labelledby="preview-title">
       <div class="preview-bar">
         <span class="preview-title" id="preview-title">Résumé preview</span>
         <div class="preview-modes" role="group" aria-label="Compare sample résumé versions">
@@ -341,6 +341,22 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
     </div>
   </div>
 </section>
+<!-- ===================== Workflow ===================== -->
+<section class="block" id="flow" aria-labelledby="flow-title">
+  <div class="block-head reveal"><span class="eyebrow">How it works</span><h2 id="flow-title">From job link to sent application in five steps.</h2></div>
+  <div class="flow">
+    <div class="flow-sticky"><div class="flow-visual" aria-live="polite"><div><div class="icon" id="flow-icon">🔗</div><h3 id="flow-h">Paste</h3><p id="flow-p">A job link or the posting text.</p></div></div></div>
+    <div class="flow-steps" id="flow-steps"><span class="line" id="flow-line"></span>
+      <div class="step" data-n="1" data-icon="🔗" data-h="Paste" data-p="A job link or the posting text."><h3>Paste the job</h3><p>Drop in a link from a job board or paste the posting. The title, company and location are read for you, including LinkedIn-style posts that hide the title in the first sentence.</p></div>
+      <div class="step" data-n="2" data-icon="🧵" data-h="Tailor" data-p="Your CV, rearranged for this job."><h3>Tailor from your CV, or an earlier résumé</h3><p>Upload any CV format, or start from a résumé you already tailored. Your edits are kept; the most relevant bullets and skills move up and the headline becomes the exact job title.</p></div>
+      <div class="step" data-n="3" data-icon="🎯" data-h="Check" data-p="Six ATS checks and a target you set."><h3>Check and raise the score</h3><p>Set a target, apply the fixes your CV supports, review AI rewrites one by one and add the numbers only you know.</p></div>
+      <div class="step" data-n="4" data-icon="📄" data-h="Export" data-p="PDF and Word, one or two pages."><h3>Export, plus a cover letter</h3><p>Print a clean PDF with no browser headers, download a Word file for portals that want .docx, and write a cover letter from the same project in one click.</p></div>
+      <div class="step" data-n="5" data-icon="📌" data-h="Track" data-p="Every application, its status and date."><h3>Track every application</h3><p>Each job is its own project with the exact résumé you sent. Mark it applied, interview, offer or rejected, and open the right version when the recruiter calls.</p></div>
+    </div>
+  </div>
+</section>
+
+<div class="op-deck">
 <!-- ===================== ATS lab ===================== -->
 <section class="block" id="lab" aria-labelledby="lab-title">
   <div class="block-head reveal"><span class="eyebrow">ATS score lab</span><h2 id="lab-title">What does the job ask for?</h2><p>Try six checks for wording and layout on this sample résumé. The score is One Platform’s own estimate. In the app, “Optimize to my target” applies the ones your own CV supports.</p></div>
@@ -405,20 +421,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   </div>
 </section>
 
-<!-- ===================== Workflow ===================== -->
-<section class="block" id="flow" aria-labelledby="flow-title">
-  <div class="block-head reveal"><span class="eyebrow">How it works</span><h2 id="flow-title">From job link to sent application in five steps.</h2></div>
-  <div class="flow">
-    <div class="flow-sticky"><div class="flow-visual" aria-live="polite"><div><div class="icon" id="flow-icon">🔗</div><h3 id="flow-h">Paste</h3><p id="flow-p">A job link or the posting text.</p></div></div></div>
-    <div class="flow-steps" id="flow-steps"><span class="line" id="flow-line"></span>
-      <div class="step" data-n="1" data-icon="🔗" data-h="Paste" data-p="A job link or the posting text."><h3>Paste the job</h3><p>Drop in a link from a job board or paste the posting. The title, company and location are read for you, including LinkedIn-style posts that hide the title in the first sentence.</p></div>
-      <div class="step" data-n="2" data-icon="🧵" data-h="Tailor" data-p="Your CV, rearranged for this job."><h3>Tailor from your CV, or an earlier résumé</h3><p>Upload any CV format, or start from a résumé you already tailored. Your edits are kept; the most relevant bullets and skills move up and the headline becomes the exact job title.</p></div>
-      <div class="step" data-n="3" data-icon="🎯" data-h="Check" data-p="Six ATS checks and a target you set."><h3>Check and raise the score</h3><p>Set a target, apply the fixes your CV supports, review AI rewrites one by one and add the numbers only you know.</p></div>
-      <div class="step" data-n="4" data-icon="📄" data-h="Export" data-p="PDF and Word, one or two pages."><h3>Export, plus a cover letter</h3><p>Print a clean PDF with no browser headers, download a Word file for portals that want .docx, and write a cover letter from the same project in one click.</p></div>
-      <div class="step" data-n="5" data-icon="📌" data-h="Track" data-p="Every application, its status and date."><h3>Track every application</h3><p>Each job is its own project with the exact résumé you sent. Mark it applied, interview, offer or rejected, and open the right version when the recruiter calls.</p></div>
-    </div>
-  </div>
-</section>
+</div>
 
 <!-- ===================== Tracker ===================== -->
 <section class="block" id="tracker" aria-labelledby="tracker-title">
@@ -432,7 +435,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 </section>
 
 <!-- ===================== Features ===================== -->
-<section class="block" aria-labelledby="features-title">
+<section class="block op-hscroll" id="workspace" aria-labelledby="features-title">
   <div class="block-head reveal"><span class="eyebrow">Everything in one workspace</span><h2 id="features-title">Inside the workspace</h2></div>
   <div class="features">
     <article class="feature reveal"><div class="glyph">⌘</div><h3>Any CV format in</h3><p>PDF, Word or pasted text, including two-column and icon-heavy CVs. Check the extracted text before you build.</p></article>

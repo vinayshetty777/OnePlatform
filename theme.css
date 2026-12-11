@@ -72,6 +72,29 @@ html{scrollbar-color:#bdbdbd transparent}
 .op-tilt:hover{box-shadow:0 30px 60px -30px rgb(0 0 0 / .35)}
 html.op-still .op-tilt{transform:none!important}
 
+/* ---------- Landing scenes (motion.mjs scenes()) ---------- */
+.op-deck{position:relative}
+.op-deck section.block{position:relative;background:#fff;border:1px solid #e2e2e2;border-radius:30px;padding:clamp(28px,4vw,56px);margin-top:clamp(40px,6vw,80px);
+  box-shadow:0 40px 90px -60px rgb(0 0 0 / .55);will-change:transform}
+.op-deck section.block>.block-head{margin-top:0}
+#flow:has(.op-pinned-flow){margin-top:clamp(64px,9vw,120px);padding-top:24px}
+.op-pinned-flow .flow-sticky{position:static}
+.op-pinned-flow{overflow:visible}
+.op-h-on{overflow:hidden}
+.op-h-on .features{display:flex!important;flex-wrap:nowrap;gap:22px;overflow:visible;padding:10px 0 40px}
+.op-h-on .feature{flex:0 0 min(420px,38vw);min-height:300px;display:flex;flex-direction:column;justify-content:flex-end}
+.op-h-on .feature .glyph{font-size:54px;margin-bottom:auto}
+.op-h-on .feature h3{font:normal 30px/1.1 Georgia,"Times New Roman",serif;letter-spacing:-.03em}
+.op-rail{position:fixed;right:clamp(10px,1.6vw,26px);top:50%;translate:0 -50%;z-index:30;display:grid;gap:12px}
+.op-rail a{position:relative;display:grid;place-items:center;width:14px;height:14px;text-decoration:none;background:none!important}
+.op-rail span{width:6px;height:6px;border-radius:50%;background:#a3a3a3;transition:all .35s var(--op-ease)}
+.op-rail a[aria-current] span{width:10px;height:10px;background:#0a0a0a;box-shadow:0 0 0 4px rgb(0 0 0 / .08)}
+.op-rail b{position:absolute;right:22px;white-space:nowrap;font:600 12px/1 "Segoe UI",system-ui,sans-serif;color:#fff;background:#0a0a0a;padding:6px 9px;border-radius:8px;
+  opacity:0;translate:6px 0;pointer-events:none;transition:opacity .25s,translate .25s var(--op-ease)}
+.op-rail a:is(:hover,:focus-visible) b{opacity:1;translate:0 0}
+@media (max-width:899px){.op-rail{display:none}}
+@media print{.op-rail{display:none!important}}
+
 /* Route bar shown while the next page loads. */
 .op-route{position:fixed;inset:0 0 auto;height:2px;z-index:2147483000;pointer-events:none;background:var(--op-black);transform:scaleX(0);transform-origin:0 50%}
 .op-route.on{transition:transform 2.4s cubic-bezier(.1,.7,.2,1);transform:scaleX(.82)}

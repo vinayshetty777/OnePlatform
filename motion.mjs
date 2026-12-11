@@ -27,7 +27,7 @@
     if (window.Flip) gsap.registerPlugin(window.Flip);
     const lenis = showcase ? smoothScroll() : null;
     splitHeadings(splits);
-    if (showcase) { depthScroll(); scrollReveals(); blurHeadings(); field(); scrubs(); }
+    if (showcase) { scenes(); depthScroll(); scrollReveals(); blurHeadings(); field(); scrubs(); }
     if (fine) magnets();
     if (fine) tilt();
     pills();
@@ -162,6 +162,89 @@
     document.addEventListener("drop", capture, true);
   }
 
+  /* ---------- GSAP scenes (landing page): the page is built as a sequence of scroll-driven scenes.
+     Desktop only (gsap.matchMedia); on narrow screens every section is a plain, readable block. ---------- */
+  function scenes() {
+    const ST = window.ScrollTrigger;
+    if (!ST || !gsap.matchMedia) return;
+    const HEAD = 78; // the sticky header
+    const mm = gsap.matchMedia();
+    mm.add("(min-width: 900px)", () => {
+      // 1. How it works: the section pins; the steps travel past the fixed visual, which the page script
+      //    already updates from the steps' positions (so the visual, icon and progress line follow).
+      const flow = document.querySelector("#flow .flow");
+      const steps = flow?.querySelector(".flow-steps");
+      let relaying = false;
+      if (flow && steps) {
+        flow.classList.add("op-pinned-flow");
+        const travel = () => Math.max(0, steps.offsetHeight - innerHeight * 0.42);
+        gsap.to(steps, {y: () => -travel(), ease: "none", scrollTrigger: {
+          trigger: flow.closest("section") || flow, start: "top " + HEAD, end: () => "+=" + travel(), pin: true, scrub: 0.6, invalidateOnRefresh: true,
+          onUpdate: () => { if (relaying) return; relaying = true; dispatchEvent(new Event("scroll")); relaying = false; },
+        }});
+        const visual = flow.querySelector(".flow-visual");
+        if (visual) gsap.fromTo(visual, {scale: 0.9, rotationY: -14, transformPerspective: 1200},
+          {scale: 1, rotationY: 0, ease: "none", scrollTrigger: {trigger: flow, start: "top 95%", end: "top 40%", scrub: 0.6}});
+      }
+      // 2. Live demos as a deck: each card pins once it is fully in view, and the next one slides over it
+      //    while it sinks back.
+      const deck = [...document.querySelectorAll(".op-deck > section")];
+      deck.forEach((card, i) => {
+        const next = deck[i + 1];
+        card.style.zIndex = String(i + 1);
+        if (!next) return;
+        const tall = () => card.offsetHeight > innerHeight - HEAD - 24;
+        ST.create({trigger: card, start: () => tall() ? "bottom bottom" : "top " + (HEAD + 16),
+          endTrigger: next, end: () => "top " + (HEAD + 16), pin: true, pinSpacing: false, invalidateOnRefresh: true});
+        gsap.to(card, {scale: 0.92, opacity: 0.35, filter: "blur(2px)", transformOrigin: "50% 0%", ease: "none",
+          scrollTrigger: {trigger: next, start: "top bottom", end: "top " + (HEAD + 16), scrub: true}});
+      });
+      // 3. Workspace tools: the section pins and the cards scroll past sideways.
+      const hs = document.querySelector(".op-hscroll");
+      const track = hs?.querySelector(".features");
+      if (hs && track) {
+        hs.classList.add("op-h-on");
+        const distance = () => Math.max(0, track.scrollWidth - track.clientWidth);
+        gsap.to(track, {x: () => -distance(), ease: "none", scrollTrigger: {
+          trigger: hs, start: "top " + HEAD, end: () => "+=" + distance(), pin: true, scrub: 0.7, invalidateOnRefresh: true}});
+        gsap.from(track.children, {rotationY: 28, z: -120, opacity: 0.3, transformPerspective: 1100, stagger: 0.12, ease: "none",
+          scrollTrigger: {trigger: hs, start: "top 90%", end: "top " + HEAD, scrub: 0.6}});
+      }
+      return () => {
+        document.querySelector(".op-pinned-flow")?.classList.remove("op-pinned-flow");
+        document.querySelector(".op-h-on")?.classList.remove("op-h-on");
+        deck.forEach(c => { c.style.zIndex = ""; });
+      };
+    });
+    rail();
+    // Pins change the page height: measure again once fonts and images have settled.
+    addEventListener("load", () => ST.refresh(), {once: true});
+    document.fonts?.ready.then(() => ST.refresh());
+  }
+
+  /* ---------- Section rail: a dot per section, the current one grows; click to jump ---------- */
+  function rail() {
+    const sections = [...document.querySelectorAll("main section[id][aria-labelledby], main section[aria-labelledby][id]")]
+      .filter(s => s.offsetParent && document.getElementById(s.getAttribute("aria-labelledby")));
+    if (sections.length < 4 || !window.ScrollTrigger) return;
+    const nav = document.createElement("nav");
+    nav.className = "op-rail"; nav.setAttribute("aria-label", "Sections on this page");
+    const links = sections.map(sec => {
+      const a = document.createElement("a");
+      a.href = "#" + sec.id;
+      const label = document.getElementById(sec.getAttribute("aria-labelledby")).textContent.trim();
+      a.setAttribute("aria-label", label);
+      a.innerHTML = "<span></span><b>" + label.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]) + "</b>";
+      nav.append(a);
+      return a;
+    });
+    document.body.append(nav);
+    sections.forEach((sec, i) => window.ScrollTrigger.create({trigger: sec, start: "top 50%", end: "bottom 50%",
+      onToggle: self => { if (self.isActive) links.forEach((l, j) => l.toggleAttribute("aria-current", j === i)); }}));
+    gsap.fromTo(nav, {autoAlpha: 0, x: 20}, {autoAlpha: 1, x: 0, ease: "none",
+      scrollTrigger: {trigger: sections[0], start: "top 80%", end: "top 40%", scrub: true}});
+  }
+
   /* ---------- 3D scroll (showcase pages): each section's stage tilts up into place as it scrolls in,
      and the hero card wall sinks back as you leave it. Scrubbed by ScrollTrigger, so it follows the scroll exactly. ---------- */
   function depthScroll() {
@@ -175,7 +258,7 @@
         transformPerspective: 1400, transformOrigin: "50% 0%", ease: "none", scrollTrigger: leave});
       if (copy) gsap.fromTo(copy, {y: 0, opacity: 1}, {y: -120, opacity: 0, ease: "none", scrollTrigger: {...leave, end: "60% top"}});
     }
-    const STAGES = "main :is(.console,.lab,.morph,.studio,.flow-visual,.board,.features,.tool-guide,.tool-grid,.markets,.plans,.pricing-grid,.next-steps,.launch-grid,.track-grid), .final";
+    const STAGES = "main :is(.console,.board,.tool-guide,.tool-grid,.markets,.plans,.pricing-grid,.next-steps,.launch-grid,.track-grid), .final";
     const stages = [...new Set(document.querySelectorAll(STAGES))].filter(el => !quiet(el) && el.offsetParent && el.offsetHeight > 80);
     const top = stages.filter(el => !stages.some(o => o !== el && o.contains(el)));
     for (const el of top) {
