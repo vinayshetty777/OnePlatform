@@ -44,7 +44,7 @@ const prefix=id=>({searchapi:"SEARCHAPI",jsearch:"JSEARCH",theirStack:"THEIRSTAC
 export const sourceEnvNames=[...new Set(Object.entries(jobSources).flatMap(([id,source])=>[
   ...source.env,...(source.tier!==free?[prefix(id)+"_DAILY_CALLS"]:[]),
   ...(source.tier!==free?[prefix(id)+"_MONTHLY_CALLS"]:[]),...(source.tier===paid?[prefix(id)+"_PRICE_PER_CALL"]:[]),
-]).concat(["GOOGLE_JOBS_PROVIDER","PAID_MIN_FREE_RESULTS","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
+]).concat(["GOOGLE_JOBS_PROVIDER","PAID_MIN_FREE_RESULTS","PAID_SOURCES_ALWAYS","FREE_SOURCE_TIMEOUT_MS","JSEARCH_TIMEOUT_MS","JSEARCH_CONCURRENCY","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
 
 export function googleJobsProvider(env){
   return ["searchapi","serpapi","jsearch","off"].includes(env.GOOGLE_JOBS_PROVIDER)?env.GOOGLE_JOBS_PROVIDER:"searchapi";
@@ -53,6 +53,7 @@ export const marketSupported=(name,market)=>jobSources[sourceId(name)].markets==
 export const sourceLabel=name=>({naukri:"Naukri via SearchApi",regionalBoards:"Regional boards via Google Jobs",googleJobs:"Google Jobs via SearchApi",
   realtimeJobs:"Real-Time Jobs Data"})[name] || jobSources[sourceId(name)].label;
 
+export const unlimited=value=>String(value ?? "").trim().toLowerCase()==="unlimited";
 const integer=(value,fallback)=>value!==undefined && value!=="" && Number.isSafeInteger(Number(value)) && Number(value)>=0?Number(value):fallback;
 const missing=vars=>"missing "+vars.join(" / ");
 const credentials={
@@ -62,6 +63,7 @@ const credentials={
 export const joobleKey=credentials.jooble;
 function skipReason(name,env,market,googleFallback=false){
   const id=sourceId(name),source=jobSources[id];
+  if(env.jobFreeOnly && source.tier===paid)return "free preview uses free sources";
   if(!marketSupported(name,market) && !(id==="adzuna" && market==="IN" && env.ADZUNA_IN_APPROVED==="1"))return "market not supported";
   if(["arbeitnow","bundesagentur","remotive"].includes(id) && env[source.env[0]]==="0" || id==="theirStack" && env.THEIRSTACK_ENABLED!=="1")return "disabled";
   if(name==="naukri" && env.JOB_SOURCES_LOCAL_EXPANSION==="1")return "licensed redistribution not confirmed";
@@ -85,7 +87,7 @@ export const isTechJob=role=>/\b(?:software|developer|programmer|data (?:analyst
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),
   byte=>byte.toString(16).padStart(2,"0")).join("");
 export const normalizedJobQuery=value=>String(value || "").normalize("NFKC").trim().toLowerCase().replace(/\s*,\s*/gu,",").replace(/\s+/gu," ");
-const cacheLife=6*60*60;
+const cacheLife=12*60*60;
 const monthCaps={serpapi:300,searchapi:600,jsearch:250,theirStack:150};
 
 class SourceBudgetError extends Error {
@@ -97,11 +99,15 @@ async function reserve(env,id,tier,blocked){
   if(tier===free)return;
   if(!env.DB)throw new SourceBudgetError("budget storage unavailable");
   const tag=prefix(id);
-  const caps=[["day",id,integer(env[tag+"_DAILY_CALLS"] ?? (id==="searchapi"?env.SEARCHAPI_DAILY_LIMIT:undefined),source.dailyQuota ?? 200),"daily budget reached"]];
-  caps.unshift(["month",id,integer(env[tag+"_MONTHLY_CALLS"],monthCaps[id] ?? (source.dailyQuota ?? 200)*30),"monthly budget reached"]);
+  const capFor=(value,fallback)=>unlimited(value)?null:integer(value,fallback);
+  let caps=[["day",id,capFor(env[tag+"_DAILY_CALLS"] ?? (id==="searchapi"?env.SEARCHAPI_DAILY_LIMIT:undefined),source.dailyQuota ?? 200),"daily budget reached"]];
+  caps.unshift(["month",id,capFor(env[tag+"_MONTHLY_CALLS"],monthCaps[id] ?? (source.dailyQuota ?? 200)*30),"monthly budget reached"]);
   if(tier===paid){
-    caps.push(["day","account:"+(env.jobAccount || "anonymous"),integer(env.PAID_USER_DAILY_CALLS,10),"your daily paid-call limit reached"]);
+    caps.push(["day","account:"+(env.jobAccount || "anonymous"),capFor(env.PAID_USER_DAILY_CALLS,10),"your daily paid-call limit reached"]);
   }
+  // "unlimited" removes a cap; the remaining caps still count calls for reporting.
+  caps=caps.filter(([,,cap])=>cap!==null);
+  if(!caps.length)return {};
   const period=scope=>scope==="month"?"strftime('%Y-%m','now')":"date('now')";
   const statements=caps.map(([scope])=>"(?, "+period(scope)+", ?)");
   const values=caps.flatMap(([,name,cap])=>[name,cap]);
@@ -236,15 +242,26 @@ export function jobSourceRun(env,market,query){
     let value;
     try{const perform=()=>source.fetch({...env,freeResults,jobSourceRequest:request},request);value=await (env.auditSource?env.auditSource(name,perform):perform());}
     catch(error){
-      if(type===paid && stats.calls && !stats.skipped && !(error instanceof SourceBudgetError))await store({unavailable:true});
+      // A timeout is not remembered as "unavailable": JSearch is often just slow, and a retry or Load more should call it again.
+      const timedOut=["TimeoutError","AbortError"].includes(error?.name) || /timed? ?out/i.test(String(error?.message || ""));
+      if(type===paid && stats.calls && !stats.skipped && !timedOut && !(error instanceof SourceBudgetError))await store({unavailable:true});
       throw error;
     }
     stats.results+=(Array.isArray(value)?value:value.jobs).length;
     if(!stats.skipped || stats.calls && stats.results)await store(value);
     return value;
   };
+  // A slow free board must not hold up the whole search: after FREE_SOURCE_TIMEOUT_MS (default 20s) it counts as unavailable.
+  const freeTimeout=integer(env.FREE_SOURCE_TIMEOUT_MS,20000);
+  const timed=source=>{
+    const pending=fetchSource(source);
+    if(tier(source)===paid || !freeTimeout)return pending;
+    let timer;
+    return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timed out")),freeTimeout);})])
+      .finally(()=>clearTimeout(timer));
+  };
   const settle=async (sources,consume)=>{
-    const results=await Promise.allSettled(sources.map(fetchSource));
+    const results=await Promise.allSettled(sources.map(timed));
     for(const [i,result] of results.entries()){
       if(result.status==="rejected" && result.reason instanceof SourceBudgetError)continue;
       if(result.status==="rejected"){
@@ -277,9 +294,12 @@ export function jobSourceRun(env,market,query){
     async run(sources,consume,count,{more=false,role="",defer=()=>{},googleChoice}={}){
       const freeSources=sources.filter(source=>tier(source)!==paid && eligible(source));
       const paidSources=sources.filter(source=>tier(source)===paid && !isGoogleJobSource(source.name) && eligible(source));
-      await settle(freeSources,consume);
-      freeResults=count();
-      const thin=freeResults<integer(env.PAID_MIN_FREE_RESULTS,40);
+      // PAID_SOURCES_ALWAYS=1 calls Google Jobs/JSearch on every search, not only when free sources are thin,
+      // so the paid calls start at the same time as the free boards instead of waiting for them.
+      const always=env.PAID_SOURCES_ALWAYS==="1";
+      const freeDone=settle(freeSources,consume).then(()=>{freeResults=count();});
+      if(!always)await freeDone;
+      const thin=always || freeResults<integer(env.PAID_MIN_FREE_RESULTS,40);
       const mode=googleChoice || googleJobsProvider(env);
       const googleSources=sources.filter(source=>isGoogleJobSource(source.name));
       const primary=googleSources.find(source=>sourceId(source.name)===mode);
@@ -315,7 +335,7 @@ export function jobSourceRun(env,market,query){
         if(thin || more)selected.push(source);
         else{warn(source.name,"free results met the target");defer(source);}
       }
-      await settle(selected,consume);
+      await Promise.all([settle(selected,consume),freeDone]);
       return activeGoogle;
     },
     async report(){

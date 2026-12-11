@@ -34,7 +34,7 @@ export async function regionalJobPage(origin,query,after,fetchPage,cacheResults=
     const {pageState,...result}=await fetchPage(state);
     if(!result.checked && !result.warnings?.length)return {status:503,error:"The job sources did not respond. Please retry."};
     const next=pageState?crypto.randomUUID():null;
-    if(next)await write(prefix+"position/"+next,pageState,1800);
+    if(next)await write(prefix+"position/"+next,pageState,21600);
     const page={...result,next,total:result.jobs.length};
     if(cacheResults && !Object.values(result.sourceMetrics || {}).some(source=>source.skipped?.includes("budget") || source.skipped?.includes("paid-call")))
       await write(key,page,result.failed?60:300);

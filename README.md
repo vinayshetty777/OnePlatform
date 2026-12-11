@@ -493,3 +493,9 @@ An original Chrome/Edge extension (Manifest V3) that fills job application forms
   - `resumeDocxCentred()` (Cambria, the builder's serif) and `resumePdf()` (Times, the template's serif fallback, since Cambria/Caladea can't be redistributed) both draw from these blocks, with the template's sizes, colours and clickable links.
   - Links are written out as text (linkedin.com/in/…) because parsers read the visible text.
 - **Languages:** `parseCv` splits "English (C1), German (B2)" into separate languages and reads levels in brackets.
+
+### Search for jobs from a CV
+
+Job Search stores one CV and its editable roles, skills and filters in the account. The same account can still search by title. The CV is included in account export and deletion. Providers receive role and location queries. The optional profile refinement uses the FAST model and accepts only titles supported by the CV.
+
+Apply migration `0032_cv_job_search.sql` before a future release. It adds account-scoped pagination state that expires after 30 minutes. `CV_SEARCH_FREE_TEASER=1` shows free accounts up to three complete matches from free sources. `CV_SEARCH_AI_REFINE=1` enables optional title extraction with `AI_MODEL_CV_SEARCH_PROFILE` (defaults to GPT-6 Luna). Both flags default to off. The email preference is reserved for a future delivery workflow.

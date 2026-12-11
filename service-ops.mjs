@@ -28,7 +28,7 @@ export async function throttledAlert(env,event,scope="all"){
 export async function reserveCall(env,service,tier) {
   if(service==="ai")return reserveAiCall(env,tier);
   const raw=env.JOB_API_DAILY_CALL_LIMIT;
-  if(raw===undefined)return;
+  if(raw===undefined || String(raw).trim().toLowerCase()==="unlimited")return;
   const limit=Number(raw);
   if(!env.DB || !Number.isSafeInteger(limit) || limit<0)throw Error("Invalid service limit configuration");
   const count=await env.DB.prepare(`INSERT INTO service_usage(day,service,calls)

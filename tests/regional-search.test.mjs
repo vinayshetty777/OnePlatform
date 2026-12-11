@@ -13,7 +13,7 @@ test("countries without a curated city list use their own search and reject othe
     const url=new URL(raw);
     if(url.hostname!=="api.openwebninja.com")throw Error("Offline source");
     assert.equal(url.searchParams.get("country"),"gh");
-    assert.match(url.searchParams.get("query"),/Accra, Ghana/);
+    assert.match(url.searchParams.get("query"),/Accra Ghana/);
     const row=(city,country)=>({job_title:"Data Analyst",job_city:city,job_country:country,job_location:city,employer_name:"Example",job_apply_link:"https://example.org/"+city});
     return Response.json({data:{jobs:[row("Accra","GH"),row("Kumasi","GH"),row("Lagos","NG")]}});
   });
@@ -33,7 +33,7 @@ test("world searches route a direct JSearch key to OpenWeb Ninja",async t=>{
   t.mock.method(globalThis,"fetch",async(raw,options)=>{
     const url=new URL(raw);
     if(!url.hostname.includes("openwebninja") && !url.hostname.includes("rapidapi"))throw Error("Offline source");
-    assert.equal(deadlines.get(options.signal),25000);
+    assert.equal(deadlines.get(options.signal),45000);
     requests.push([url.origin+url.pathname,url.searchParams.get("country"),options.headers["x-api-key"]]);
     return Response.json({data:{jobs:[{job_title:"Data Analyst",employer_name:"Example",job_city:"Paris",job_country:"FR",
       job_location:"Paris, France",job_description:"Analyse sales data.",job_apply_link:"https://example.org/paris"}]}});
