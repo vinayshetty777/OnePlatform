@@ -396,7 +396,6 @@ const checks = [
   ["Notice period", p => p.availability.notice, "availability", "notice", "Asked on most German and Indian forms."],
   ["Right to work", p => Object.entries(p.auth).some(([c,v])=>c!=="note" && v), "availability", "auth", "Answers work-permit and sponsorship questions."],
   ["Languages", p => p.languages.length, "availability", "languages", "Asked on most applications in Germany."],
-  ["Three saved answers", p => p.answers.length >= 3, "answers", "add-qa", "Keep frequently used answers together."],
 ];
 function refreshDerived() {
   const p = state.profile;
@@ -711,8 +710,11 @@ async function loadBilling(){
     };
   }catch{if(state.account.country===country)status.textContent="Billing details are unavailable right now.";}
 }
+function profileSections(){
+  return [...$("content").querySelectorAll(":scope > section[id][data-title]")];
+}
 function openProfileSection(id,push=true){
-  const sections=[...$("content").querySelectorAll(":scope > section")];
+  const sections=profileSections();
   const selected=sections.find(s=>s.id===id) || sections[0];
   if(!selected)return;
   for(const section of sections)section.hidden=section!==selected;
@@ -725,7 +727,7 @@ function openProfileSection(id,push=true){
   if(push && location.hash!=="#"+selected.id)history.pushState(null,"","#"+selected.id);
 }
 function buildIndex(){
-  for(const section of $("content").querySelectorAll(":scope > section")){
+  for(const section of profileSections()){
     const a=el("a",{href:"#"+section.id},section.dataset.title,el("small"));
     a.dataset.section=section.id;
     a.onclick=e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();openProfileSection(section.id);};

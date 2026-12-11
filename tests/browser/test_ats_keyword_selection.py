@@ -1,4 +1,5 @@
 """Verify selecting a subset and all job keywords against an existing résumé line."""
+import re
 from ats_fixture import worker, sign_in, subscribe
 from playwright.sync_api import sync_playwright, expect
 
@@ -59,11 +60,16 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(editor).to_contain_text("2 of 3 selected keywords")
     expect(editor).to_contain_text("Terraform")
     expect(editor).to_contain_text("Needs an example from your experience.")
+    score=page.locator("#ats-score .ats-number")
+    before=int(score.inner_text().removesuffix("%"))
     sheet=page.locator("#sheet")
     expect(sheet).not_to_contain_text("sales dashboards")
     editor.get_by_role("button",name="Apply rewrite",exact=True).click()
     expect(sheet).to_contain_text(REWRITTEN)
     expect(sheet).not_to_contain_text("Terraform")
+    after=int(score.inner_text().removesuffix("%"))
+    assert after > before, f"Expected the ATS score to rise after applying two supported keywords: {before} -> {after}"
+    expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label", re.compile(f"^ATS score {after} percent,"))
     page.get_by_role("button",name="Undo last change").click()
     expect(sheet).to_contain_text(SOURCE)
     browser.close()
