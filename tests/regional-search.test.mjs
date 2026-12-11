@@ -13,7 +13,7 @@ test("countries without a curated city list use their own search and reject othe
     const url=new URL(raw);
     if(url.hostname!=="api.openwebninja.com")throw Error("Offline source");
     assert.equal(url.searchParams.get("country"),"gh");
-    assert.match(url.searchParams.get("query"),/Accra, Ghana/);
+    assert.match(url.searchParams.get("query"),/Accra Ghana/);
     const row=(city,country)=>({job_title:"Data Analyst",job_city:city,job_country:country,job_location:city,employer_name:"Example",job_apply_link:"https://example.org/"+city});
     return Response.json({data:{jobs:[row("Accra","GH"),row("Kumasi","GH"),row("Lagos","NG")]}});
   });

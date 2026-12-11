@@ -888,7 +888,8 @@ async function jsearchQuery(env, role, location, days, country, batch) {
   const {listings, partial} = await pagedJobs(async () => {
     const countryName=countryNames[country] || worldCountries[country].name;
     const dateWindow=days===1?"today":days && days<=3 && realtime?"3days":days && days<=7?"week":days?"month":"all";
-    const params = new URLSearchParams({query:`${role} in ${location ? location+", " : ""}${countryName}`,
+    // "Data Engineer Berlin Germany" returns jobs where "Data Engineer in Berlin, Germany" returns none.
+    const params = new URLSearchParams({query:location?`${role} ${location.replace(/,/g," ").replace(/\s+/g," ").trim()} ${countryName}`:`${role} in ${countryName}`,
       country:(countryCodes[country] || country).toLowerCase(),num_pages:"1",date_posted:dateWindow});
     if(realtime)params.set("page",String(cursor || 1));
     else if (cursor) params.set("cursor",cursor);
