@@ -23,6 +23,7 @@ const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8"))
   .replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
 const coreExports = ["SECTION_TYPES","RESUME_TEMPLATES","coverReference","jobStrengths","postingCompany","postingTitle","translateDoc","emptyResume","atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
 // Stop the build if the Worker calls a shared function that is not in the list above (it would fail at run time).
+coreExports.push("searchProfileFromCv","jobMatch","jobMatchLevel","sameJobKey","cleanCvText");
 coreExports.push("cleanCoverTitle","buildResume","cvContactLocation","previousApplicationTargets","emptyCover","coverBlocks","postingAddress","jobKeywords","withinJobSearchWindow");
 const notBundled = [...new Set([...workerSource.matchAll(/StudioCore\.([A-Za-z_$][\w$]*)/g)].map(m => m[1]))].filter(name => !coreExports.includes(name));
 if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions missing from coreExports in build.mjs: " + notBundled.join(", "));
@@ -148,7 +149,7 @@ await writeFile(new URL("dist/server/certificate-images.mjs",root),cvAssets["cer
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
 await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
-for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
+for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/cv-upload.mjs",root),await readFile(new URL("cv-upload.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));

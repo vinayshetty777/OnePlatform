@@ -2177,18 +2177,10 @@ export function buildResume({cvText, jobText, targetTitle = "", jobTitle = "", p
   const domain = detectDomain(jobText);
   const parsed = reviewedCv ? consolidateResume(reviewedCv) : parseCv(cvText);
   const jobs=parsed.sections.filter(s=>s.type==="experience").flatMap(s=>s.items || []);
-  const now=new Date(),currentMonth=now.getFullYear()*12+now.getMonth();
-  const experienceMonths=new Set();
-  for(const item of jobs){
-    const from=cvDateParts(item.start),to=cvDateParts(item.end);
-    if(!from.year || (!to.year && !currentRole(item.end)))continue;
-    const start=from.year*12+(from.month || 12)-1;
-    const end=currentRole(item.end)?currentMonth:to.year*12+(to.month || 1)-1;
-    for(let month=start;month<=Math.min(end,currentMonth);month++)experienceMonths.add(month);
-  }
-  const experienced=experienceMonths.size>=60;
+  const experienceMonths=experienceMonthsFor(jobs);
+  const experienced=experienceMonths>=60;
   const onePageUnder=marketDocumentDefaults(country).onePageUnder || 0;
-  const pages = [1,2].includes(requestedPages) || (requestedPages===3 && ["au","nz"].includes(country)) ? requestedPages : (experienceMonths.size<onePageUnder || cvWordCount(parsed)<=420) ? 1 : 2;
+  const pages = [1,2].includes(requestedPages) || (requestedPages===3 && ["au","nz"].includes(country)) ? requestedPages : (experienceMonths<onePageUnder || cvWordCount(parsed)<=420) ? 1 : 2;
   const levels = CAP_LEVELS[Math.min(pages,2)];
   const tailored = tailorResume(parsed, jobText, pages, preserveAll ? {projects:Infinity,jobs:Infinity,projectBullets:Infinity,jobBullets:Infinity,education:Infinity} : levels[Math.min(Math.max(0, level), levels.length - 1)]);
   tailored.personal.location=cvContactLocation(tailored.personal.location,experienceCompanies(parsed));
@@ -2202,7 +2194,7 @@ export function buildResume({cvText, jobText, targetTitle = "", jobTitle = "", p
     tailored.settings.paper=defaults.paper;
     tailored.settings.marketCountry=country;
     tailored.settings.minSize=10;
-    tailored.settings.preferredPages=experienceMonths.size<onePageUnder?1:undefined;
+    tailored.settings.preferredPages=experienceMonths<onePageUnder?1:undefined;
     if(tailored.sourceLanguage==="en" && baseLanguage(defaults.locale)==="en")tailored.sourceLanguage=defaults.locale;
     if(!defaults.photoDefault)delete tailored.settings.portrait;
     const restricted=defaults.privateFields==="us"?/^(?:date of birth|born|dob|marital status|nationality|citizenship|street address|address)\s*:/iu:
@@ -3813,4 +3805,108 @@ export function cleanAiLetter(raw, {name = "", company = "", title = "", languag
     ? ["Sehr geehrte Damen und Herren,", body, "Mit freundlichen Grüßen\n" + name].join("\n\n").trim()
     : ["Dear Hiring Manager,", body, "Kind regards,\n" + name].join("\n\n").trim();
   return {ok, letter:generatedText(letter), warnings, words};
+}
+
+const searchLevels=["Entry","Mid","Senior","Lead"];
+const searchTools=["SQL","Python","Airflow","dbt","Spark","Kafka","Tableau","Power BI","Excel","AWS","Azure","Google Cloud",
+  "BigQuery","Snowflake","Databricks","PostgreSQL","Git","Docker","Kubernetes","Terraform","Linux","Java","JavaScript",
+  "TypeScript","React","Jenkins","Selenium","Postman","Figma","Salesforce","SAP","AutoCAD","Jira","Looker"];
+const searchLanguages={de:"German|Deutsch|Allemand|Alemán",en:"English|Englisch|Anglais|Inglés",
+  fr:"French|Französisch|Français|Francés",es:"Spanish|Spanisch|Español|Espagnol",nl:"Dutch|Niederländisch|Nederlands",
+  it:"Italian|Italienisch|Italiano",pt:"Portuguese|Portugiesisch|Português",hi:"Hindi|हिन्दी|हिंदी",
+  ar:"Arabic|Arabisch|العربية",ja:"Japanese|Japanisch|日本語",zh:"Chinese|Mandarin|Chinesisch|中文"};
+const languageCodeFor=name=>Object.keys(searchLanguages).find(code=>new RegExp("^(?:"+searchLanguages[code]+")$","iu").test(name)) || "";
+
+function experienceMonthsFor(roles,now=new Date()){
+  const current=now.getFullYear()*12+now.getMonth();
+  const months=new Set();
+  for(const role of roles){
+    const from=cvDateParts(role.start),to=cvDateParts(role.end);
+    if(!from.year || (!to.year && !currentRole(role.end)))continue;
+    const start=from.year*12+(from.month || 12)-1;
+    const end=currentRole(role.end)?current:to.year*12+(to.month || 1)-1;
+    for(let month=start;month<=Math.min(end,current);month++)months.add(month);
+  }
+  return months.size;
+}
+
+export function searchProfileFromCv(cvText) {
+  const cv=parseCv(cvText);
+  const roles=cv.sections.filter(section=>section.type==="experience").flatMap(section=>section.items || []);
+  const recency=role=>{
+    const date=cvDateParts(role.end || role.start);
+    return currentRole(role.end)?Infinity:(date.year || 0)*12+(date.month || 0);
+  };
+  const own=[...roles].sort((a,b)=>recency(b)-recency(a)).map(role=>role.title).filter(Boolean).slice(0,2);
+  const titles=expandTitles([...own,cv.personal.headline].map(cleanCoverTitle),true).slice(0,5);
+  const years=Math.floor(experienceMonthsFor(roles)/12);
+  const bullets=atsNorm(roles.flatMap(role=>role.bullets || []).join(" "));
+  const skills=new Map();
+  const listedSkills=new Set(skillList(cv));
+  for(const term of [...listedSkills,...searchTools]){
+    const normalized=atsNorm(term);
+    if(!normalized.trim() || skills.has(normalized))continue;
+    const count=bullets.split(normalized).length-1;
+    if(count || listedSkills.has(term))skills.set(normalized,{term,count});
+  }
+  const languages=cv.sections.filter(section=>section.type==="languages").flatMap(section=>section.items || [])
+    .map(({name,level})=>({name,level,code:languageCodeFor(name)})).filter(({name})=>name);
+  return {titles,years,level:searchLevels[years<3?0:years<6?1:years<10?2:3],
+    skills:[...skills.values()].sort((a,b)=>b.count-a.count).slice(0,20).map(({term})=>term),
+    languages,location:cvContactLocation(cv.personal.location,experienceCompanies(cv))};
+}
+
+export function jobMatchLevel(job) {
+  const title=String(job.title || ""),label=String(job.seniority || job.level || "");
+  if(/\b(?:lead|head of|director|principal|staff|executive)\b/i.test(title+" "+label.replace("Senior / lead","Senior")))return "Lead";
+  if(/\b(?:senior|sr)\b/i.test(title+" "+label))return "Senior";
+  if(/\b(?:junior|jr|entry|intern|graduate|trainee|associate|werkstudent)\b/i.test(title+" "+label))return "Entry";
+  const minimum=String(job.experience || job.description || "").match(/\b(\d{1,2})(?:\s*[-–]\s*\d{1,2})?\s*\+?\s*(?:years?|yrs?|jahre?n?)\s*(?:of|experience|professional|Berufserfahrung|$)/i);
+  if(minimum){
+    const years=Number(minimum[1]);
+    return searchLevels[years<3?0:years<6?1:years<10?2:3];
+  }
+  return "Mid";
+}
+
+export function jobMatch(job, profile, cvText) {
+  const text=[job.title,job.description].filter(Boolean).join("\n");
+  const evidence=atsNorm(cvText),profileSkills=atsNorm((profile.skills || []).join(" · "));
+  const coverage=keywordCoverage(cvText,job.description || "",{sourceCv:cvText});
+  const terms=new Map();
+  for(const term of [...(Array.isArray(job.skills)?job.skills:[]),...searchTools.filter(skill=>atsHas(text,skill)),...(profile.skills || []).filter(skill=>atsHas(text,skill))]){
+    const key=atsNorm(term);
+    if(key.trim() && !terms.has(key))terms.set(key,term);
+  }
+  if(!terms.size)for(const term of [...(coverage?.matched || []),...(coverage?.missing || [])])terms.set(atsNorm(term),term);
+  const matched=[],missing=[];
+  for(const [key,term] of terms)(matchesNormalized(evidence,key) || matchesNormalized(profileSkills,key)?matched:missing).push(term);
+  const skillRatio=terms.size?matched.length/terms.size:0;
+  const coverageRatio=Math.max(0,Math.min(1,coverage?coverage.percent/100:skillRatio));
+  const keywordRatio=terms.size?(skillRatio*.65+coverageRatio*.35):coverageRatio;
+  const words=value=>new Set(titleWords(cleanCoverTitle(value)).filter(word=>!/^(?:junior|jr|senior|sr|lead|staff|principal|remote|hybrid|mid)$/.test(word)));
+  const jobWords=words(job.title);
+  const titleScore=Math.max(0,...expandTitles(profile.titles || [],true).map(title=>{
+    const target=words(title);
+    return [...target].filter(word=>jobWords.has(word)).length / (new Set([...target,...jobWords]).size || 1);
+  }));
+  const level=jobMatchLevel(job);
+  const difference=Math.abs(searchLevels.indexOf(level)-searchLevels.indexOf(profile.level));
+  const seniority=difference===0?1:difference===1?.5:0;
+  const languageMap={A1:1,A2:2,B1:3,B2:4,C1:5,C2:6};
+  const requiredLanguages=Object.entries(searchLanguages).filter(([,names])=>{
+    const language="(?:"+names+")";
+    return new RegExp("(?:fluent|business fluent|native|professional|fließend(?:e|es)?|verhandlungssicher(?:e|es)?)\\s+"+language+
+      "|"+language+"\\s*(?::|at)?\\s*(?:required|fluent|B2|C1|C2|fließend|verhandlungssicher)|(?:B2|C1|C2)\\s+"+language,"iu").test(text);
+  });
+  const blocked=requiredLanguages.filter(([code])=>!(profile.languages || []).some(language=>language.code===code &&
+    (languageMap[language.level?.toUpperCase().match(/^[ABC][12]\b/)?.[0]]>=4 || /native|mother tongue|muttersprache|fluent|fließend/i.test(language.level || ""))));
+  const age=Math.max(0,Math.floor((Date.now()-Date.parse(job.posted || job.updated))/86400000));
+  const recent=Number.isFinite(age)?Math.max(0,(30-age)/30):0;
+  const score=Math.round(keywordRatio*45+titleScore*25+seniority*15+(blocked.length?0:10)+recent*5);
+  const reasons=[titleScore>=.75?"Title matches your CV":titleScore>=.4?"Related title":"",
+    level==="Mid"?"Mid level":level+" level",
+    ...blocked.map(([,names])=>names.split("|")[0]+" requirement needs evidence"),
+    Number.isFinite(age)?age===0?"Posted today":"Posted "+age+" day"+(age===1?"":"s")+" ago":""].filter(Boolean);
+  return {score:!titleScore && keywordRatio<.2?Math.min(score,19):score,matched,missing,reasons};
 }

@@ -50,6 +50,7 @@ with worker() as (base, db), sync_playwright() as pw:
 
     def search():
         page.goto(base + "/germany")
+        page.get_by_role("button", name="Search by title instead").click()
         page.locator("#role").fill(job["title"])
         page.locator("#search").click()
         expect(page.locator("#results .job")).to_have_count(1)

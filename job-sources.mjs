@@ -62,6 +62,7 @@ const credentials={
 export const joobleKey=credentials.jooble;
 function skipReason(name,env,market,googleFallback=false){
   const id=sourceId(name),source=jobSources[id];
+  if(env.jobFreeOnly && source.tier===paid)return "free preview uses free sources";
   if(!marketSupported(name,market) && !(id==="adzuna" && market==="IN" && env.ADZUNA_IN_APPROVED==="1"))return "market not supported";
   if(["arbeitnow","bundesagentur","remotive"].includes(id) && env[source.env[0]]==="0" || id==="theirStack" && env.THEIRSTACK_ENABLED!=="1")return "disabled";
   if(name==="naukri" && env.JOB_SOURCES_LOCAL_EXPANSION==="1")return "licensed redistribution not confirmed";
@@ -85,7 +86,7 @@ export const isTechJob=role=>/\b(?:software|developer|programmer|data (?:analyst
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),
   byte=>byte.toString(16).padStart(2,"0")).join("");
 export const normalizedJobQuery=value=>String(value || "").normalize("NFKC").trim().toLowerCase().replace(/\s*,\s*/gu,",").replace(/\s+/gu," ");
-const cacheLife=6*60*60;
+const cacheLife=12*60*60;
 const monthCaps={serpapi:300,searchapi:600,jsearch:250,theirStack:150};
 
 class SourceBudgetError extends Error {

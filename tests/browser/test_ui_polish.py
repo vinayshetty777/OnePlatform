@@ -226,6 +226,7 @@ with worker() as (base, db), sync_playwright() as pw:
         fit(page)
 
         page.goto(base + "/india")
+        page.get_by_role("button", name="Search by title instead").click()
         search = page.locator("#search")
         expect(search).to_be_visible()
         filters = [page.locator(selector) for selector in ("#area", "#days", "#entry-scope", ".search-remote")]

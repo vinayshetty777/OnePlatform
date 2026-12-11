@@ -14,6 +14,7 @@ import {readCertificateImage} from "./certificate-images.mjs";
 import {proseInstruction,generatedText,cleanResumeProse} from "./generated-text.mjs";
 import {generateCoverDraft} from "./cover-contract.mjs";
 import {regionalJobPage} from "./regional-search.mjs";
+import {availableJobSearchCv,cvSearchFilters,runCvSearch,savedCvSearch,updateCvSearch} from "./cv-job-search.mjs";
 import {isGoogleJobSource,jobSources,jobSourceRun,marketSupported,joobleKey,logDailyJobSources,normalizedJobQuery,sourceEnvNames,sourceLabel} from "./job-sources.mjs";
 import {ATS_SYSTEMS,cvChecks,systemReport} from "./ats-rules.mjs";
 import * as Prepaid from "./prepaid.mjs";
@@ -280,7 +281,8 @@ async function profileDetails(req, env, user, account) {
         writes.push(env.DB.prepare("UPDATE privacy_consents SET withdrawn_at=? WHERE account_key=? AND withdrawn_at IS NULL").bind(now,key));
       }
       writes.push(env.DB.prepare(`INSERT INTO job_profiles(account_key,body,updated_at) VALUES(?,?,?)
-        ON CONFLICT(account_key) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at`).bind(key, JSON.stringify(profile), now));
+        ON CONFLICT(account_key) DO UPDATE SET body=CASE WHEN json_type(job_profiles.body,'$.search') IS NULL THEN excluded.body
+          ELSE json_set(excluded.body,'$.search',json_extract(job_profiles.body,'$.search')) END, updated_at=excluded.updated_at`).bind(key, JSON.stringify(profile), now));
     }
     if (!writes.length) return json({error: "Nothing to save."}, 400);
     await env.DB.batch(writes);
@@ -397,7 +399,7 @@ async function finishErasure(env,user){
   }
   const owner=await env.DB.prepare("SELECT a.country,c.email FROM accounts a LEFT JOIN account_contacts c ON c.user_id=a.user_id WHERE a.user_id=?").bind(user.id).first();
   const deletionId="deleted-"+crypto.randomUUID();
-  const byKey = ["resume_previews","posting_history","privacy_consents","application_documents","ats_free_checks","prepaid_orders","job_profiles", "studio_documents", "resume_projects", "resume_versions", "application_sends", "auto_apply_settings", "copilot_tokens"];
+  const byKey = ["resume_previews","posting_history","privacy_consents","application_documents","ats_free_checks","prepaid_orders","job_profiles","cv_job_search_pages", "studio_documents", "resume_projects", "resume_versions", "application_sends", "auto_apply_settings", "copilot_tokens"];
   const identityWrites=env.localAuth ? [
     env.DB.prepare("DELETE FROM local_auth_attempts WHERE bucket IN ('signup:'||(SELECT email FROM local_credentials WHERE 'email:'||id=?),'login:'||(SELECT email FROM local_credentials WHERE 'email:'||id=?))").bind(user.id,user.id),
     env.DB.prepare("DELETE FROM local_credentials WHERE 'email:'||id=?").bind(user.id)
@@ -2540,10 +2542,13 @@ async function applicationWorkspace(req,env,user,url){
     const document=current?JSON.parse(current.body):StudioCore.emptyResume();
     delete document.builtFor;
     document.atsJob=job;
-    const data={document,cv:current?StudioCore.resumeText(document):"",job,title,company,postingUrl,workspace:true};
+    const search=input.fromCv===true?await savedCvSearch(env.DB,key):null;
+    const projectDocument=search?.cvText?StudioCore.parseCv(search.cvText):document;
+    projectDocument.atsJob=job;
+    const data={document:projectDocument,cv:search?.cvText || (current?StudioCore.resumeText(document):""),job,title,company,postingUrl,workspace:true};
     const creditUrl=publicHttpsUrl(input.attribution?.url)?.href;
     const creditLabel=clean(input.attribution?.label,80);
-    const listing={identity:digest,title,company,url:postingUrl,description:job,descriptionTruncated:input.descriptionTruncated===true || (typeof input.description==="string" && input.description.length>POSTING_LIMIT),location:clean(input.location,250),source:clean(input.source,160),
+    const listing={identity:digest,title,company,...(input.saveToTracker===true && {status:"Saved"}),url:postingUrl,description:job,descriptionTruncated:input.descriptionTruncated===true || (typeof input.description==="string" && input.description.length>POSTING_LIMIT),location:clean(input.location,250),source:clean(input.source,160),
       ...(creditLabel && creditUrl?{attribution:{label:creditLabel,url:creditUrl,...(input.attribution.mark==="adzuna" && {mark:"adzuna"})}}:{}),
       workMode:clean(input.workMode,100),seniority:clean(input.seniority,100),
       skills:Array.isArray(input.skills)?input.skills.slice(0,40).map(s=>clean(s,100)).filter(Boolean):[]};
@@ -2556,9 +2561,13 @@ async function applicationWorkspace(req,env,user,url){
         VALUES(?,coalesce((${lookup}),?),'listing',?,?)
         ON CONFLICT(account_key,name,kind) DO UPDATE SET body=json_set(application_documents.body,'$.description',
           CASE WHEN instr(json_extract(excluded.body,'$.description'),json_extract(application_documents.body,'$.description'))=1
-            THEN json_extract(excluded.body,'$.description') ELSE json_extract(application_documents.body,'$.description') END)`)
+            THEN json_extract(excluded.body,'$.description') ELSE json_extract(application_documents.body,'$.description') END,
+          '$.status',coalesce(json_extract(excluded.body,'$.status'),json_extract(application_documents.body,'$.status')))`)
         .bind(key,key,digest,label,JSON.stringify(listing),now),
     ];
+    if(search?.cvText)writes.push(env.DB.prepare(`UPDATE resume_projects SET body=json_set(body,'$.cv',?,'$.document',json(?))
+      WHERE account_key=? AND name=(${lookup}) AND coalesce(json_extract(body,'$.document.builtFor'),'')=''`)
+      .bind(search.cvText,JSON.stringify(projectDocument),key,key,digest));
     if(job)writes.push(env.DB.prepare(`UPDATE resume_projects SET body=json_set(body,'$.job',?)
       WHERE account_key=? AND name=(${lookup}) AND coalesce(json_extract(body,'$.job'),'')=''`).bind(job,key,key,digest));
     if(input.recordSubmitted===true){
@@ -3129,7 +3138,7 @@ async function jobSearchResponse(_req,env,_ctx,url,user) {
     const region = qualifiedRegion || (url.searchParams.get("region") || "").trim().slice(0, 100);
     const days=url.searchParams.get("recent")==="1"?3:searchWindow(url.searchParams.get("days") ?? "30");
     const options={region,city,days,variants,requireRegion:Boolean(qualifiedRegion),remote:url.searchParams.get("remote")==="1"};
-    const query=[code,role,options,env.jobAccount,sourceEnvNames.map(k=>/(?:_KEY|_SECRET|_ID|_TOKEN|_URL|_REFERRER|_EMAIL|_AGENT|_AFFID)$/.test(k)?Boolean(env[k]):env[k]),env.jobTimezone];
+    const query=[code,role,options,env.jobAccount,Boolean(env.jobFreeOnly),sourceEnvNames.map(k=>/(?:_KEY|_SECRET|_ID|_TOKEN|_URL|_REFERRER|_EMAIL|_AGENT|_AFFID)$/.test(k)?Boolean(env[k]):env[k]),env.jobTimezone];
     const page=await regionalJobPage(url.origin,query,url.searchParams.get("after"),pageState=>worldSearch(code,role,words,{...options,more,pageState},env),env.CAREERJET_APPROVED!=="1");
     return json(page,page.status || 200);
   }
@@ -3149,7 +3158,7 @@ async function jobSearchResponse(_req,env,_ctx,url,user) {
     if(area==="city" && statesOf[country].some(([names,cities])=>names.some(n=>locationWords(n)===placeName) && !cities.some(c=>locationWords(c)===placeName)))options.area="state";
     options.unknownLevel=options.entryOnly && url.searchParams.get("unknown")==="1";
     if(url.searchParams.get("recent")==="1")options.days=2;
-    const query=[country,role.toLowerCase(),locationWords(location),location.toLowerCase().split(",").map(s=>s.trim()),options,env.jobAccount,
+    const query=[country,role.toLowerCase(),locationWords(location),location.toLowerCase().split(",").map(s=>s.trim()),options,env.jobAccount,Boolean(env.jobFreeOnly),
       sourceEnvNames.map(name=>/(?:_KEY|_SECRET|_ID|_TOKEN|_URL|_REFERRER|_EMAIL|_AGENT|_AFFID)$/.test(name)?Boolean(env[name]):env[name]),env.jobTimezone];
     const page=await regionalJobPage(url.origin,query,url.searchParams.get("after"),pageState=>
       search(country,role,words,location,false,env,{...options,interactive:true,pageState,more}),env.CAREERJET_APPROVED!=="1");
@@ -3157,6 +3166,77 @@ async function jobSearchResponse(_req,env,_ctx,url,user) {
     return json(page);
   }
 
+}
+
+const cvCountry=value=>Object.hasOwn(employerFeeds,value) || Object.hasOwn(worldCountries,value.toUpperCase());
+const cvProfileResponse=search=>search?{profile:search.profile,filters:search.filters,updatedAt:search.updatedAt}:null;
+
+async function cvSearchApi(req,env,ctx,url,user,account){
+  const pro=(await planFor(req,env,user)).plan==="pro";
+  if(!pro && env.CV_SEARCH_FREE_TEASER!=="1")return json({error:"CV search requires Pro.",url:"/plans"},402);
+  const key=await accountKey(user);
+  let search=await savedCvSearch(env.DB,key);
+  const setup=url.pathname.endsWith("/cv-profile");
+  const saved=()=>availableJobSearchCv(env.DB,key,StudioCore);
+  if(setup && req.method==="GET")return json({search:cvProfileResponse(search),hasSaved:Boolean(await saved()),teaser:!pro});
+  if(req.method!=="POST")return json({error:"Method not allowed."},405);
+  if(req.headers.get("Origin")!==url.origin)return json({error:"Invalid request origin."},403);
+  const raw=await req.text();
+  if(raw.length>55000)return json({error:"This search profile is too large."},413);
+  let input;
+  try{input=JSON.parse(raw);}catch{return json({error:"Invalid search request."},400);}
+  if(!input || typeof input!=="object" || Array.isArray(input))return json({error:"Invalid search request."},400);
+  const requestedCountry=String(account.country || "").toLowerCase();
+  const defaultCountry=cvCountry(requestedCountry)?requestedCountry:"germany";
+  const update=async profileInput=>updateCvSearch({db:env.DB,key,prior:search,input:profileInput,core:StudioCore,
+    defaultCountry,isCountry:cvCountry,homeLocation:(location,country)=>{
+      if(!location)return "";
+      const local=countryOf(place(location));
+      const world=worldPlaceCountry(place(location));
+      if(local!==country && world?.toLowerCase()!==country && (local || world || country!==defaultCountry))return "";
+      const countryLabel=countryNames[country];
+      return location.split(",").map(part=>part.trim().replace(/^\d{4,6}\s+|\s+\d{4,6}$/g,"").trim())
+        .find(part=>part && !/\d|(?:street|strasse|straße|road|avenue|lane|drive|boulevard|nagar|suite|apartment)\b/i.test(part) &&
+          part.toLowerCase()!==countryLabel?.toLowerCase()) || "";
+    },cvFromSaved:saved,refine:pro && env.CV_SEARCH_AI_REFINE==="1"?
+      (profile,cv)=>refineCvSearch(env,key,profile,cv):null});
+  if(setup){
+    const changed=await update(input);
+    return changed.error?json({error:changed.error},changed.status):json({search:cvProfileResponse(changed.search),teaser:!pro});
+  }
+  if(!search?.profile.titles.length)return json({error:"Add at least one role to your CV search profile."},400);
+  const filters=cvSearchFilters(input.filters || search.filters,defaultCountry,cvCountry);
+  if(!input.after && JSON.stringify(filters)!==JSON.stringify(search.filters)){
+    const changed=await update({filters});
+    if(changed.error)return json({error:changed.error},changed.status);
+    search=changed.search;
+  }
+  const result=await runCvSearch({db:env.DB,key,search,filters,after:input.after,free:!pro,core:StudioCore,listingUrl:postingIdentity,
+    fetchPage:async(position,options,free)=>{
+      const target=new URL("/api/jobs",url);
+      const isRegional=Object.hasOwn(employerFeeds,options.country);
+      const location=options.area==="state" && !isRegional?"":position.city;
+      target.search=new URLSearchParams({country:options.country,role:position.role,location,area:options.area,days:options.days,
+        ...(options.area==="state" && !isRegional && {region:position.city}),...(options.remote && {remote:"1"}),
+        ...(options.timezone && {timezone:options.timezone}),...(position.after && {after:position.after,more:"1"}),placeChoice:"custom"});
+      const response=await jobSearchResponse(req,{...env,jobFreeOnly:free},ctx,target,user);
+      return response.json();
+    }});
+  return result.error?json({error:result.error},result.status):json({...result,teaser:!pro});
+}
+
+async function refineCvSearch(env,key,profile,cv){
+  if(profile.titles.length>=5 || !draftingProvider(env))return [];
+  const evidence=cv.split(/\\r?\\n/).filter(line=>/engineer|analyst|designer|manager|developer|scientist|architect|specialist|coordinator|entwickler|ingenieur|consultant|berater/i.test(line))
+    .filter(line=>line.length<=120 && !/[@]|https?:/i.test(line)).slice(0,20);
+  if(!evidence.length)return [];
+  try{
+    const result=await completeDraft({...env,aiAccount:key,AI_MODEL_CV_SEARCH_PROFILE:env.AI_MODEL_CV_SEARCH_PROFILE || "gpt-6-luna"},{task:"cv_search_profile",attemptLimit:1,budget:200,
+      schema:{type:"object",required:["titles"],additionalProperties:false,properties:{titles:{type:"array",items:{type:"string"}}}},
+      messages:[{role:"system",content:"Extract up to three additional job titles directly from these CV lines. Copy exact wording, omit employers and seniority that is absent, and return no invented title."},
+        {role:"user",content:JSON.stringify({titles:profile.titles,evidence})}]});
+    return (result?.titles || []).slice(0,3).map(StudioCore.searchRole).filter(title=>title.length<=100 && evidence.some(line=>line.toLowerCase().includes(title.toLowerCase())));
+  }catch{return [];}
 }
 
 function isLocalCvPreview(req, env) {
@@ -3242,6 +3322,7 @@ export default {
         await env.DB.prepare("DELETE FROM withdrawal_requests WHERE id=?").bind(row.id).run();
       }
     }
+    await env.DB.prepare("DELETE FROM cv_job_search_pages WHERE expires<=unixepoch()").bind().run();
     await env.DB.prepare("DELETE FROM withdrawal_requests WHERE forwarded=1 AND acknowledged=1 AND received<unixepoch()-604800").bind().run();
     if(env.OPS_MONITORING==="1"){
       await Prepaid.reconcilePayments(env);
@@ -3331,14 +3412,14 @@ export default {
       }
       if(req.method==="GET" && tool){
         const pro=account && (await planFor(req,env,user)).plan==="pro";
-        if(pro && path==="/jobs")return navigation(url,next || "/"+account.country+url.search);
+        if((pro || account && env.CV_SEARCH_FREE_TEASER==="1") && path==="/jobs")return navigation(url,next || "/"+account.country+url.search);
         if(pro && countryPage && !worldPage){
           const corrected=correctedSearch(country,url.searchParams);
           if(corrected)return Response.redirect(new URL(corrected,url),302);
         }
-        if(pro){
+        if(pro || account && countryPage && env.CV_SEARCH_FREE_TEASER==="1"){
           const workspace=countryPage?PAGE:tool==="/cover-letter"?COVER_LETTER_PAGE:RESUME_BUILDER_PAGE;
-          return html(workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
+          return html(!pro && countryPage?workspace.replace("<body>",'<body data-cv-teaser="1">'):workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
         }
         const intro=renderOverview(tool,{country:account?account.country:previewCountry(req),signedIn:Boolean(account),locale:displayLocale(req)});
         let page=TOOL_OVERVIEW_PAGE.replace("__TOOL_NAME__",overviewTitle(tool)).replace("__TOOL_OVERVIEW__",()=>intro);
@@ -3480,6 +3561,7 @@ export default {
         return json({displayName:account.display_name,country:account.country,storageKey:await accountKey(user),active,
           billing:Prepaid.enabled(env,market,url.origin) || (active && configured(env)),drafting:Boolean(draftingProvider(env))});
       }
+      if(["/api/jobs/from-cv","/api/jobs/cv-profile"].includes(path))return await cvSearchApi(req,env,ctx,url,user,account);
       if (req.method === "GET" && path === "/api/jobs") return await jobSearchResponse(req,env,ctx,url,user);
       if (path === "/api/resume-projects") return await resumeProjects(req,env,user,url);
       if (req.method === "GET" && path === "/api/plan") return await planResponse(req,env,user,market);
