@@ -32,6 +32,22 @@ def touch(locator, width):
         assert box and min(box["width"], box["height"]) >= 43.5, (locator, box)
 
 
+def check_preview_jump(page, width):
+    jump = page.locator(".mobile-jump")
+    if width > 900:
+        expect(jump).to_be_hidden()
+        return
+    cv = page.locator("#cv-text")
+    cv.focus()
+    no_intersections(cv, page.locator("#fetch-job"), jump)
+    assert jump.bounding_box()["y"] >= cv.bounding_box()["y"] + cv.bounding_box()["height"]
+    assert jump.evaluate("el => getComputedStyle(el).position") == "static"
+    touch(jump, width)
+    jump.click()
+    expect(page.locator(".preview-pane")).to_be_focused()
+    expect(page.locator(".preview-pane")).to_be_in_viewport()
+
+
 def capture(page, name, width):
     if width != 1280:
         page.screenshot(path=str(OUTPUT / f"{name}-{width}.png"), animations="disabled")
@@ -74,11 +90,28 @@ with worker() as (base, db), sync_playwright() as pw:
         menu = header.get_by_role("button", name="Menu")
         account = header.locator(".op-account-toggle")
         expect(header.locator(".op-initials")).to_have_text("AM")
-        no_intersections(header.locator(".op-brand"), menu, account)
-        menu.click()
         links = header.locator(".op-tools a").all()
         assert len(links) == 6
-        no_intersections(header.locator(".op-brand"), menu, account, *links)
+        if width >= 1100:
+            expect(menu).to_be_hidden()
+            no_intersections(header.locator(".op-brand"), account, *links)
+            assert len({round(link.bounding_box()["y"]) for link in links}) == 1
+        else:
+            no_intersections(header.locator(".op-brand"), menu, account)
+            expect(links[0]).to_be_hidden()
+            menu.click()
+            no_intersections(header.locator(".op-brand"), menu, account, *links)
+        if width == 1366:
+            for boundary in (1100, 1099, width):
+                page.set_viewport_size({"width": boundary, "height": height})
+                if boundary >= 1100:
+                    expect(menu).to_be_hidden()
+                    no_intersections(header.locator(".op-brand"), account, *links)
+                    assert len({round(link.bounding_box()["y"]) for link in links}) == 1
+                else:
+                    expect(menu).to_be_visible()
+                    expect(links[0]).to_be_hidden()
+                fit(page)
         expect(header.get_by_role("link", name="Interview prep")).to_be_visible()
         expect(header.get_by_role("link", name="Write a résumé from scratch")).to_be_visible()
         touch(links[-1], width)
@@ -166,15 +199,7 @@ with worker() as (base, db), sync_playwright() as pw:
         page.evaluate("scrollTo(0,0)")
         capture(page, "enhance-pro", width)
         upload(page, "cv-file")
-        if width == 390:
-            jump=page.get_by_role("button", name="See preview")
-            page.locator("#job-url").focus()
-            expect(jump).to_be_hidden()
-            page.locator("#job-url").blur()
-            expect(jump).to_be_visible()
-            jump.click()
-            expect(jump).to_be_hidden()
-            assert page.locator(".editor-pane").evaluate("el => parseFloat(getComputedStyle(el).paddingBottom) >= 60")
+        check_preview_jump(page, width)
 
         page.locator("#cv-text").fill(CV)
         page.locator("#build-job").fill(JOB)
@@ -191,9 +216,7 @@ with worker() as (base, db), sync_playwright() as pw:
         fit(page)
         capture(page, "cover-letter", width)
         upload(page, "cv-file")
-        if width == 390:
-            page.locator("#job-url").focus()
-            expect(page.get_by_role("button", name="See preview")).to_be_hidden()
+        check_preview_jump(page, width)
 
         page.goto(base + "/resume-builder")
         page.locator("#editor-tab-setup").click()

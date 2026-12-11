@@ -701,7 +701,7 @@ export async function extractCvText(file,{allowScan=false,onPortrait,onPages}={}
 
 // ---------- Small screens ----------
 // The A4 or Letter sheet is wider than a phone. Each sheet is scaled down to fit its container (fitToPages measures
-// at the real size), and a floating button jumps between the editor and the preview, which are stacked.
+// at the real size). A button below the editor takes readers to the stacked preview.
 function scaleSheet(wrap) {
   const sheet = wrap.querySelector(".sheet");
   if (!sheet || !sheet.offsetWidth || !wrap.clientWidth) return;
@@ -780,30 +780,13 @@ if (typeof ResizeObserver === "function" && typeof document !== "undefined") {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "mobile-jump no-print";
-    const header = document.querySelector(".op-header");
-    let previewVisible=false;
-    const sync=()=>{
-      const editing=editor.contains(document.activeElement) && document.activeElement.matches("input,textarea,select,[contenteditable=true]");
-      button.hidden=previewVisible || editing;
-    };
     button.textContent="See preview";
-    button.onclick=()=>preview.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});
-    document.addEventListener("focusin",sync);
-    document.addEventListener("focusout",()=>queueMicrotask(sync));
-    let observer;
-    const observe=()=>{
-      observer?.disconnect();
-      observer=new IntersectionObserver(([entry])=>{previewVisible=entry.isIntersecting;sync();},
-        {rootMargin:"-"+(header?.offsetHeight || 0)+"px 0px -8px",threshold:0});
-      observer.observe(preview);
+    preview.tabIndex=-1;
+    button.onclick=()=>{
+      preview.focus({preventScroll:true});
+      preview.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});
     };
-    if(header)new ResizeObserver(observe).observe(header);
-    observe();
-    document.body.append(button);
-    new ResizeObserver(()=>{
-      if(button.offsetHeight)editor.style.setProperty("--preview-jump-height",button.offsetHeight+"px");
-    }).observe(button);
-    sync();
+    editor.append(button);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", jump); else jump();
 }
@@ -837,7 +820,7 @@ export function editorNavigation(nav,groups,h){
       tool.name="enhance-tools-"+key;
       panel.append(tool);
     }
-    pane.append(panel);
+    pane.insertBefore(panel,pane.querySelector(":scope > .mobile-jump"));
     tab.onclick=()=>select(key,{fromTabs:true});
   }
   nav.querySelector('[role="tablist"]').onkeydown=event=>{
