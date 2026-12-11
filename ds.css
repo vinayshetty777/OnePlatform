@@ -69,3 +69,31 @@ details:not(:is(.doc,.paper,.sheet,.op-user,.visitor-tools) *, .op-user, .visito
 body:has(.op-header){background:var(--ds-bg)}
 
 @media print{.op-header{display:none!important}}
+
+/* ---------- App pages: a black title band, then white cards ---------- */
+:is(body>.mast,main>section.hero.hero-compact,main>#setup-banner){position:relative;overflow:hidden;isolation:isolate;
+  background:#0a0a0a!important;color:#fff!important;border:0!important;border-radius:var(--ds-r-l)!important;
+  padding:clamp(28px,4vw,56px) clamp(22px,4vw,56px)!important;margin:16px auto 22px!important;box-shadow:0 40px 80px -60px rgb(0 0 0 / .8)}
+body>.mast{width:min(1108px,calc(100% - 72px))}
+@media(max-width:700px){body>.mast{width:calc(100% - 24px)}}
+body>.mast>.wrap{padding:0!important;max-width:none!important}
+:is(body>.mast,main>section.hero.hero-compact,main>#setup-banner) :is(h1,h2,p,span,small,.eyebrow,.kicker){color:inherit!important}
+:is(body>.mast,main>section.hero.hero-compact,main>#setup-banner) h1{font-size:clamp(38px,4.6vw,72px)!important;line-height:.98!important;max-width:18ch;margin-bottom:14px!important}
+:is(body>.mast,main>section.hero.hero-compact,main>#setup-banner) p{color:#bdbdbd!important;max-width:60ch}
+:is(body>.mast,main>section.hero.hero-compact,main>#setup-banner)::after{content:"";position:absolute;z-index:-1;right:-8%;top:-60%;width:46%;aspect-ratio:1;border-radius:50%;
+  background:repeating-radial-gradient(circle,transparent 0 22px,rgb(255 255 255 / .07) 23px 24px);pointer-events:none}
+:is(body>.mast,main>section.hero.hero-compact,main>#setup-banner) :is(a,button):not(.op-raw){color:inherit}
+/* Cards */
+:is(.wrap>form#start.start,main>section.search-panel,main>#materials>section,main>#practice-view.card,main>section#overview,main>section#about,main>section#looking,main>section#availability,main>section#answers,main>section#voluntary,main>section#settings,main>section#support){
+  background:var(--ds-paper)!important;border:1px solid var(--ds-line)!important;border-radius:var(--ds-r-l)!important;
+  padding:clamp(20px,3vw,40px)!important;box-shadow:0 30px 70px -60px rgb(0 0 0 / .45)}
+main>section:is(#overview,#about,#looking,#availability,#answers,#voluntary,#settings,#support){margin-bottom:18px}
+main>section:is(#overview,#about,#looking,#availability,#answers,#voluntary,#settings,#support)>header :is(h2,h1){font-size:clamp(28px,3vw,42px)!important}
+.wrap>form#start.start{margin-top:4px}
+body:has(.op-header) .results>*:not(:is(.doc,.paper,.sheet) *){border-radius:var(--ds-r-m)}
+/* Résumé studio: the editor column becomes a white panel; the preview stays as it is */
+main.studio>.editor-pane{background:var(--ds-paper)!important;border-color:var(--ds-line)!important}
+main.studio .editor-tabs{border-radius:var(--ds-pill)!important}
+main.studio .editor-tabs>*{border-radius:var(--ds-pill)!important}
+.preview-pane :is(.toolbar,.resume-toolbar) :is(button,a,summary),.preview-pane>button.ghost{border-radius:var(--ds-pill)!important;font-family:var(--ds-text)!important;font-weight:600!important}
+:is(.desk-tabs,.preview-modes,.seg,.status-switch,.switcher),:is(.desk-tabs,.status-switch,.switcher)>:is(a,button),.desk-tabs .op-pill,.status-switch .op-pill{border-radius:var(--ds-pill)!important}
