@@ -33,7 +33,7 @@ test("world searches route a direct JSearch key to OpenWeb Ninja",async t=>{
   t.mock.method(globalThis,"fetch",async(raw,options)=>{
     const url=new URL(raw);
     if(!url.hostname.includes("openwebninja") && !url.hostname.includes("rapidapi"))throw Error("Offline source");
-    assert.equal(deadlines.get(options.signal),25000);
+    assert.equal(deadlines.get(options.signal),45000);
     requests.push([url.origin+url.pathname,url.searchParams.get("country"),options.headers["x-api-key"]]);
     return Response.json({data:{jobs:[{job_title:"Data Analyst",employer_name:"Example",job_city:"Paris",job_country:"FR",
       job_location:"Paris, France",job_description:"Analyse sales data.",job_apply_link:"https://example.org/paris"}]}});

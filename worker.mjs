@@ -864,12 +864,24 @@ async function adzuna(env, role, location, days, country,start=0) {
 
 const usesRealtimeJobs = env => env.OPENWEBNINJA_JOBS_PRODUCT === "realtime-jobs-data";
 const openWebJobsLabel = env => usesRealtimeJobs(env) ? "Real-Time Jobs Data" : "JSearch";
+// JSearch slows down sharply with many simultaneous requests (6 parallel calls took 17-27s each), so at most
+// JSEARCH_CONCURRENCY (default 4) run at once and the rest wait their turn.
+let jsearchActive=0;
+const jsearchWaiting=[];
+async function jsearchSlot(env,task){
+  const limit=Math.max(1,Number.parseInt(env.JSEARCH_CONCURRENCY,10) || 4);
+  if(jsearchActive>=limit)await new Promise(resolve=>jsearchWaiting.push(resolve));
+  jsearchActive++;
+  try{return await task();}
+  finally{jsearchActive--;jsearchWaiting.shift()?.();}
+}
 async function jsearch(env, role, location, days, country, batch) {
-  const result=await jsearchQuery(env, role, location, days, country, batch);
+  const result=await jsearchSlot(env,()=>jsearchQuery(env, role, location, days, country, batch));
   // JSearch often returns nothing for a city query that its country query covers ("Data Engineer in Berlin,
   // Germany" 0 jobs, "Data Engineer in Germany" 10), so an empty first city page retries country-wide.
   // Jobs outside the chosen city are filtered out afterwards by the usual place matching.
-  if(location && !batch?.cursor && !result.jobs.length)return jsearchQuery(env, role, "", days, country, batch);
+  if(location && !batch?.cursor && !result.jobs.length)return jsearchSlot(env,()=>jsearchQuery(env, role, "", days, country, batch));
+  console.log(JSON.stringify({event:"jsearch_query",role,location,country,days,jobs:result.jobs.length}));
   return result;
 }
 async function jsearchQuery(env, role, location, days, country, batch) {
@@ -895,7 +907,7 @@ async function jsearchQuery(env, role, location, days, country, batch) {
     else if (cursor) params.set("cursor",cursor);
     // A cold regional JSearch query can take over 15 seconds for its first page.
     const options={redirect:"error",headers};
-    if(!realtime)options.signal=AbortSignal.timeout(25000);
+    if(!realtime)options.signal=AbortSignal.timeout(Number.parseInt(env.JSEARCH_TIMEOUT_MS,10) || 45000);
     const response = await meteredJson(env,"jobs",endpoint+"?"+params,options);
     const items=realtime?response.data:response.data?.jobs;
     if (!Array.isArray(items)) throw Error("Unexpected "+openWebJobsLabel(env)+" response");
@@ -3243,6 +3255,7 @@ async function cvSearchApi(req,env,ctx,url,user,account){
     if(changed.error)return json({error:changed.error},changed.status);
     search=changed.search;
   }
+  const started=Date.now();
   const result=await runCvSearch({db:env.DB,key,search,filters,after:input.after,free:!pro,core:StudioCore,listingUrl:postingIdentity,
     fetchPage:async(position,options,free)=>{
       const target=new URL("/api/jobs",url);
@@ -3255,6 +3268,9 @@ async function cvSearchApi(req,env,ctx,url,user,account){
       const response=await jobSearchResponse(req,{...env,jobFreeOnly:free},ctx,target,user);
       return response.json();
     }});
+  console.log(JSON.stringify({event:"cv_job_search",country:filters.country,cities:filters.cities,area:filters.area,days:filters.days,
+    remote:filters.remote,roles:search.profile.titles,more:Boolean(input.after),jobs:result.jobs?.length ?? 0,similar:Boolean(result.similar),
+    error:result.error || "",ms:Date.now()-started,warnings:result.warnings || []}));
   if(result.error)return json({error:result.error},result.status);
   const {warnings,...results}=result;
   return json({...results,teaser:!pro,...(env.JOB_SEARCH_TRACE==="1"?{warnings}:{}),

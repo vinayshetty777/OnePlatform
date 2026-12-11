@@ -44,7 +44,7 @@ const prefix=id=>({searchapi:"SEARCHAPI",jsearch:"JSEARCH",theirStack:"THEIRSTAC
 export const sourceEnvNames=[...new Set(Object.entries(jobSources).flatMap(([id,source])=>[
   ...source.env,...(source.tier!==free?[prefix(id)+"_DAILY_CALLS"]:[]),
   ...(source.tier!==free?[prefix(id)+"_MONTHLY_CALLS"]:[]),...(source.tier===paid?[prefix(id)+"_PRICE_PER_CALL"]:[]),
-]).concat(["GOOGLE_JOBS_PROVIDER","PAID_MIN_FREE_RESULTS","PAID_SOURCES_ALWAYS","FREE_SOURCE_TIMEOUT_MS","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
+]).concat(["GOOGLE_JOBS_PROVIDER","PAID_MIN_FREE_RESULTS","PAID_SOURCES_ALWAYS","FREE_SOURCE_TIMEOUT_MS","JSEARCH_TIMEOUT_MS","JSEARCH_CONCURRENCY","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
 
 export function googleJobsProvider(env){
   return ["searchapi","serpapi","jsearch","off"].includes(env.GOOGLE_JOBS_PROVIDER)?env.GOOGLE_JOBS_PROVIDER:"searchapi";
@@ -242,15 +242,17 @@ export function jobSourceRun(env,market,query){
     let value;
     try{const perform=()=>source.fetch({...env,freeResults,jobSourceRequest:request},request);value=await (env.auditSource?env.auditSource(name,perform):perform());}
     catch(error){
-      if(type===paid && stats.calls && !stats.skipped && !(error instanceof SourceBudgetError))await store({unavailable:true});
+      // A timeout is not remembered as "unavailable": JSearch is often just slow, and a retry or Load more should call it again.
+      const timedOut=["TimeoutError","AbortError"].includes(error?.name) || /timed? ?out/i.test(String(error?.message || ""));
+      if(type===paid && stats.calls && !stats.skipped && !timedOut && !(error instanceof SourceBudgetError))await store({unavailable:true});
       throw error;
     }
     stats.results+=(Array.isArray(value)?value:value.jobs).length;
     if(!stats.skipped || stats.calls && stats.results)await store(value);
     return value;
   };
-  // A slow free board must not hold up the whole search: after FREE_SOURCE_TIMEOUT_MS (default 8s) it counts as unavailable.
-  const freeTimeout=integer(env.FREE_SOURCE_TIMEOUT_MS,8000);
+  // A slow free board must not hold up the whole search: after FREE_SOURCE_TIMEOUT_MS (default 20s) it counts as unavailable.
+  const freeTimeout=integer(env.FREE_SOURCE_TIMEOUT_MS,20000);
   const timed=source=>{
     const pending=fetchSource(source);
     if(tier(source)===paid || !freeTimeout)return pending;
