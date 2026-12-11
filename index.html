@@ -6,21 +6,21 @@
 <title>Job search | One Platform</title>
 <style>
 :root{font:16px/1.5 "Segoe UI",system-ui,sans-serif;color:#142923;background:#f0f3eb}
-*{box-sizing:border-box}body{margin:0}button,input,textarea{font:inherit}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}
 main{max-width:1130px;margin:auto;padding:28px 28px 60px}
 header,section>div.split,.job-top,.controls{display:flex;align-items:center;justify-content:space-between;gap:14px}
 header{border-bottom:1px solid #cbd6cc;padding-bottom:18px}.wordmark{font-size:1.04rem;font-weight:800;letter-spacing:-.03em}.wordmark span{display:inline-block;width:12px;height:12px;background:#1f7452;border-radius:4px;margin-right:8px}.account{font-size:.87rem;color:#406156}
 .hero{background:#123c2f;color:#f8fff8;padding:clamp(23px,5vw,52px);margin:24px 0;border-radius:18px}
-h1,h2,h3,p{margin:0}h1{font-size:clamp(2.35rem,6.6vw,5.25rem);line-height:1;letter-spacing:-.075em;max-width:650px}.hero p{margin-top:16px;color:#dcf4e3;max-width:53ch}
+h1,h2,h3,p{margin:0}h1{font:500 clamp(2.35rem,6.6vw,5.25rem)/1 Georgia,serif;letter-spacing:-.045em;max-width:650px}.hero p{margin-top:16px;color:#dcf4e3;max-width:53ch}
 .country-row{margin:16px 0 4px}.markets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
-.role-field{width:100%;padding:11px 12px;border:1px solid #b9c9bd;border-radius:8px;background:#fff;color:inherit}
+.role-field{width:100%;min-height:44px;padding:11px 12px;border:1px solid #b9c9bd;border-radius:8px;background:#fff;color:inherit}
 .market{background:#fcfdf9;padding:16px;text-align:left;border:1px solid #b9c9bd;border-radius:10px;color:#173b2f;text-decoration:none}
 .market[aria-current=page]{background:#e2efd9;border-color:#36805b;box-shadow:inset 0 0 0 1px #36805b}.market strong,.market span{display:block}.market span,.muted{color:#4b6759;font-size:.9rem}
 .recent{display:flex;align-items:center;gap:8px;font-size:.9rem;font-weight:400;margin:12px 0}
 button.primary,button.secondary,a.action{display:inline-block;cursor:pointer;border:1px solid #1f5a43;border-radius:7px;padding:8px 13px;font-weight:650;font-size:.9rem;text-decoration:none}
 .primary{background:#1b5b42;color:white}.secondary,a.action{background:#fff;color:#1b5b42}button:disabled{opacity:.6;cursor:default}
 .heading{margin-top:27px;border-bottom:1px solid #cad6cc;padding-bottom:10px}.heading h2{font-size:1.55rem;letter-spacing:-.04em}#status{margin-top:10px;min-height:1.5em}
-.filter-text{display:block;width:100%;margin-top:5px;padding:7px 8px;border:1px solid #b9c9bd;border-radius:6px;background:#fcfdf9;font:inherit}.fit{font-size:.8rem;font-weight:700;padding:2px 8px;border-radius:999px}.fit.high{background:#d6fa94}.fit.mid{background:#fdf0d5}.fit.low{background:#eee}.filter-foot span{display:flex;gap:16px;flex-wrap:wrap}.area-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:6px 0}.area-row select{padding:6px 8px;border:1px solid #b9c9bd;border-radius:6px;background:#fcfdf9;font:inherit}.filters{padding:14px 0;border-bottom:1px solid #cad6cc}.filter-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.filter-text{display:block;width:100%;margin-top:5px;padding:7px 8px;border:1px solid #b9c9bd;border-radius:6px;background:#fcfdf9;font:inherit}.fit{font-size:.8rem;font-weight:700;padding:2px 8px;border-radius:999px}.fit.high{background:#d6fa94}.fit.mid{background:#fdf0d5}.fit.low{background:#eee}.filter-foot span{display:flex;gap:16px;flex-wrap:wrap}.filters{padding:14px 0;border-bottom:1px solid #cad6cc}.filter-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
 .filter-row label{font-size:.875rem;flex:1;min-width:122px;margin:0}
 .filter-row select{display:block;width:100%;margin-top:5px;padding:7px 25px 7px 8px;border:1px solid #b9c9bd;border-radius:6px;color:inherit;background:#fcfdf9;font:inherit}
 .filter-row select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#406156 50%),linear-gradient(135deg,#406156 50%,transparent 50%);background-position:calc(100% - 13px) 50%,calc(100% - 9px) 50%;background-size:4px 4px;background-repeat:no-repeat}
@@ -43,12 +43,13 @@ label{display:block;margin:10px 0 3px;font-weight:650}
 #board-links:empty{display:none}
 #board-links a{padding:7px 12px;border:1px solid #b9c9bd;border-radius:7px;background:#f0f5eb;color:#174e3c;text-decoration:none}
 #board-links a:hover{background:#e2efd9;text-decoration:underline}
+.search-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));align-items:end;gap:12px;margin-top:12px}.search-filters>*{min-width:0}.search-filters label{margin:0 0 5px}.search-filters .search-remote{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:0 8px}
 </style>
 </head>
 <body>
 __PLATFORM_MENU__
 <main>
-<nav class="desk-tabs" aria-label="Job search workspace"><a href="/jobs" aria-current="page">Find jobs</a><a href="/jobs/prep">Interview studio</a></nav>
+<nav class="desk-tabs" aria-label="Job search workspace"><a href="/jobs" aria-current="page">Find jobs</a><a href="/jobs/prep">Interview prep</a></nav>
 <section class="hero"><h1>Job search</h1><p>Choose a country and search employer career boards by job title, city, or region.</p></section>
 <section class="search-panel" aria-label="Job search">
   <div class="country-row">
@@ -64,12 +65,13 @@ __PLATFORM_MENU__
   <div id="region-field" hidden><label for="region">Region or state <span class="muted">(optional)</span></label>
   <input class="role-field" id="region" name="region" maxlength="100" placeholder="e.g. Ontario or England"></div>
   __CITY_PICKER__
-  <div class="area-row"><label for="area">Area</label><select id="area"><option value="city">This city only</option><option value="metro">City and surroundings</option><option value="state">Whole state / region</option></select>
-  <label class="recent"><input id="remote-wide" type="checkbox"> Include remote jobs open to this country</label></div>
-  <label class="recent" for="days">Posted within
-    <select id="days"><option value="">Any time</option><option value="1">the last 24 hours</option><option value="3">the last 3 days</option><option value="7">the last 7 days</option><option value="14">the last 14 days</option><option value="30">the last 30 days</option></select></label>
+  <div class="search-filters">
+    <div id="area-field"><label for="area">Area</label><select class="role-field" id="area"><option value="city">This city only</option><option value="metro">City and surroundings</option><option value="state">Whole state / region</option></select></div>
+    <div><label for="days">Posted within</label><select class="role-field" id="days"><option value="">Any time</option><option value="1">the last 24 hours</option><option value="3">the last 3 days</option><option value="7">the last 7 days</option><option value="14">the last 14 days</option><option value="30">the last 30 days</option></select></div>
+    <div id="entry-field" hidden><label for="entry-scope">Experience to search for</label><select class="role-field" id="entry-scope"><option value="">All levels</option><option value="entry">Entry level (0 to 2 years)</option><option value="unknown">Entry level or experience not stated</option></select></div>
+    <label class="search-remote"><input id="remote-wide" type="checkbox"> Include remote</label>
+  </div>
   <input id="recent" type="checkbox" hidden>
-  <label id="entry-field" hidden>Experience to search for<select id="entry-scope"><option value="">All levels</option><option value="entry">Entry level (0 to 2 years)</option><option value="unknown">Entry level or experience not stated</option></select></label>
   <div class="controls"><button id="search" type="submit" class="primary">Search employer boards</button><button id="saved" type="button" class="secondary">My applications</button></div>
   </form>
   <div class="split heading"><h2 id="heading">Germany search</h2><span id="count" class="muted"></span></div>
@@ -144,7 +146,7 @@ if(regional){
 }
 $("country-pick").value = isWorld ? "" : country;
 $("region-field").hidden = !isWorld;
-document.querySelector(".area-row").style.display = isWorld ? "none" : "";  // its CSS display:flex would override "hidden"
+$("area-field").hidden = isWorld;
 if (isWorld) $("location-label").innerHTML = 'City <span class="muted">(optional)</span>';
 // The full country list comes from the shared geography module.
 import("/cv-assets/job-geo.js").then(geo => {

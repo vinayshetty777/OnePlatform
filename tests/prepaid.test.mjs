@@ -390,7 +390,7 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
 
 test("Free only scores three times, including simultaneous requests",async()=>{
   const {request}=setup();
-  for(const [path,name] of [["/resume-builder","Fresh Resume Builder"],["/enhance-cv","Enhance CV"],["/cover-letter","Cover Letter"],["/jobs","Job Search"],["/india","Job Search"]]){
+  for(const [path,name] of [["/resume-builder","Write a résumé from scratch"],["/enhance-cv","Enhance CV"],["/cover-letter","Cover Letter"],["/jobs","Job Search"],["/india","Job Search"]]){
     const response=await request(path);assert.equal(response.status,200);
     const content=await response.text();assert.ok(content.includes('<p class="guide-name">'+name+'</p>'));
     assert.match(content,/One pass for all Pro tools/);assert.doesNotMatch(content,/id="job-search"|id="cv-text"/);

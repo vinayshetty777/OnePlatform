@@ -1,0 +1,14 @@
+[data-cv-upload] { position:relative; min-width:0; color:#204839; margin-block:.35rem .7rem }
+[data-cv-upload] [hidden] { display:none!important }
+[data-cv-upload] > input[type=file] { position:absolute; width:1px!important; height:1px!important; min-height:0!important; padding:0!important; margin:0!important; border:0!important; opacity:0 }
+[data-cv-upload] .cv-upload-target { display:grid; gap:.3rem; padding:.9rem 1rem; margin:0; background:#f0f5eb; border:1.5px dashed #829e88; border-radius:12px; cursor:pointer; font:inherit; line-height:1.35 }
+.cv-upload-target span,.cv-upload small { font-size:.875rem; color:#496558 }
+.cv-upload > small { display:block; margin-top:.4rem }
+.cv-upload.is-over .cv-upload-target,.cv-upload-target:hover { background:#e4eedc; border-color:#34694e }
+.cv-upload > input:focus-visible + label { outline:3px solid #947100; outline-offset:3px }
+.cv-upload:has(input:disabled) label { cursor:wait }
+.cv-upload-selected { display:flex; flex-wrap:wrap; align-items:center; gap:0 .6rem; margin-top:.3rem }
+.cv-upload-selected span { min-width:0; overflow-wrap:anywhere; font-weight:650 }
+.cv-upload-selected button { color:#174f3b; background:transparent; border:0; text-decoration:underline; padding:.4rem .55rem; cursor:pointer; font:inherit }
+.cv-upload .cv-upload-status { margin:.3rem 0 0; font-size:.875rem; overflow-wrap:anywhere }
+.cv-upload-status:empty { display:none }

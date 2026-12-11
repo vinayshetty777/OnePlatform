@@ -29,10 +29,15 @@ if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions mis
 const source = ['import {detectLanguage,baseLanguage,stopWordsFor,keywordSegments,keywordNoise,localizedHeading,dateRange,singleDate,currentRole,marketDocumentDefaults,formatCvDate,cvDateParts,localizedSection,languageRule,normalizeExperienceSummary,removeSummaryPronoun,regionalEnglish,styleGuidance} from "./global-language.mjs";',"const StudioCore = (() => {", coreSource, "return {" + coreExports.join(", ") + "};", "})();", workerSource].join(String.fromCharCode(10));
 const auth = await readFile(new URL("email-auth.mjs", root), "utf8");
 const brandMark = await readFile(new URL("brand-mark.svg", root), "utf8");
+const {cvUpload}=await import("./cv-upload.mjs");
 const menu = (await readFile(new URL("platform-menu.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
 const cityField = await readFile(new URL("city-picker.html",root),"utf8");
 async function toolPage(file) {
   let html = await readFile(new URL(file, root), "utf8");
+  if(html.includes("__CV_UPLOAD_") || file==="tool-overview.html"){
+    html=html.replace(/__CV_UPLOAD_([\w-]+)__/g,(_,id)=>cvUpload(id,{required:file==="ats-free.html",remove:file==="ats-checker.html"}))
+      .replace("</head>",'<link rel="stylesheet" href="/cv-assets/cv-upload.css"></head>');
+  }
   if(html.includes("__CITY_PICKER__"))html=html.replace("__CITY_PICKER__",()=>cityField)
     .replace("</head>",'<link rel="stylesheet" href="/cv-assets/city-picker.css"></head>');
   return html.replace("__DOCUMENT_LANGUAGES__",()=>languageOptions).replaceAll("__POSTING_LIMIT__",String(POSTING_LIMIT)).replace("__PLATFORM_MENU__", () => menu);
@@ -56,6 +61,8 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "cv.css": "cv.css",
   "cv.js": "cv.mjs",
   "studio.css": "studio.css",
+  "cv-upload.css":"cv-upload.css",
+  "cv-upload-ui.mjs":"cv-upload-ui.mjs",
   "tool-overview.css":"tool-overview.css",
   "pricing-access.js":"pricing-access.mjs",
   "pricing-card.mjs":"pricing-card.mjs",
@@ -143,6 +150,7 @@ await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new 
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
 for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
+await writeFile(new URL("dist/server/cv-upload.mjs",root),await readFile(new URL("cv-upload.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));
 await writeFile(new URL("dist/server/pricing-card.mjs",root),cvAssets["pricing-card.mjs"]);
 await writeFile(new URL("dist/server/index.js",root),[

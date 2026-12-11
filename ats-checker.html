@@ -15,14 +15,6 @@ h3{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--fain
 
 /* Input step */
 .start{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;padding:30px 0;border-bottom:1px solid var(--rule)}
-.drop{display:grid;place-items:center;text-align:center;min-height:210px;padding:24px;border:1.5px dashed var(--rule-strong);border-radius:10px;background:var(--card);cursor:pointer;transition:border-color .15s,background .15s}
-.drop:hover,.drop.over{border-color:var(--ink);background:#fbf9f1}
-.drop:focus-within{outline:2px solid var(--green);outline-offset:2px}
-.drop b{display:block;font:400 22px/1.2 Georgia,serif;margin-bottom:6px}
-.drop span{color:var(--soft);font-size:14px}
-.drop input{position:absolute;opacity:0;width:1px;height:1px}
-.file-chip{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;padding:10px 14px;background:var(--card);border:1px solid var(--rule);border-radius:8px}
-.file-chip small{color:var(--faint)}
 .or{display:flex;align-items:center;gap:12px;color:var(--faint);font-size:13px;margin:14px 0}
 .or:before,.or:after{content:"";flex:1;border-top:1px solid var(--rule)}
 label.l{display:block;font-weight:600;font-size:14px;margin:0 0 5px}
@@ -66,7 +58,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--green);outline-o
 #run{min-height:48px;padding-inline:24px;border-radius:12px;background:#154c40;color:#fff;box-shadow:0 3px 8px #18453925}
 #run:not(:disabled)::after{content:"\2192";display:inline-grid;place-items:center;margin-left:12px;border-radius:50%;width:26px;height:26px;background:#c9eb96;color:#183d30}
 #run:enabled:hover{background:#0b382e}@media(max-width:600px){#run{width:100%}}
-@media(max-width:680px){main,.wrap,.start>*{min-width:0;max-width:100%}.board{table-layout:fixed;width:100%}.board td,.board th,.drop,.status,.score-row{overflow-wrap:anywhere;min-width:0}input,textarea,select{min-width:0;max-width:100%}.start{grid-template-columns:minmax(0,1fr)}.board .score-row{grid-template-columns:minmax(0,1fr) auto}.wrap .toolbar{flex-wrap:wrap}}
+@media(max-width:680px){main,.wrap,.start>*{min-width:0;max-width:100%}.board{table-layout:fixed;width:100%}.board td,.board th,.status,.score-row{overflow-wrap:anywhere;min-width:0}input,textarea,select{min-width:0;max-width:100%}.start{grid-template-columns:minmax(0,1fr)}.board .score-row{grid-template-columns:minmax(0,1fr) auto}.wrap .toolbar{flex-wrap:wrap}}
 .parser-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.45rem 1rem;padding:.65rem 1rem}</style><script type="module" src="/cv-assets/posting-history.js"></script>
 </head><body>__PLATFORM_MENU__
 <div class="mast"><div class="wrap">
@@ -78,11 +70,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--green);outline-o
 <div class="wrap">
   <form class="start" id="start" novalidate>
     <div>
-      <label class="drop" id="drop" for="file">
-        <input type="file" id="file" accept=".pdf,.docx,.txt">
-        <div><b>Drop your CV here</b><span>or click to choose a PDF, DOCX or TXT file (up to 5 MB). It is read in your browser.</span></div>
-      </label>
-      <div class="file-chip" id="file-chip" hidden><div><b id="file-name"></b><br><small id="file-meta"></small></div><button class="btn quiet" type="button" id="file-clear">Remove</button></div>
+      __CV_UPLOAD_file__
       <div class="or">or</div>
       <button class="btn" type="button" id="use-current">Check my current résumé from the builder</button>
       <div class="history" id="history" hidden><h3>Your recent checks</h3><ul id="history-list"></ul></div>

@@ -39,8 +39,10 @@ with sync_playwright() as p:
     label = page.locator("#project-list option").first.inner_text()
     check("project list shows date", " · " in label, label)
     # rename
+    page.locator("#show-projects").click()
     page.locator("#project-name").fill("Acme data engineer"); page.locator("#rename-project").click(); page.wait_for_timeout(900)
     check("rename works", names() == ["Acme data engineer"], str(names()))
+    page.locator("#close-projects").click()
     page.get_by_label("Location").first.fill("Remote, EU"); page.wait_for_timeout(2600)
     saved = page.evaluate("async () => (await (await fetch('/api/resume-projects?name=Acme%20data%20engineer')).json()).document.personal.location")
     check("autosave follows the renamed project", saved == "Remote, EU", str(saved))
@@ -51,7 +53,9 @@ with sync_playwright() as p:
     page.locator("#ats-undo").click(); page.wait_for_timeout(600)
     check("undo after build restores previous résumé", page.locator("#sheet .fhl").inner_text().strip() == "Senior Data Engineer (m/f/d)", page.locator("#sheet .fhl").inner_text())
     # delete
+    page.locator("#show-projects").click()
     page.locator("#project-list").select_option("Graduate Recruitment Analyst"); page.locator("#delete-project").click(); page.wait_for_timeout(800)
+    page.locator("#close-projects").click()
     check("delete works", names() == ["Acme data engineer"], str(names()))
     # Resume builder still has its own job box
     page.goto(BASE + "/resume-builder"); page.wait_for_selector("#sheet .doc"); page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)")

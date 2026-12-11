@@ -1,5 +1,6 @@
+import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {bindLanguagePicker} from "./document-language.mjs";
-import {extractCvText} from "/cv-assets/studio-ui.js";
+import {extractCvDocument} from "/cv-assets/studio-ui.js";
 const get = id => document.getElementById(id);
 const outputLanguage=bindLanguagePicker(get("output-language"));
 const resume = get("resume"), job = get("jd"), result = get("result");
@@ -345,7 +346,7 @@ get("upload").onchange = async event => {
   input.disabled = true;
   status.textContent = "Reading your résumé…";
   try {
-    const text = (await extractCvText(file)).trim();
+    const text = (await readCvUpload(event.target,file,extractCvDocument)).text.trim();
     if (!text) throw Error("No selectable text found. Paste the résumé or upload a text-based file.");
     if(text.length>resume.maxLength)throw Error("The résumé exceeds the input limit. No partial upload was used.");
     resume.value = text;

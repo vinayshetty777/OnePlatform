@@ -616,7 +616,7 @@ function renderUses() {
   const home = countryLabel(state.profile.prefs.countries[0] || state.account.country);
   const uses = [
     ["Job search", "Opens in " + home + (state.profile.prefs.titles[0] ? " with “" + state.profile.prefs.titles[0] + "”" : "") + ".", el("a", {href: $("search-now").href, textContent: "Open"})],
-    ["Interview studio", "Prepare for a company or practise from a job posting.", el("a", {href:"/jobs/prep",textContent:"Open"})],
+    ["Interview prep", "Prepare for a company or practise from a job posting.", el("a", {href:"/jobs/prep",textContent:"Open"})],
     ["Résumé", state.resume ? "Your current résumé" + (state.resume.headline ? ": " + state.resume.headline : "") + "." : "Create a résumé to use it in your interview guide.", el("a", {href: "/resume-builder", textContent: state.resume ? "Edit" : "Create"})],
   ];
   $("uses").replaceChildren(...uses.map(([name, text, action]) => el("li", {}, el("b", {textContent: name}), el("span", {textContent: text}), action)));
