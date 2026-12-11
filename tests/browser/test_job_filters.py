@@ -30,7 +30,9 @@ with sync_playwright() as p:
     page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
     page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill("Data Engineer\nPython SQL Kafka Spark Delta Lake dbt Airflow Docker pipelines for analytics.")
     page.locator("#build").click(); page.wait_for_timeout(2500)
-    page.goto(BASE + "/germany"); page.wait_for_selector("#role")
+    page.goto(BASE + "/germany")
+    page.get_by_role("button", name="Search by title instead").click()
+    page.wait_for_selector("#role")
     page.locator("#role").fill("Data Engineer"); page.locator("#search").click(); page.wait_for_timeout(1200)
     page.locator("#related").check(); page.wait_for_timeout(300)  # related roles are off by default; this test starts with everything
     titles = lambda: [t.strip() for t in page.locator("#results h3").all_inner_texts()]

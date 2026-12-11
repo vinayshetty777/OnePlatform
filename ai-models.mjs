@@ -5,7 +5,7 @@ const limits = {
   PREMIUM:{timeoutMs:25000,maxTokens:2200},
 };
 const taskTiers = {
-  resume_edit_evidence:"FAST", section_plan:"FAST", cover_review:"FAST",
+  resume_edit_evidence:"FAST", section_plan:"FAST", cover_review:"FAST", cv_search_profile:"FAST",
   language_detection:"FAST", posting_keywords:"FAST", posting_company:"FAST", posting_title:"FAST",
   posting_extraction:"FAST", target_language_check:"FAST", gender_tag_cleanup:"FAST", metadata_cleanup:"FAST",
   resume_import:"STANDARD", translate:"STANDARD", translation:"STANDARD", cover_block:"STANDARD",
