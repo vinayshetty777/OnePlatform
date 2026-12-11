@@ -38,7 +38,6 @@ html{scrollbar-color:#bdbdbd transparent}
 
 /* Page transitions: navigating between pages cross-fades the content while the header stays in place
    (cross-document View Transitions). Browsers without them get a plain fade-in instead. */
-@media (prefers-reduced-motion:no-preference){
   @view-transition{navigation:auto}
   ::view-transition-old(root){animation:op-vt-out .26s cubic-bezier(.4,0,1,1) both}
   ::view-transition-new(root){animation:op-vt-in .5s var(--op-ease) both}
@@ -49,10 +48,9 @@ html{scrollbar-color:#bdbdbd transparent}
     html.op-js body{animation:op-page-in .55s var(--op-ease) both}
     @keyframes op-page-in{from{opacity:0}to{opacity:1}}
   }
-}
+
 
 /* Card grids rise in one after another when a page opens (pure CSS: nothing can stay hidden). */
-@media (prefers-reduced-motion:no-preference){
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>*{animation:op-rise .7s var(--op-ease) backwards}
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(2){animation-delay:.06s}
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(3){animation-delay:.12s}
@@ -61,7 +59,7 @@ html{scrollbar-color:#bdbdbd transparent}
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(6){animation-delay:.3s}
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(n+7){animation-delay:.36s}
   @keyframes op-rise{from{opacity:0;translate:0 18px}}
-}
+
 
 /* Sliding highlight for tabs and segmented controls (motion.mjs places .op-pill under the active option). */
 .op-pill{position:absolute;left:0;top:0;z-index:0;pointer-events:none;will-change:transform,width,height}
@@ -93,10 +91,9 @@ html.op-motion [data-op-split]{visibility:hidden;animation:op-failsafe 0s 2.2s f
 .op-field{-webkit-mask-image:radial-gradient(ellipse 75% 70% at 50% 40%,#000 30%,transparent 78%);mask-image:radial-gradient(ellipse 75% 70% at 50% 40%,#000 30%,transparent 78%)}
 
 /* Shiny text sweep (after react-bits ShinyText). */
-@media (prefers-reduced-motion:no-preference){
   .op-shine{background:linear-gradient(110deg,currentColor 40%,#b8b8b8 50%,currentColor 60%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:op-shine 4.5s linear infinite}
   @keyframes op-shine{from{background-position:150% 0}to{background-position:-100% 0}}
-}
+
 
 /* Lenis smooth scrolling */
 html.lenis,html.lenis body{height:auto}
@@ -128,9 +125,10 @@ body.op-landing{background:#fafafa}
 .op-header{background:var(--op-black)!important;box-shadow:0 1px 0 rgb(255 255 255 / .06)}
 .op-header :is(.op-tools a,.op-profile)[aria-current=page]{background:#fff!important;color:var(--op-black)!important}
 
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}
-  html.op-motion [data-op-split]{visibility:visible;animation:none}
-  .op-spot::after,.op-field,.op-sparks{display:none}
-}
+/* Motion runs by default, whatever the OS reduced-motion setting. localStorage "op-motion"="off" sets html.op-still, which turns it off. */
+html.op-still :is(*,*::before,*::after){transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}
+html.op-still.op-motion [data-op-split]{visibility:visible;animation:none}
+html.op-still :is(.op-spot::after,.op-field,.op-sparks){display:none}
+html.op-still{view-transition-name:none}
+html.op-still::view-transition-old(root),html.op-still::view-transition-new(root){animation:none}
 @media print{.op-route,.op-sparks,.op-field{display:none!important}}

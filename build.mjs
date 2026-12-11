@@ -52,7 +52,7 @@ function decorate(html,file){
   return monoHtml(html)
     .replace(/<html\b([^>]*)>/i,(_,attrs)=>"<html"+attrs+(showcase?' data-motion="showcase"':"")+">")
     // Auth pages (welcome.html) run under a nonce-only policy, so they skip the inline boot line.
-    .replace(/<head\b([^>]*)>/i,(m)=>file==="welcome.html"?m:m+'<script>document.documentElement.classList.add("op-js","op-motion")</script>')
+    .replace(/<head\b([^>]*)>/i,(m)=>file==="welcome.html"?m:m+'<script>var c=document.documentElement.classList;c.add("op-js","op-motion");try{localStorage.getItem("op-motion")==="off"&&c.add("op-still")}catch(e){}</script>')
     .replace(/<\/head>/i,()=>'<link rel="stylesheet" href="/cv-assets/theme.css"></head>')
     .replace(/<\/body>(?![\s\S]*<\/body>)/i,()=>motion+"</body>");
 }

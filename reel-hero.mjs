@@ -24,7 +24,7 @@ function start(stage) {
   const viewport = stage.querySelector(".reel-viewport");
   const ring = stage.querySelector(".reel-ring");
   const loader = document.getElementById("reel-loader");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce = document.documentElement.classList.contains("op-still");
   let seen = false;
   try { seen = sessionStorage.getItem(SEEN_KEY) === "1"; } catch { /* storage blocked */ }
   // ?intro replays the entrance (also with reduced motion), for reviewing it.

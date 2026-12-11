@@ -1,11 +1,11 @@
 // One Platform motion layer, shared on every page.
 // Uses GSAP (ScrollTrigger, SplitText) and Lenis, loaded from /cv-assets before this file, and vanilla
 // ports of a few react-bits effects (SplitText, BlurText, SpotlightCard, Squares, Magnet, ClickSpark).
-// Nothing here changes what a page does: it only animates. With reduced motion, or if a library
+// Nothing here changes what a page does: it only animates. With html.op-still, or if a library
 // is missing, every page works and shows everything as before.
 (() => {
   const root = document.documentElement;
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce = document.documentElement.classList.contains("op-still");
   const fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
   const showcase = root.dataset.motion === "showcase";
   const gsap = window.gsap;

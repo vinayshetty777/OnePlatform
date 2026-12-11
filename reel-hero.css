@@ -36,12 +36,11 @@
 .reel-meta b{display:inline-block;margin-left:3px;padding:3px 6px;border-radius:20px;background:#0a0a0a;color:#fff}
 .reel-meta span:last-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* Live preview on cards facing the camera: a scan line reads the résumé (the reel's "playing" state). */
-@media (prefers-reduced-motion:no-preference){
   .reel-card.is-live .reel-doc::after{content:"";position:absolute;left:0;right:0;top:0;height:42px;pointer-events:none;
     background:linear-gradient(transparent,rgb(0 0 0 / .05) 70%,rgb(0 0 0 / .14));border-bottom:1px solid rgb(0 0 0 / .35);
     animation:reel-scan 3.2s cubic-bezier(.45,0,.2,1) infinite}
   @keyframes reel-scan{from{transform:translateY(-50px)}to{transform:translateY(400px)}}
-}
+
 
 /* Copy over the wall */
 .reel-frame{position:absolute;inset:14px;border:1px solid rgb(0 0 0 / .1);border-radius:22px;pointer-events:none;z-index:2}
@@ -101,7 +100,6 @@ html.reel-done .reel-loader{display:none}
   .reel::after{background:linear-gradient(0deg,#fafafa 0,rgb(250 250 250 / .9) 42%,transparent 72%)}
   .reel-hint{display:none}
 }
-@media (prefers-reduced-motion:reduce){
-  html:not(.reel-forced) .reel-loader{display:none}
-  .reel-face{transition:none}
-}
+html.op-still:not(.reel-forced) .reel-loader{display:none}
+html.op-still .reel-face{transition:none}
+html.op-still .reel-card.is-live .reel-doc::after{display:none}
