@@ -76,10 +76,12 @@ with worker(capture_mail=True) as (base, db), sync_playwright() as pw:
     assert prices["market"] == "INTL" and prices["countryName"] == "Ghana"
     account = page.evaluate("async () => (await fetch('/api/account')).json()")
     assert account["storageKey"]
-    page.locator('a[href="/profile"]:visible').first.click()
+    page.locator(".op-account-toggle").click()
+    page.locator("#op-account-menu").get_by_role("link", name="Profile").click()
     page.wait_for_url("**/profile")
     assert page.evaluate("async () => (await fetch('/api/profile/details')).ok")
 
+    page.locator(".op-account-toggle").click()
     page.locator("#signout").click()
     page.wait_for_url("**/login")
     assert all(c["name"] != "__Host-role-desk-session" for c in page.context.cookies())

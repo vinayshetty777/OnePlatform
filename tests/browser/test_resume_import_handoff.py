@@ -105,6 +105,9 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(sheet).not_to_contain_text("Python")
     page.get_by_role("button",name="Apply rewrite",exact=True).click()
     expect(sheet).to_contain_text("Inspected dashboard output with Python.")
+    toggle = page.locator(".op-menu-toggle")
+    if toggle.is_visible():
+        toggle.click()
     page.locator('.op-header a[href="/cover-letter"]').click()
     expect(page.locator("#cv-text")).to_have_value(re.compile("Inspected dashboard output with Python"))
     assert page.locator("#job").input_value()==job

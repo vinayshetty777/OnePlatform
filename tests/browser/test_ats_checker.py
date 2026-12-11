@@ -63,6 +63,9 @@ with worker() as (url, db), sync_playwright() as p:
     run_check(page, two_pdf)
     run_check(page, messy)
     run_check(page, clean_pdf)
+    toggle = page.locator(".op-menu-toggle")
+    if toggle.is_visible():
+        toggle.click()
     page.locator('#op-main-menu a[href="/enhance-cv"]').click()
     expect(page.locator("#cv-text")).to_have_value(re.compile("Acme Analytics"))
     assert "Jonas Weber" in page.locator("#cv-text").input_value()
