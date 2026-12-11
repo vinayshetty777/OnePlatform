@@ -102,9 +102,9 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(slider).to_have_value("90")
     expect(button).to_have_text("Optimize to 90%")
     button.click()
-    expect(status).to_contain_text("Target exceeded.")
+    expect(status).to_contain_text("Target reached.")
     high=int(score.inner_text().strip("%"))
-    assert high>90
+    assert high==90, high
     expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label",f"ATS score {high} percent, target 90 percent")
     expect(page.locator("#ats-score .ats-fill")).to_have_attribute("style",f"width:{high}%")
     expect(status).to_contain_text(f"Before 64% → After {high}%")
@@ -118,6 +118,9 @@ with worker() as (url, db), sync_playwright() as pw:
     hold=True
     with page.expect_request("**/api/draft"):
         button.click()
+    for _ in range(50):
+        if pending: break
+        page.wait_for_timeout(100)
     pending.pop().fulfill(status=429,json={"code":"AI_DAILY_LIMIT","error":"The daily AI allowance is used up. Try again after 00:00 UTC."})
     expect(status).to_contain_text("Applied the changes supported by your CV.")
     expect(status).to_contain_text("daily AI allowance is used up")
@@ -131,7 +134,8 @@ with worker() as (url, db), sync_playwright() as pw:
     page.wait_for_function("""async()=>{const r=await (await fetch('/api/resume-projects?name=Engineering')).json();return r.document.sections.find(s=>s.type==='skills').text!=='Python'}""")
     skill_text=page.evaluate("""async()=>(await (await fetch('/api/resume-projects?name=Engineering')).json()).document.sections.find(s=>s.type==='skills').text""")
     expect(sheet).to_contain_text(skill_text)
-    for term in ("Python","SQL","Kafka","dbt","Docker","Airflow","Terraform","Kubernetes","Spark","Power BI"):
+    # A 90% target uses only as many CV-backed keywords as it needs, not every one.
+    for term in ("Python","SQL","Kafka","Docker","Spark"):
         expect(sheet).to_contain_text(term)
     downloaded_skills(page,skill_text)
     page.reload()
@@ -205,19 +209,19 @@ with worker() as (url, db), sync_playwright() as pw:
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
     pending.pop().fulfill(status=503,json={"error":"Drafting is busy."})
-    expect(status).to_contain_text("The AI review couldn't run this time. Nothing was changed.")
+    # An AI failure no longer blocks the optimizer: the CV-backed edits still apply.
+    expect(status).to_contain_text("The AI wording review was unavailable, so only edits taken directly from your CV were used.")
     expect(status).not_to_contain_text("No blocks changed")
-    assert page.locator("#sheet").inner_text()==content
-    retry=status.get_by_role("button",name="Retry",exact=True)
+    retry=status.get_by_role("button",name="Retry with AI review",exact=True)
     expect(retry).to_be_visible()
     before_retry=int(score.inner_text().strip("%"))
     failed_target=drafts[-1]["target"]
     hold=False
     with page.expect_request("**/api/draft"):
         retry.click()
-    expect(status).to_contain_text("Not in your CV:")
+    expect(status).to_contain_text("Keywords to add:")
     assert drafts[-1]["target"]==failed_target==90
-    expect(status).to_contain_text("Add any that reflect your experience.")
+    expect(status).not_to_contain_text("needs more evidence")
     for term in ("Fortran","Solidity","OpenShift"):
         expect(status).to_contain_text(term)
     actual=int(score.inner_text().strip("%"))
@@ -226,7 +230,7 @@ with worker() as (url, db), sync_playwright() as pw:
         expect(status).to_contain_text(f"Before {before_retry}% → After {actual}%")
     else:
         expect(status).not_to_contain_text("Before")
-    expect(status).to_contain_text("The 90% target needs more evidence")
+    expect(status).to_contain_text("To reach 90%, select the remaining keywords")
     expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label",f"ATS score {actual} percent, target 90 percent")
     expect(page.locator("#ats-score .ats-verdict")).to_have_text("Measured match for this posting")
     expect(status).not_to_contain_text("tuned for your")
@@ -239,7 +243,7 @@ with worker() as (url, db), sync_playwright() as pw:
     neutral_review=True
     snapshot=sheet.inner_text()
     button.click()
-    expect(status).to_contain_text("The 90% target needs more evidence")
+    expect(status).to_contain_text("To reach 90%, select the remaining keywords")
     expect(status).not_to_contain_text("Before")
     expect(status).not_to_contain_text("No blocks changed.")
     assert proposed
