@@ -865,6 +865,14 @@ async function adzuna(env, role, location, days, country,start=0) {
 const usesRealtimeJobs = env => env.OPENWEBNINJA_JOBS_PRODUCT === "realtime-jobs-data";
 const openWebJobsLabel = env => usesRealtimeJobs(env) ? "Real-Time Jobs Data" : "JSearch";
 async function jsearch(env, role, location, days, country, batch) {
+  const result=await jsearchQuery(env, role, location, days, country, batch);
+  // JSearch often returns nothing for a city query that its country query covers ("Data Engineer in Berlin,
+  // Germany" 0 jobs, "Data Engineer in Germany" 10), so an empty first city page retries country-wide.
+  // Jobs outside the chosen city are filtered out afterwards by the usual place matching.
+  if(location && !batch?.cursor && !result.jobs.length)return jsearchQuery(env, role, "", days, country, batch);
+  return result;
+}
+async function jsearchQuery(env, role, location, days, country, batch) {
   const {pageSize:size,maxPages:defaultPages}=jobSources.jsearch;
   const maxPages = Math.min(8, Math.max(1, Number.parseInt(env.JSEARCH_MAX_PAGES,10) || defaultPages));
   const direct = env.JSEARCH_API_KEY.startsWith("ak_");
@@ -1388,6 +1396,23 @@ function keywordSource(name,role,variants,position,fetchTerm,qualifies,threshold
     const jobs=[], cursors={}, relevant=new Set();
     let partial=false,successful=false,lastError;
     const terms=[role,...variants];
+    if(isGoogleJobSource(name) && env.PAID_SOURCES_ALWAYS==="1"){
+      // Paid Google Jobs calls are slow (6-19s each), so the role and its variants run in parallel.
+      const active=[...terms.entries()].filter(([index])=>!position || Object.hasOwn(position,index));
+      const results=await Promise.allSettled(active.map(([index,term])=>fetchTerm(env,track,term,position?.[index])));
+      for(const [i,attempt] of results.entries()){
+        const index=active[i][0];
+        if(attempt.status==="rejected"){lastError ||= attempt.reason;cursors[index]=null;continue;}
+        const result=attempt.value,rows=Array.isArray(result)?result:result.jobs;
+        jobs.push(...rows);
+        if(result.next)cursors[index]=result.next;
+        partial ||= Boolean(result.partial);
+        successful=true;
+      }
+      if(!successful && lastError)throw lastError;
+      for(const index of Object.keys(cursors))if(cursors[index]===null)delete cursors[index];
+      return {jobs,partial:partial || Boolean(lastError),next:Object.keys(cursors).length?cursors:null};
+    }
     for(const [index,term] of terms.entries()){
       if(position && !Object.hasOwn(position,index))continue;
       if(isGoogleJobSource(name) && index && relevant.size+(env.freeResults || 0)>=threshold)break;
