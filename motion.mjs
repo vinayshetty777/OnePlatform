@@ -1,0 +1,264 @@
+// One Platform motion layer, shared on every page.
+// Uses GSAP (ScrollTrigger, SplitText) and Lenis, loaded from /cv-assets before this file, and vanilla
+// ports of a few react-bits effects (SplitText, BlurText, SpotlightCard, Squares, Magnet, ClickSpark).
+// Nothing here changes what a page does: it only animates. With reduced motion, or if a library
+// is missing, every page works and shows everything as before.
+(() => {
+  const root = document.documentElement;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const showcase = root.dataset.motion === "showcase";
+  const gsap = window.gsap;
+  const ready = fn => document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn, {once: true}) : fn();
+  const show = nodes => nodes.forEach(n => { n.style.visibility = "visible"; });
+
+  ready(() => {
+    routeBar();
+    const splits = [...document.querySelectorAll("[data-op-split]")];
+    if (reduce) return show(splits);
+    spotlight();
+    if (fine) sparks();
+    if (!gsap) return show(splits);
+    if (window.ScrollTrigger) gsap.registerPlugin(window.ScrollTrigger);
+    if (window.SplitText) gsap.registerPlugin(window.SplitText);
+    const lenis = showcase ? smoothScroll() : null;
+    splitHeadings(splits);
+    if (showcase) { scrollReveals(); blurHeadings(); field(); }
+    if (fine) magnets();
+    if (lenis && window.ScrollTrigger) requestAnimationFrame(() => window.ScrollTrigger.refresh());
+  });
+
+  /* ---------- Lenis smooth scrolling (showcase pages only) ---------- */
+  function smoothScroll() {
+    if (!window.Lenis) return null;
+    const lenis = new window.Lenis({
+      lerp: 0.1, smoothWheel: true, allowNestedScroll: true, anchors: {offset: -80},
+      prevent: node => node.closest?.("dialog,[data-lenis-prevent],textarea,select,.op-user") != null,
+    });
+    window.opLenis = lenis;
+    if (window.ScrollTrigger) lenis.on("scroll", window.ScrollTrigger.update);
+    gsap.ticker.add(time => lenis.raf(time * 1000));
+    gsap.ticker.lagSmoothing(0);
+    // Pause smooth scrolling while a modal dialog is open, so the dialog's own content scrolls.
+    const sync = () => document.querySelector("dialog[open]:modal") ? lenis.stop() : lenis.start();
+    new MutationObserver(sync).observe(document.body, {subtree: true, attributes: true, attributeFilter: ["open"]});
+    return lenis;
+  }
+
+  /* ---------- Headings: words rise out of a mask (react-bits SplitText) ---------- */
+  function splitHeadings(nodes) {
+    if (!nodes.length) return;
+    if (!window.SplitText) return show(nodes);
+    let done = false;
+    const run = () => {
+      if (done) return; done = true;
+      nodes.forEach((node, n) => {
+        const split = new window.SplitText(node, {type: "words,lines", linesClass: "op-split-mask", aria: "auto"});
+        node.style.visibility = "visible";
+        gsap.from(split.words, {
+          yPercent: 115, opacity: 0, rotate: 2, duration: 1.05, ease: "expo.out", stagger: 0.055, delay: 0.1 + n * 0.08,
+          onComplete: () => split.revert(),
+        });
+      });
+    };
+    if (document.fonts?.ready) document.fonts.ready.then(run, run); else run();
+    setTimeout(run, 900);
+  }
+
+  /* ---------- Scroll reveals for showcase pages ---------- */
+  function scrollReveals() {
+    // The landing page reveals .reveal blocks with its own CSS; GSAP takes those over here.
+    const marked = [...document.querySelectorAll(".reveal")];
+    marked.forEach(el => { el.classList.add("in"); el.style.transition = "none"; });
+    const auto = [...document.querySelectorAll("main :is(section,article,.card,.feature,.plan,.tool,figure)")]
+      .filter(el => !el.closest(".reveal,[data-op-static],dialog,form,.console") && !marked.includes(el));
+    const pool = new Set([...marked, ...auto]);
+    const nested = el => { for (let p = el.parentElement; p; p = p.parentElement) if (pool.has(p)) return true; return false; };
+    const targets = [...pool].filter(el => !nested(el) && el.offsetParent && el.getBoundingClientRect().top > innerHeight * 0.92);
+    if (!targets.length) return;
+    gsap.set(targets, {autoAlpha: 0, y: 42});
+    const waiting = new Set(targets);
+    let queue = [], flushing = 0;
+    const flush = () => {
+      flushing = 0;
+      gsap.to(queue, {autoAlpha: 1, y: 0, duration: 1, ease: "expo.out", stagger: 0.09, overwrite: true, clearProps: "transform,opacity,visibility"});
+      queue = [];
+    };
+    const enter = el => {
+      if (!waiting.delete(el)) return;
+      io.unobserve(el);
+      queue.push(el);
+      if (!flushing) flushing = setTimeout(flush, 30);
+    };
+    const io = new IntersectionObserver(entries => entries.forEach(e => e.isIntersecting && enter(e.target)), {rootMargin: "0px 0px -8% 0px"});
+    targets.forEach(el => io.observe(el));
+    // Failsafe: anything already scrolled past (a jump to an anchor, a throttled tab) is shown at once.
+    const sweep = () => {
+      for (const el of waiting) if (el.getBoundingClientRect().top < innerHeight) {
+        waiting.delete(el); io.unobserve(el); gsap.set(el, {clearProps: "transform,opacity,visibility"});
+      }
+      if (!waiting.size) removeEventListener("scroll", onScroll);
+    };
+    let sweepTimer = 0;
+    const onScroll = () => { clearTimeout(sweepTimer); sweepTimer = setTimeout(sweep, 400); };
+    addEventListener("scroll", onScroll, {passive: true});
+  }
+
+  /* ---------- Section headings sharpen from a blur (react-bits BlurText) ---------- */
+  function blurHeadings() {
+    if (!window.SplitText) return;
+    // Words are split only when the heading comes into view, so nothing is ever left hidden or blurred.
+    const io = new IntersectionObserver(entries => entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      io.unobserve(e.target);
+      const split = new window.SplitText(e.target, {type: "words", aria: "auto"});
+      gsap.from(split.words, {
+        filter: "blur(10px)", opacity: 0, y: 14, duration: 0.9, ease: "power3.out", stagger: 0.045, delay: 0.1,
+        onComplete: () => split.revert(),
+      });
+    }), {rootMargin: "0px 0px -10% 0px"});
+    document.querySelectorAll("main h2:not([data-op-split])").forEach(h => {
+      if (!h.offsetParent || h.getBoundingClientRect().top < innerHeight || h.closest("dialog,form")) return;
+      io.observe(h);
+    });
+  }
+
+  /* ---------- Spotlight cards (react-bits SpotlightCard) ---------- */
+  function spotlight() {
+    if (!fine) return;
+    const selector = ".feature,.market,.plan,.tool-card,.tile,.op-card,.choice,.card:not(.dragging)";
+    const cards = [...document.querySelectorAll(selector)].filter(el =>
+      !el.closest(".doc,.paper,.sheet,dialog") && el.offsetWidth > 120 && getComputedStyle(el, "::after").content === "none");
+    for (const card of cards) {
+      const style = getComputedStyle(card);
+      if (style.position === "static") card.style.position = "relative";
+      card.classList.add("op-spot");
+      const bg = style.backgroundColor.match(/[\d.]+/g);
+      if (bg && (bg[3] ?? 1) > 0 && (+bg[0] + +bg[1] + +bg[2]) / 3 < 90) card.classList.add("op-on-dark");
+    }
+    document.addEventListener("pointermove", e => {
+      const card = e.target.closest?.(".op-spot");
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      card.style.setProperty("--op-x", (e.clientX - r.left) + "px");
+      card.style.setProperty("--op-y", (e.clientY - r.top) + "px");
+    }, {passive: true});
+  }
+
+  /* ---------- Magnetic buttons (react-bits Magnet) ---------- */
+  function magnets() {
+    const els = [...document.querySelectorAll(showcase ? ".cta:not(.magnetic),[data-op-magnet]" : "[data-op-magnet]")]
+      .filter(el => !el.closest("dialog,form"));
+    for (const el of els) {
+      el.style.transitionProperty = "background-color,border-color,color,box-shadow,opacity";
+      const x = gsap.quickTo(el, "x", {duration: 0.6, ease: "elastic.out(1,0.45)"});
+      const y = gsap.quickTo(el, "y", {duration: 0.6, ease: "elastic.out(1,0.45)"});
+      el.addEventListener("pointermove", e => {
+        const r = el.getBoundingClientRect();
+        x((e.clientX - r.left - r.width / 2) * 0.22);
+        y((e.clientY - r.top - r.height / 2) * 0.32);
+      });
+      el.addEventListener("pointerleave", () => { x(0); y(0); });
+    }
+  }
+
+  /* ---------- Moving grid behind the hero (react-bits Squares) ---------- */
+  function field() {
+    const host = document.querySelector("[data-op-field]");
+    if (!host) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = "op-field"; canvas.setAttribute("aria-hidden", "true");
+    canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;display:block";
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    host.prepend(canvas);
+    const ctx = canvas.getContext("2d");
+    const size = 46, speed = 0.16;
+    let w = 0, h = 0, offset = 0, hover = null, visible = true, raf = 0;
+    const resize = () => {
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      const nw = Math.round(host.clientWidth), nh = Math.min(Math.round(host.clientHeight), 4000);
+      if (nw === w && nh === h) return;
+      w = nw; h = nh;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    const cell = (px, py) => [Math.floor((px - offset) / size), Math.floor((py - offset) / size)];
+    const draw = () => {
+      ctx.clearRect(0, 0, w, h);
+      offset = (offset + speed) % size;
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(0,0,0,0.07)";
+      for (let x = offset - size, i = -1; x < w + size; x += size, i++) for (let y = offset - size, j = -1; y < h + size; y += size, j++) {
+        if (hover && hover[0] === i && hover[1] === j) { ctx.fillStyle = "rgba(0,0,0,0.05)"; ctx.fillRect(x, y, size, size); }
+        ctx.strokeRect(x + 0.5, y + 0.5, size, size);
+      }
+      raf = visible && !document.hidden ? requestAnimationFrame(draw) : 0;
+    };
+    resize();
+    new ResizeObserver(() => requestAnimationFrame(resize)).observe(host);
+    host.addEventListener("pointermove", e => { const r = host.getBoundingClientRect(); hover = cell(e.clientX - r.left, e.clientY - r.top); }, {passive: true});
+    host.addEventListener("pointerleave", () => { hover = null; });
+    const wake = () => { if (!raf && visible && !document.hidden) raf = requestAnimationFrame(draw); };
+    new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; wake(); }).observe(host);
+    document.addEventListener("visibilitychange", wake);
+    gsap.from(canvas, {opacity: 0, duration: 1.6, ease: "power2.out"});
+    wake();
+  }
+
+  /* ---------- Click sparks (react-bits ClickSpark) ---------- */
+  function sparks() {
+    let canvas, ctx, list = [], raf = 0;
+    const draw = now => {
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      if (canvas.width !== Math.round(innerWidth * dpr) || canvas.height !== Math.round(innerHeight * dpr)) {
+        canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      list = list.filter(s => now - s.t < 420);
+      for (const s of list) {
+        const p = Math.max(0, (now - s.t) / 420), ease = p * (2 - p), dist = ease * 22, len = 9 * (1 - ease);
+        ctx.strokeStyle = s.dark ? `rgba(255,255,255,${1 - p})` : `rgba(10,10,10,${1 - p})`;
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8;
+          ctx.beginPath();
+          ctx.moveTo(s.x + dist * Math.cos(a), s.y + dist * Math.sin(a));
+          ctx.lineTo(s.x + (dist + len) * Math.cos(a), s.y + (dist + len) * Math.sin(a));
+          ctx.stroke();
+        }
+      }
+      raf = list.length ? requestAnimationFrame(draw) : 0;
+    };
+    document.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || e.target.closest?.("input,textarea,select,[contenteditable],.doc,.paper,.sheet,canvas")) return;
+      if (!canvas) {
+        canvas = document.createElement("canvas"); canvas.className = "op-sparks"; canvas.setAttribute("aria-hidden", "true");
+        canvas.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147482999";
+        document.body.append(canvas); ctx = canvas.getContext("2d");
+      }
+      let dark = false;
+      for (let n = e.target; n && n.nodeType === 1; n = n.parentElement) {
+        const bg = getComputedStyle(n).backgroundColor.match(/[\d.]+/g);
+        if (bg && (bg[3] ?? 1) > 0) { dark = (+bg[0] + +bg[1] + +bg[2]) / 3 < 110; break; }
+      }
+      list.push({x: e.clientX, y: e.clientY, t: performance.now(), dark});
+      if (!raf) raf = requestAnimationFrame(draw);
+    }, {passive: true});
+  }
+
+  /* ---------- Route bar while the next page loads ---------- */
+  function routeBar() {
+    const bar = document.createElement("div");
+    bar.className = "op-route"; bar.setAttribute("aria-hidden", "true");
+    document.body.append(bar);
+    document.addEventListener("click", e => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest?.("a[href]");
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+      bar.classList.remove("on"); void bar.offsetWidth; bar.classList.add("on");
+    });
+    addEventListener("pageshow", () => bar.classList.remove("on"));
+  }
+})();

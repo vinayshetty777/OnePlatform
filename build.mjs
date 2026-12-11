@@ -41,21 +41,34 @@ async function toolPage(file) {
   }
   if(html.includes("__CITY_PICKER__"))html=html.replace("__CITY_PICKER__",()=>cityField)
     .replace("</head>",'<link rel="stylesheet" href="/cv-assets/city-picker.css"></head>');
-  return html.replace("__DOCUMENT_LANGUAGES__",()=>languageOptions).replaceAll("__POSTING_LIMIT__",String(POSTING_LIMIT)).replace("__PLATFORM_MENU__", () => menu);
+  return decorate(html.replace("__DOCUMENT_LANGUAGES__",()=>languageOptions).replaceAll("__POSTING_LIMIT__",String(POSTING_LIMIT)).replace("__PLATFORM_MENU__", () => menu),file);
+}
+// Monochrome theme and motion layer on every page (see mono.mjs, theme.css, motion.mjs).
+const {monoHtml,monoCss}=await import("./mono.mjs");
+const SHOWCASE=new Set(["landing.html","home.html","plans.html","welcome.html","tool-overview.html","support.html","privacy-de.html","privacy-en.html","copilot-privacy.html"]);
+function decorate(html,file){
+  const showcase=SHOWCASE.has(file);
+  const motion=["gsap.js","split-text.js",...(showcase?["lenis.js"]:[]),"motion.js"].map(name=>'<script defer src="/cv-assets/'+name+'"></script>').join("");
+  return monoHtml(html)
+    .replace(/<html\b([^>]*)>/i,(_,attrs)=>"<html"+attrs+(showcase?' data-motion="showcase"':"")+">")
+    // Auth pages (welcome.html) run under a nonce-only policy, so they skip the inline boot line.
+    .replace(/<head\b([^>]*)>/i,(m)=>file==="welcome.html"?m:m+'<script>document.documentElement.classList.add("op-js","op-motion")</script>')
+    .replace(/<\/head>/i,()=>'<link rel="stylesheet" href="/cv-assets/theme.css"></head>')
+    .replace(/<\/body>(?![\s\S]*<\/body>)/i,()=>motion+"</body>");
 }
 const page = await toolPage("index.html");
 const profile = await toolPage("profile.html");
 const freeAts=await toolPage("ats-free.html"), plans=await toolPage("plans.html");
 const toolOverview=await toolPage("tool-overview.html");
 const home = await toolPage("home.html");
-const landing = (await readFile(new URL("landing.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
-const welcome = await readFile(new URL("welcome.html", root), "utf8");
+const landing = decorate((await readFile(new URL("landing.html", root), "utf8")).replace("__BRAND_MARK__", brandMark),"landing.html");
+const welcome = decorate(await readFile(new URL("welcome.html", root), "utf8"),"welcome.html");
 const cv = await toolPage("cv.html");
 const resumeBuilderPage = await toolPage("resume-builder.html");
 const coverLetterPage = await toolPage("cover-letter.html");
 const interviewPrepPage = await toolPage("interview-prep.html");
 const atsCheckerPage = await toolPage("ats-checker.html");
-const copilotPrivacyPage = await readFile(new URL("copilot-privacy.html", root), "utf8");
+const copilotPrivacyPage = decorate(await readFile(new URL("copilot-privacy.html", root), "utf8"),"copilot-privacy.html");
 const cvPresets = JSON.parse((await readFile(new URL("cv-presets.json", root), "utf8")).replace(/^﻿/, ""));
 const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "document-language.mjs":"document-language.mjs",
@@ -65,6 +78,7 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "cv-upload.css":"cv-upload.css",
   "cv-upload-ui.mjs":"cv-upload-ui.mjs",
   "tool-overview.css":"tool-overview.css",
+  "theme.css":"theme.css",
   "pricing-access.js":"pricing-access.mjs",
   "pricing-card.mjs":"pricing-card.mjs",
   "cv-review.js": "cv-review.mjs",
@@ -104,6 +118,11 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "pdf.js": "node_modules/pdfjs-dist/build/pdf.min.mjs",
   "pdf-worker.js": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
   "zip.js": "node_modules/fflate/esm/browser.js",
+  "theme.css":"theme.css",
+  "motion.js":"motion.mjs",
+  "gsap.js":"node_modules/gsap/dist/gsap.min.js",
+  "split-text.js":"node_modules/gsap/dist/SplitText.min.js",
+  "lenis.js":"node_modules/lenis/dist/lenis.min.js",
 }).map(async ([name, path]) => [name, await readFile(new URL(path, root), "utf8")])));
 const cityDirectory=JSON.parse(await readFile(new URL("data/job-cities.json",root),"utf8"));
 for(const [country,regions] of Object.entries(cityDirectory)){
@@ -117,8 +136,12 @@ cvAssets["interview-answers.mjs"] = cvAssets["interview-answers.mjs"].replace('f
 cvAssets["studio-ui.js"] = cvAssets["studio-ui.js"].replace('from "./studio-core.mjs"', 'from "./studio-core.js"');
 cvAssets["cv.js"] = "const CV_PRESETS = " + JSON.stringify(cvPresets) + ";\n" + cvAssets["cv.js"];
 cvAssets["global-language.mjs"]=globalLanguages.text;
+for(const name of ["studio.css","cv.css","cv-upload.css","tool-overview.css","city-picker.css","interview-studio.css"])cvAssets[name]=monoCss(cvAssets[name]);
 const {outputFiles:[unicodePdf]}=await bundle({entryPoints:["unicode-pdf.mjs"],absWorkingDir:fileURLToPath(root),bundle:true,format:"esm",minify:true,write:false});
 cvAssets["unicode-pdf.mjs"]=unicodePdf.text;
+// Site-wide motion layer (GSAP + Lenis), bundled into one file.
+const {outputFiles:[motion]}=await bundle({entryPoints:["motion.mjs"],absWorkingDir:fileURLToPath(root),bundle:true,format:"esm",minify:true,write:false,target:"es2020"});
+cvAssets["motion.js"]=motion.text;
 await mkdir(new URL("dist/server/",root),{recursive:true});
 await writeFile(new URL("dist/server/global-language.mjs",root),globalLanguages.text);
 const assetTags = Object.fromEntries(Object.entries(cvAssets).map(([name,content]) =>
@@ -161,7 +184,7 @@ await writeFile(new URL("dist/server/index.js",root),[
   'export default withLinkPreviews(application);',
 ].join("\n"));
 await writeFile(new URL("dist/server/application.mjs", root),
-  source + "\nconst SUPPORT_PAGE="+JSON.stringify(await toolPage("support.html"))+";\nconst PRIVACY_DE="+JSON.stringify(await readFile(new URL("privacy-de.html",root),"utf8"))+";const PRIVACY_EN="+JSON.stringify(await readFile(new URL("privacy-en.html",root),"utf8"))+";\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
+  source + "\nconst SUPPORT_PAGE="+JSON.stringify(await toolPage("support.html"))+";\nconst PRIVACY_DE="+JSON.stringify(decorate(await readFile(new URL("privacy-de.html",root),"utf8"),"privacy-de.html"))+";const PRIVACY_EN="+JSON.stringify(decorate(await readFile(new URL("privacy-en.html",root),"utf8"),"privacy-en.html"))+";\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
   ";\nconst TOOL_OVERVIEW_PAGE = " + JSON.stringify(toolOverview) + ";\nconst CV_PAGE = " + JSON.stringify(cv) + ";\nconst RESUME_BUILDER_PAGE = " + JSON.stringify(resumeBuilderPage) +
   ";\nconst COVER_LETTER_PAGE = " + JSON.stringify(coverLetterPage) + ";\nconst INTERVIEW_PREP_PAGE = " + JSON.stringify(interviewPrepPage) + ";\nconst ATS_CHECKER_PAGE = " + JSON.stringify(atsCheckerPage) +
   ";\nconst COPILOT_PRIVACY_PAGE = " + JSON.stringify(copilotPrivacyPage) +

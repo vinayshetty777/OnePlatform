@@ -6,7 +6,7 @@ const addressLink='<a href="mailto:support@oneplatformcareers.com">support@onepl
 export function seller(env){
   return [env.PRIVACY_CONTROLLER_NAME||"Vinay Chayapathi",env.PRIVACY_CONTROLLER_ADDRESS||"Holzmarktstraße 75, 10179 Berlin, Germany"];
 }
-const style="body{margin:0;background:#f6f7f3;color:#19352b;font:1rem/1.65 system-ui}main{max-width:45rem;margin:auto;padding:2rem clamp(1rem,5vw,3rem) 4rem}nav,footer{display:flex;gap:1rem;flex-wrap:wrap}a{color:#175b46}h1{font:500 clamp(2rem,6vw,3.8rem)/1.1 Georgia,serif}h2{font-size:1.15rem;margin-top:1.8rem}label{display:block;margin:1em 0}input{display:block;width:100%;max-width:32rem;box-sizing:border-box;padding:.65rem;font:inherit}button{background:#184e3a;color:white;border:0;border-radius:.4rem;padding:.7rem 1rem;font:inherit}footer{margin-top:2rem;border-top:1px solid #becdc3;padding-top:1rem}";
+const style="body{margin:0;background:#fbfbfb;color:#1a1a1a;font:1rem/1.65 system-ui}main{max-width:45rem;margin:auto;padding:2rem clamp(1rem,5vw,3rem) 4rem}nav,footer{display:flex;gap:1rem;flex-wrap:wrap}a{color:#2c2c2c}h1{font:500 clamp(2rem,6vw,3.8rem)/1.1 Georgia,serif}h2{font-size:1.15rem;margin-top:1.8rem}label{display:block;margin:1em 0}input{display:block;width:100%;max-width:32rem;box-sizing:border-box;padding:.65rem;font:inherit}button{background:#262626;color:white;border:0;border-radius:.4rem;padding:.7rem 1rem;font:inherit}footer{margin-top:2rem;border-top:1px solid #c9c9c9;padding-top:1rem}";
 export function legalPage(path,env,de,token="",feedback=""){
   const t=(en,german)=>de?german:en;
   const lang=de?"de":"en", query="?lang="+lang;

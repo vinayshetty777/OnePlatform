@@ -1,0 +1,110 @@
+/* One Platform monochrome theme: shared on every page, loaded after each page's own styles.
+   Colours inside pages are already turned to greys at build time (mono.mjs); this layer adds the
+   black-and-white accents, type and control polish, and the hooks the motion layer (motion.mjs) uses.
+   Résumé and cover-letter documents (.doc, .sheet, .paper) are never restyled here. */
+:root{
+  --op-black:#0a0a0a;--op-ink:#171717;--op-graphite:#3f3f3f;--op-mid:#737373;--op-soft:#a3a3a3;
+  --op-line:#e5e5e5;--op-mist:#f4f4f4;--op-white:#fff;
+  --op-ease:cubic-bezier(.16,1,.3,1);
+}
+html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;-webkit-tap-highlight-color:transparent}
+:where(h1,h2){text-wrap:balance}
+:where(p,li){text-wrap:pretty}
+::selection{background:var(--op-black);color:var(--op-white)}
+
+/* Focus: one clear black ring everywhere */
+:focus-visible{outline-color:var(--op-black)!important}
+:where(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea):focus{border-color:var(--op-black)!important;box-shadow:0 0 0 4px rgb(10 10 10 / .08)}
+input[type=checkbox],input[type=radio],input[type=range],progress{accent-color:var(--op-black)}
+
+/* Controls: smooth state changes and a light press (scale, not transform, so animations never clash) */
+:where(a,button,summary,label,[role=button],[role=tab]){transition-property:background-color,border-color,color,box-shadow,opacity,scale;transition-duration:.25s;transition-timing-function:var(--op-ease)}
+:where(input,select,textarea){transition:border-color .2s var(--op-ease),box-shadow .25s var(--op-ease)}
+:where(button,.cta,.btn,input[type=submit],input[type=button]):not(:disabled):active{scale:.97}
+:where(button,input,select,textarea):disabled{cursor:not-allowed}
+
+/* Cards lift on hover (translate, not transform) */
+@media (hover:hover) and (pointer:fine){
+  :where(.job,.tool,.feature,.guide-plan,.tile,.market){transition:translate .45s var(--op-ease),box-shadow .45s var(--op-ease),border-color .3s var(--op-ease)}
+  :where(.job,.tool,.feature,.guide-plan,.tile,.market):hover{translate:0 -3px;box-shadow:0 18px 40px -24px rgb(0 0 0 / .45)}
+}
+
+/* Scrollbars */
+html{scrollbar-color:#bdbdbd transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#c6c6c6;border-radius:99px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#8f8f8f;background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+
+/* Entrance: every page fades in; no transform, so sticky and fixed bars stay put. */
+@media (prefers-reduced-motion:no-preference){
+  html.op-js body{animation:op-page-in .55s var(--op-ease) both}
+  @keyframes op-page-in{from{opacity:0}to{opacity:1}}
+}
+
+/* Route bar shown while the next page loads. */
+.op-route{position:fixed;inset:0 0 auto;height:2px;z-index:2147483000;pointer-events:none;background:var(--op-black);transform:scaleX(0);transform-origin:0 50%}
+.op-route.on{transition:transform 2.4s cubic-bezier(.1,.7,.2,1);transform:scaleX(.82)}
+
+/* Spotlight cards (after react-bits SpotlightCard): a soft light follows the pointer. */
+.op-spot{isolation:isolate}
+.op-spot::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;opacity:0;transition:opacity .35s var(--op-ease);
+  background:radial-gradient(420px circle at var(--op-x,50%) var(--op-y,50%),rgb(0 0 0 / .07),transparent 60%)}
+.op-spot:hover::after{opacity:1}
+.op-spot.op-on-dark::after{background:radial-gradient(420px circle at var(--op-x,50%) var(--op-y,50%),rgb(255 255 255 / .12),transparent 60%)}
+
+/* Link underline that draws in from the left. */
+.op-tools a,.top nav .links a,.site-footer a{background-image:linear-gradient(currentColor,currentColor);background-repeat:no-repeat;background-size:0 1px;background-position:0 calc(100% - 6px)}
+.op-tools a:hover,.top nav .links a:hover,.site-footer a:hover{background-size:100% 1px;transition:background-size .4s var(--op-ease),background-color .25s}
+.op-tools a[aria-current=page]{background-size:0 0}
+
+/* Split headings: lines are masked so words rise into place; never hidden longer than 2.2 s. */
+.op-split-mask{overflow:clip;overflow-clip-margin:.12em;padding-bottom:.04em;margin-bottom:-.04em}
+html.op-motion [data-op-split]{visibility:hidden;animation:op-failsafe 0s 2.2s forwards}
+@keyframes op-failsafe{to{visibility:visible}}
+
+/* Grid field behind showcase heroes (after react-bits Squares). */
+.op-field{-webkit-mask-image:radial-gradient(ellipse 75% 70% at 50% 40%,#000 30%,transparent 78%);mask-image:radial-gradient(ellipse 75% 70% at 50% 40%,#000 30%,transparent 78%)}
+
+/* Shiny text sweep (after react-bits ShinyText). */
+@media (prefers-reduced-motion:no-preference){
+  .op-shine{background:linear-gradient(110deg,currentColor 40%,#b8b8b8 50%,currentColor 60%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:op-shine 4.5s linear infinite}
+  @keyframes op-shine{from{background-position:150% 0}to{background-position:-100% 0}}
+}
+
+/* Lenis smooth scrolling */
+html.lenis,html.lenis body{height:auto}
+.lenis.lenis-smooth{scroll-behavior:auto!important}
+.lenis [data-lenis-prevent]{overscroll-behavior:contain}
+.lenis.lenis-stopped{overflow:clip}
+.lenis.lenis-smooth iframe{pointer-events:none}
+
+/* ---------- Black-and-white accents for the public landing page ---------- */
+body.op-landing{background:#fafafa}
+.op-landing .hero{position:relative;isolation:isolate}
+.op-landing .hero h1{color:var(--op-black)}
+.op-landing .hero h1 em{color:var(--op-graphite)}
+.op-landing .hero h1 em span::after{background:#d9d9d9}
+.op-landing .cta,.op-landing .cta.dark,.op-landing .hero .actions .cta{background:var(--op-black);color:var(--op-white)}
+.op-landing .cta.ghost{background:transparent;color:inherit}
+.op-landing .hero .actions .cta span{color:#cfcfcf}
+.op-landing .cta:hover{box-shadow:0 14px 30px -12px rgb(0 0 0 / .45)}
+.op-landing .progress{background:var(--op-black)}
+.op-landing #flow-icon{filter:grayscale(1) contrast(1.1)}
+.op-landing .console{border-color:#d4d4d4;box-shadow:0 30px 80px -40px rgb(0 0 0 / .45);background:#fff}
+.op-landing .preview-modes button[aria-pressed=true],.op-landing .chip-btn[aria-pressed=true]{background:var(--op-black);color:#fff}
+.op-landing .final{background:var(--op-black);color:#fff}
+.op-landing .final :is(p,small,.note){color:#c8c8c8}
+.op-landing .final .typed{border-right-color:#fff}
+.op-landing .final .cta{background:#fff;color:var(--op-black)}
+
+/* ---------- Signed-in workspace accents ---------- */
+.op-header{background:var(--op-black)!important;box-shadow:0 1px 0 rgb(255 255 255 / .06)}
+.op-header :is(.op-tools a,.op-profile)[aria-current=page]{background:#fff!important;color:var(--op-black)!important}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}
+  html.op-motion [data-op-split]{visibility:visible;animation:none}
+  .op-spot::after,.op-field,.op-sparks{display:none}
+}
+@media print{.op-route,.op-sparks,.op-field{display:none!important}}

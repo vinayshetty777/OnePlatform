@@ -63,7 +63,7 @@ async function confirmSignup(req,env,url) {
     // Native form navigation with no-referrer sends Origin: null in Chromium.
     // The proof stays in a fragment and the page makes no cross-site requests.
     page.headers.set("Referrer-Policy","same-origin");
-    page.headers.set("Content-Security-Policy","default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    page.headers.set("Content-Security-Policy","default-src 'none'; script-src 'self' 'nonce-"+nonce+"'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     return attachCookie(page,sessionCookie(FORM_COOKIE,csrf,signupVerificationMinutes*60));
   }
   if(req.method!=="POST")return json({error:"Method unavailable."},405);
@@ -162,7 +162,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
     ${register ? "" : '<p><a href="/forgot-password">Forgot your password?</a></p>'}
     <p><a href="/support">Contact support</a> · <a href="/privacy" lang="de">Datenschutz</a> · <a href="/privacy?lang=en">Privacy notice</a></p>
     <div class="switch">${register ? "Already have an account?" : "New to One Platform?"} <a href="/${register ? "login" : "register"}${escapeHtml(query)}">${register ? "Log in" : "Create an account"}</a></div>`,status);
-  page.headers.set("Content-Security-Policy","default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  page.headers.set("Content-Security-Policy","default-src 'none'; script-src 'self' 'nonce-"+nonce+"'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   page.headers.set("Referrer-Policy","same-origin");
   return ready ? attachCookie(page,sessionCookie(FORM_COOKIE,token,1800)) : page;
 }
