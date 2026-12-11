@@ -254,9 +254,19 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   :where(a,button,summary){min-width:44px;min-height:44px}
   :where(a,summary){display:inline-flex;align-items:center}
 }
-</style></head>
+</style><link rel="stylesheet" href="/cv-assets/reel-hero.css"><script type="module" src="/cv-assets/reel-hero.js"></script></head>
 <body class="op-landing">
 <a class="skip" href="#main">Skip to content</a>
+<div id="reel-loader" class="reel-loader">
+  <div class="reel-backdrop"></div>
+  <div class="reel-ui" aria-hidden="true">
+    <p class="reel-brand">One Platform</p>
+    <p class="reel-caption" data-text="Loading Reels">Loading Reels</p>
+    <div class="reel-count" role="presentation"></div>
+  </div>
+  <button type="button" class="reel-skip">Skip intro</button>
+</div>
+
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="/">__BRAND_MARK__<span class="op-wordmark"><span>One Platform</span><small>for job application</small></span></a>
   <nav aria-label="Visitor navigation">
@@ -268,12 +278,23 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   </nav></div><div class="progress" id="progress" aria-hidden="true"></div>
 </header>
 
+<section class="reel" id="reel" aria-label="Sample résumés made with One Platform">
+  <div class="reel-viewport"><div class="reel-ring"></div></div>
+  <div class="reel-frame" aria-hidden="true"></div>
+  <div class="reel-copy">
+    <p class="reel-kicker">One Platform · for job applications</p>
+    <p class="reel-title">Every résumé,<em>tailored to the job.</em></p>
+    <p class="reel-lead">Bring your CV and a job posting. Get a résumé, cover letter and ATS check that match the role, in minutes.</p>
+    <div class="reel-actions"><a class="cta" href="/register__AUTH_QUERY__">Start free <span aria-hidden="true">→</span></a><a class="text" href="#tailored-example">Try a sample</a></div>
+  </div>
+  <p class="reel-hint" aria-hidden="true">Drag to browse</p>
+</section>
 <main id="main" class="wrap">
-<section class="hero" data-op-field aria-labelledby="hero-title">
+<section class="hero" aria-labelledby="hero-title">
   <div class="hero-grid">
     <div class="hero-copy">
       <p class="hero-kicker"><span class="op-shine">Résumé studio</span></p>
-      <h1 id="hero-title" data-op-split>Give recruiters <em>a reason to <span>call.</span></em></h1>
+      <h1 id="hero-title">Give recruiters <em>a reason to <span>call.</span></em></h1>
       <p class="lead">You’ve done work worth talking about. Bring your résumé and a job posting, and put the projects, skills, and results that fit the role right where a recruiter will see them.</p>
       <div class="actions">
         <a class="cta" href="/register?next=%2Fats-checker">Check my résumé free <span aria-hidden="true">→</span></a>

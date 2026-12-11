@@ -27,6 +27,11 @@ test("16 slots sit 22.5 degrees apart, slot 8 nearest the camera", () => {
   assert.equal(new Set(all).size, COUNT);
 });
 
+test("the scene scale sizes the cards", () => {
+  near(reelPose(0, done, end).scale, SCENE_END.scale);
+  near(reelPose(0, done, sceneAt(0.5)).scale, (SCENE_START.scale + SCENE_END.scale) / 2);
+});
+
 test("sceneAt interpolates every ring setting and clamps", () => {
   assert.deepEqual(sceneAt(0), {...SCENE_START});
   assert.deepEqual(sceneAt(1), {...SCENE_END});
@@ -45,7 +50,7 @@ test("a dealt card sits on the cylinder: x = -sin(a)·r, z = -cos(a)·r, yaw = a
     assert.equal(p.yaw, a);
     assert.equal(p.y, 0);
     assert.equal(p.appear, 1);
-    assert.equal(p.scale, 1);
+    near(p.scale, SCENE_START.scale);
   }
 });
 
@@ -63,7 +68,7 @@ test("before formation every card is on the stack at the front, invisible", () =
     near(p.x, 0, 1e-6);
     near(p.z, SCENE_START.radius, 1e-6);
     assert.equal(p.appear, 0);
-    near(p.scale, 0.86);
+    near(p.scale, 0.86 * SCENE_START.scale);
   }
 });
 
@@ -116,7 +121,7 @@ test("after expansion the near half of the wall is behind the camera and the far
   assert.equal(reelPose(90, done, end).behindCamera, false);
   assert.equal(reelPose(0, done, end).behindCamera, false);
   // The cut-off is where the card's distance reaches the camera plane.
-  const limit = (SCENE_END.perspective - NEAR_PLANE) / (SCENE_END.radius * SCENE_END.scale); // -cos(a) at the cut-off
+  const limit = (SCENE_END.perspective - NEAR_PLANE) / SCENE_END.radius; // -cos(a) at the cut-off
   const cutoff = (Math.acos(-limit) * 180) / Math.PI;
   assert.equal(reelPose(cutoff - 1, done, end).behindCamera, false);
   assert.equal(reelPose(cutoff + 1, done, end).behindCamera, true);

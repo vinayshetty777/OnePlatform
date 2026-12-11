@@ -61,8 +61,9 @@ export function dealProgress(angle, formation) {
  * @param {number} formation  0 = all cards stacked at the front, 1 = all dealt to their places
  * @param {object} scene      ring settings, usually sceneAt(expansion)
  * @returns {{x:number,y:number,z:number,yaw:number,scale:number,appear:number,behindCamera:boolean}}
- *   x, y, z  position inside the ring in ring units (before the ring's own scale); yaw in degrees;
- *   scale    card scale; appear  opacity 0..1; behindCamera  true when the card should be hidden.
+ *   x, y, z  position inside the ring in pixels; yaw in degrees;
+ *   scale    card scale (the scene's scale while on the ring); appear  opacity 0..1;
+ *   behindCamera  true when the card should be hidden.
  */
 export function reelPose(angle, formation, scene) {
   const rest = normalizeAngle(angle);
@@ -73,11 +74,10 @@ export function reelPose(angle, formation, scene) {
   const r = rad(a);
   const x = -Math.sin(r) * scene.radius;
   const z = -Math.cos(r) * scene.radius;
-  // A card still on the stack sits slightly smaller, so the stack reads as a deck.
-  const scale = lerp(0.86, 1, dealt);
-  // Distance from the camera plane in screen pixels: the ring is scaled about its centre at z = 0,
-  // and the camera sits `perspective` pixels in front of that centre.
-  const screenZ = z * scene.scale;
-  const behindCamera = screenZ > scene.perspective - NEAR_PLANE;
+  // The scene's scale sizes the cards; a card still on the stack sits slightly smaller, so it reads as a deck.
+  const scale = scene.scale * lerp(0.86, 1, dealt);
+  // The camera sits `perspective` pixels in front of the ring's centre, so a card is behind it once its z
+  // reaches the camera plane.
+  const behindCamera = z > scene.perspective - NEAR_PLANE;
   return {x, y: 0, z, yaw: normalizeAngle(a), scale, appear: dealt, behindCamera};
 }
