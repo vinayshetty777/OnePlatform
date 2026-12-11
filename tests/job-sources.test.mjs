@@ -341,3 +341,24 @@ test("unlimited paid caps never pause a provider",async t=>{
   }
   assert.equal(calls,15);
 });
+
+test("with PAID_SOURCES_ALWAYS, Google Jobs starts before free boards finish and a hung board times out",async t=>{
+  const {env}=setup(t);
+  Object.assign(env,{SEARCHAPI_API_KEY:"fixture",PAID_SOURCES_ALWAYS:"1",FREE_SOURCE_TIMEOUT_MS:"100"});
+  const order=[];
+  t.mock.method(globalThis,"fetch",async raw=>{
+    const url=new URL(raw);
+    if(url.hostname==="boards-api.greenhouse.io" && url.pathname.includes("/stripe/")){
+      order.push("free start");
+      await new Promise(resolve=>setTimeout(resolve,5000));
+      return Response.json({jobs:[]});
+    }
+    if(url.hostname==="www.searchapi.io"){order.push("searchapi");return Response.json({jobs:[match(7)]});}
+    return emptyBoard(url);
+  });
+  const started=Date.now();
+  const page=await lookup(env);
+  assert.ok(Date.now()-started<3000,"search waited for the hung board");
+  assert.ok(order.indexOf("searchapi")>-1);
+  assert.ok(page.jobs.some(job=>job.url==="https://openings.example/7"));
+});

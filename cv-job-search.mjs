@@ -121,7 +121,8 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
   while((first.length || later.length) && jobs.size<60 && requests<requestLimit && !(after && jobs.size>=20)){
     // Start unused titles before following a provider's next page.
     const queue=first.length?first:later;
-    const batch=queue.splice(0,3);
+    // All roles start together (up to 6 role and city pairs), so the slowest role sets the wait, not the sum.
+    const batch=queue.splice(0,6);
     requests+=batch.length;
     const pages=await Promise.allSettled(batch.map(item=>fetchPage(item,activeFilters,free)));
     for(let i=0;i<pages.length;i++){
