@@ -30,6 +30,8 @@
     if (showcase) { scenes(); depthScroll(); scrollReveals(); blurHeadings(); field(); scrubs(); }
     if (fine) magnets();
     if (fine) tilt();
+    dashboard();
+    if (!showcase) pageScene();
     pills();
     panels();
     liveLists();
@@ -81,7 +83,7 @@
     new MutationObserver(records => {
       for (const r of records) {
         const el = r.target;
-        if (el.hidden || r.oldValue === null || quiet(el) || !el.closest("main,.op-header,body > section")) continue;
+        if (el.hidden || r.oldValue === null || quiet(el) || el.closest("[data-op-own]") || !el.closest("main,.op-header,body > section")) continue;
         if (el.matches("[role=status],[role=alert],.sr,.sr-only,option") || el.offsetHeight < 48) continue;
         gsap.fromTo(el, {autoAlpha: 0, y: 16, rotationX: -9, z: -60, transformPerspective: 1200, transformOrigin: "50% 0%"},
           {autoAlpha: 1, y: 0, rotationX: 0, z: 0, duration: 0.6, ease: "power3.out", overwrite: "auto", clearProps: "opacity,visibility,transform"});
@@ -160,6 +162,63 @@
     };
     document.addEventListener("click", capture, true);
     document.addEventListener("drop", capture, true);
+  }
+
+  /* ---------- Workspace dashboard: an opening scene, and résumé papers that turn over in 3D ---------- */
+  function dashboard() {
+    const panel = document.querySelector("main.workspace > .feature");
+    const grid = document.querySelector("main.workspace .tool-grid");
+    if (!panel || !grid) return;
+    grid.classList.add("op-gsap");
+    const title = panel.querySelector("h1");
+    const words = window.SplitText && title ? new window.SplitText(title, {type: "words", aria: "auto"}).words : [];
+    const paper = () => panel.querySelector(".stage .paper:not([hidden])");
+    const tl = gsap.timeline({defaults: {ease: "expo.out"}, onComplete: () => words.length && title && gsap.set(title, {clearProps: "all"})});
+    tl.from(panel, {clipPath: "inset(6% 4% 6% 4% round 24px)", scale: 0.97, duration: 1.1, clearProps: "clipPath,transform"})
+      .from(words, {yPercent: 100, opacity: 0, duration: 0.9, stagger: 0.045}, 0.15)
+      .from(paper(), {rotationY: -38, rotationX: 10, z: -220, opacity: 0, transformPerspective: 1000, duration: 1.3, clearProps: "transform,opacity"}, 0.2)
+      .from(grid.children, {y: 46, scale: 0.94, opacity: 0, duration: 0.9, stagger: {each: 0.07, from: "start"}, clearProps: "transform,opacity"}, 0.35);
+    // Switching Review / Tailor / Write turns the paper over.
+    new MutationObserver(records => {
+      for (const r of records) {
+        if (r.target.hidden || !r.target.matches(".paper")) continue;
+        gsap.fromTo(r.target, {rotationY: 75, x: 40, opacity: 0, transformPerspective: 1000},
+          {rotationY: 0, x: 0, opacity: 1, duration: 0.8, ease: "expo.out", clearProps: "transform,opacity", overwrite: "auto"});
+      }
+    }).observe(panel, {subtree: true, attributes: true, attributeFilter: ["hidden"]});
+    // The paper leans toward the pointer.
+    const stage = panel.querySelector(".stage");
+    if (fine && stage) {
+      stage.addEventListener("pointermove", e => {
+        const r = stage.getBoundingClientRect(), p = paper();
+        if (!p) return;
+        gsap.to(p, {rotationY: ((e.clientX - r.left) / r.width - 0.5) * 18, rotationX: -((e.clientY - r.top) / r.height - 0.5) * 14,
+          transformPerspective: 1000, duration: 0.6, ease: "power3.out", overwrite: "auto"});
+      }, {passive: true});
+      stage.addEventListener("pointerleave", () => { const p = paper(); if (p) gsap.to(p, {rotationY: 0, rotationX: 0, duration: 0.8, ease: "power3.out"}); });
+    }
+  }
+
+  /* ---------- App pages: an opening scene. The title builds word by word, the intro follows, and
+     the page's panels rise into place in 3D. Panels holding an editor or preview are left alone. ---------- */
+  function pageScene() {
+    const main = document.querySelector("main") || document.body;
+    const title = main.querySelector("h1");
+    const tl = gsap.timeline({defaults: {ease: "expo.out"}});
+    if (title && !quiet(title) && title.textContent.trim().length > 2 && window.SplitText) {
+      const split = new window.SplitText(title, {type: "words", aria: "auto"});
+      tl.from(split.words, {yPercent: 90, opacity: 0, rotationX: -50, transformPerspective: 600, transformOrigin: "50% 100%",
+        duration: 0.9, stagger: 0.05, onComplete: () => split.revert()}, 0);
+      const intro = [];
+      for (let n = title.nextElementSibling; n && intro.length < 3; n = n.nextElementSibling) if (n.matches("p,.lead,.sub,.intro,small")) intro.push(n);
+      if (intro.length) tl.from(intro, {y: 16, opacity: 0, duration: 0.8, stagger: 0.06, clearProps: "transform,opacity"}, 0.2);
+    }
+    const holder = title?.closest("main > *") || null;
+    const EDITING = "[contenteditable],.preview-pane,.preview-scroll,.paper,.sheet,.doc,textarea,dialog";
+    const panels = [...main.children].filter(el => el !== holder && !el.hidden && el.offsetHeight > 40 && !quiet(el) &&
+      !el.querySelector(EDITING) && el.getBoundingClientRect().top < innerHeight && !el.matches("script,style,dialog,[role=status],[role=alert]")).slice(0, 6);
+    if (panels.length) tl.from(panels, {y: 34, rotationX: 9, z: -60, opacity: 0, transformPerspective: 1200, transformOrigin: "50% 0%",
+      duration: 0.9, stagger: 0.08, clearProps: "transform,opacity"}, 0.15);
   }
 
   /* ---------- GSAP scenes (landing page): the page is built as a sequence of scroll-driven scenes.
@@ -258,7 +317,7 @@
         transformPerspective: 1400, transformOrigin: "50% 0%", ease: "none", scrollTrigger: leave});
       if (copy) gsap.fromTo(copy, {y: 0, opacity: 1}, {y: -120, opacity: 0, ease: "none", scrollTrigger: {...leave, end: "60% top"}});
     }
-    const STAGES = "main :is(.console,.board,.tool-guide,.tool-grid,.markets,.plans,.pricing-grid,.next-steps,.launch-grid,.track-grid), .final";
+    const STAGES = "main :is(.console,.board,.tool-guide,.markets,.plans,.pricing-grid,.next-steps,.launch-grid,.track-grid), .final";
     const stages = [...new Set(document.querySelectorAll(STAGES))].filter(el => !quiet(el) && el.offsetParent && el.offsetHeight > 80);
     const top = stages.filter(el => !stages.some(o => o !== el && o.contains(el)));
     for (const el of top) {

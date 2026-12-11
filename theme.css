@@ -95,6 +95,8 @@ html.op-still .op-tilt{transform:none!important}
 @media (max-width:899px){.op-rail{display:none}}
 @media print{.op-rail{display:none!important}}
 
+.op-gsap>*{animation:none!important}
+
 /* Route bar shown while the next page loads. */
 .op-route{position:fixed;inset:0 0 auto;height:2px;z-index:2147483000;pointer-events:none;background:var(--op-black);transform:scaleX(0);transform-origin:0 50%}
 .op-route.on{transition:transform 2.4s cubic-bezier(.1,.7,.2,1);transform:scaleX(.82)}
