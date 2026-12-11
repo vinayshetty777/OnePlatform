@@ -59,14 +59,17 @@ export async function updateCvSearch({db,key,prior,input,core,defaultCountry,isC
   if(!cvText)return {error:"Upload a CV or use a saved résumé first.",status:400};
   const cvHash=newCv?await digest(cvText):prior.cvHash;
   let profile=prior?.profile;
-  if(!profile || cvHash!==prior.cvHash){
+  if(!profile || cvHash!==prior.cvHash || newCv && profile.revision!==2){
     profile=core.searchProfileFromCv(cvText);
-    const variants=await refine?.(profile,cvText) || [];
-    profile.titles=list([...profile.titles,...variants],5,100);
+    const refined=await refine?.(profile,cvText) || [];
+    if(refined.length){
+      profile.titles=list(refined,4,100);
+      profile.canonicalTitle=profile.titles[0];
+    }
   }
   if(input.profile && (!Array.isArray(input.profile.titles) || !Array.isArray(input.profile.skills)))return {error:"Provide the roles and skills to save.",status:400};
   if(input.profile){
-    const titles=list(input.profile.titles,5,100).map(core.searchRole).filter(Boolean);
+    const titles=list(list(input.profile.titles,5,100).map(title=>core.cvSearchTitle(title)),5,100);
     profile={...profile,titles,skills:list(input.profile.skills,20,90),level:pick(input.profile.level,levels,profile.level)};
   }
   const filters=cvSearchFilters(input.filters || prior?.filters,defaultCountry,isCountry);
@@ -90,18 +93,21 @@ const keysFor=(job,sameJobKey,listingUrl)=>{
   ].filter(Boolean);
 };
 
-export async function runCvSearch({db,key,search,filters,after,free,core,fetchPage,listingUrl=value=>value}){
-  const identity=await digest(JSON.stringify([search.cvHash,search.updatedAt,filters,free]));
+export async function runCvSearch({db,key,search,filters,after,free,core,fetchPage,listingUrl=value=>value,widened=false}){
+  const identity=await digest(JSON.stringify([search.cvHash,search.updatedAt,search.profile.revision,filters,free]));
   const locations=filters.area==="country" || !filters.cities.length?[""]:filters.cities;
-  let first=search.profile.titles.slice(0,5).flatMap(role=>locations.map(city=>({role,city})));
+  const titles=list(search.profile.titles.map(title=>core.cvSearchTitle(title)),5,100);
+  const primary=titles.find(title=>title===search.profile.canonicalTitle) || titles[0];
+  let first=widened && primary?[{role:primary,city:"",exact:true}]:titles.flatMap(role=>locations.map(city=>({role,city})));
   let later=[],seen=new Set(),previousTotal=0;
   if(after){
     if(free || !/^[a-f0-9-]{36}$/.test(after))return {error:"Invalid search continuation.",status:400};
     const row=await db.prepare("SELECT body FROM cv_job_search_pages WHERE token=? AND account_key=? AND expires>unixepoch()").bind(after,key).first();
     const state=row && JSON.parse(row.body);
     if(!state || state.identity!==identity)return {error:"This search has expired. Run it again for updated results.",status:410};
-    ({first,later}=state);seen=new Set(state.seen);previousTotal=state.total;
+    ({first,later}=state);seen=new Set(state.seen);previousTotal=state.total;widened=Boolean(state.widened);
   }
+  const activeFilters=widened?{...filters,cities:[],area:"country",remote:true,days:"30"}:filters;
   const jobs=new Map(),providers=new Set(),warnings=new Set();
   const filtered=job=>(!filters.workMode || job.workMode===filters.workMode) &&
     (!filters.level || core.jobMatchLevel(job)===filters.level) &&
@@ -114,7 +120,7 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
     const queue=first.length?first:later;
     const batch=queue.splice(0,3);
     requests+=batch.length;
-    const pages=await Promise.allSettled(batch.map(item=>fetchPage(item,filters,free)));
+    const pages=await Promise.allSettled(batch.map(item=>fetchPage(item,activeFilters,free)));
     for(let i=0;i<pages.length;i++){
       const attempt=pages[i],position=batch[i];
       if(attempt.status==="rejected" || attempt.value.error){
@@ -137,16 +143,22 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
         jobs.set(keys[0],{...job,cvMatch:core.jobMatch(job,search.profile,search.cvText)});
       }
       if(j<listings.length)first.unshift({...position,offset:j});
-      else if(page.next)later.push({role:position.role,city:position.city,after:page.next});
+      else if(page.next)later.push({role:position.role,city:position.city,exact:position.exact,after:page.next});
     }
   }
   if(!successful && !jobs.size)return {error:"Job sources did not respond. Please retry.",status:503};
+  if(!after && !widened && !jobs.size && primary && (titles.length>1 || filters.area!=="country" || !filters.remote || filters.days!=="30")){
+    const wider=await runCvSearch({db,key,search,filters,free,core,fetchPage,listingUrl,widened:true});
+    if(wider.total || wider.next)return wider;
+    for(const source of wider.providers || [])providers.add(source);
+    for(const warning of wider.warnings || [])warnings.add(warning);
+  }
   const ordered=[...jobs.values()].sort((a,b)=>b.cvMatch.score-a.cvMatch.score || (Date.parse(b.posted)||0)-(Date.parse(a.posted)||0));
   const next=!free && (first.length || later.length)?crypto.randomUUID():null;
   if(next){
-    const state={first,later,identity,total:previousTotal+ordered.length,seen:[...seen,...remembered].slice(-1500)};
+    const state={first,later,identity,widened,total:previousTotal+ordered.length,seen:[...seen,...remembered].slice(-1500)};
     await db.prepare("INSERT INTO cv_job_search_pages(token,account_key,expires,body) VALUES(?,?,unixepoch()+1800,?)").bind(next,key,JSON.stringify(state)).run();
   }
-  return {jobs:free?ordered.slice(0,3):ordered,total:previousTotal+ordered.length,
+  return {jobs:free?ordered.slice(0,3):ordered,total:previousTotal+ordered.length,similar:widened,
     ...(free && {locked:Math.max(0,ordered.length-3)}),next,providers:[...providers],warnings:[...warnings]};
 }

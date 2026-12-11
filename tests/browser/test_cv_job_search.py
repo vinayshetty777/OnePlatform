@@ -58,7 +58,7 @@ with worker() as (base, db), sync_playwright() as pw:
     expect(cards.first).to_contain_text("90% match")
     expect(cards.first).to_contain_text("2 of 3 skills")
     expect(cards.first).to_contain_text("Missing: dbt")
-    expect(page.locator("#coverage")).to_contain_text("Mock board")
+    expect(page.locator("#coverage")).to_contain_text(re.compile(r"Showing [1-9] jobs? from \d+ sources?\."))
     page.get_by_role("button", name="Data Engineer ×", exact=True).click()
     expect(cards.first).not_to_contain_text("Example Data Engineer")
     assert len(seen) == 2
@@ -66,7 +66,7 @@ with worker() as (base, db), sync_playwright() as pw:
     page.reload()
     expect(page.locator("#cv-search-form")).to_be_hidden()
     expect(page.get_by_role("button", name="Change CV")).to_be_visible()
-    expect(cards.first).to_contain_text(re.compile(r"Analytics Engineer|Etl Developer", re.I))
+    expect(cards.first).to_contain_text(re.compile(r"Big Data Engineer|Analytics Engineer|Etl Developer", re.I))
     expect(cards.first).to_contain_text("90% match")
     assert len(seen) == 3
 

@@ -3176,6 +3176,10 @@ async function cvSearchApi(req,env,ctx,url,user,account){
   if(!pro && env.CV_SEARCH_FREE_TEASER!=="1")return json({error:"CV search requires Pro.",url:"/plans"},402);
   const key=await accountKey(user);
   let search=await savedCvSearch(env.DB,key);
+  if(search?.cvText && search.profile?.revision!==2 && search.profile?.titles?.some(title=>
+    StudioCore.cvSearchTitle(title).toLowerCase()!==title.toLowerCase())){
+    search={...search,profile:StudioCore.searchProfileFromCv(search.cvText)};
+  }
   const setup=url.pathname.endsWith("/cv-profile");
   const saved=()=>availableJobSearchCv(env.DB,key,StudioCore);
   if(setup && req.method==="GET")return json({search:cvProfileResponse(search),hasSaved:Boolean(await saved()),teaser:!pro});
@@ -3218,24 +3222,31 @@ async function cvSearchApi(req,env,ctx,url,user,account){
       const location=options.area==="state" && !isRegional?"":position.city;
       target.search=new URLSearchParams({country:options.country,role:position.role,location,area:options.area,days:options.days,
         ...(options.area==="state" && !isRegional && {region:position.city}),...(options.remote && {remote:"1"}),
-        ...(options.timezone && {timezone:options.timezone}),...(position.after && {after:position.after,more:"1"}),placeChoice:"custom"});
+        ...(options.timezone && {timezone:options.timezone}),...(position.after && {after:position.after,more:"1"}),
+        ...(position.exact && {variants:""}),placeChoice:"custom"});
       const response=await jobSearchResponse(req,{...env,jobFreeOnly:free},ctx,target,user);
       return response.json();
     }});
-  return result.error?json({error:result.error},result.status):json({...result,teaser:!pro});
+  if(result.error)return json({error:result.error},result.status);
+  const {warnings,...results}=result;
+  return json({...results,teaser:!pro,...(env.JOB_SEARCH_TRACE==="1"?{warnings}:{}),
+    paidLimitReached:warnings?.some(message=>message.includes("your daily paid-call limit reached")) || false});
 }
 
 async function refineCvSearch(env,key,profile,cv){
-  if(profile.titles.length>=5 || !draftingProvider(env))return [];
-  const evidence=cv.split(/\\r?\\n/).filter(line=>/engineer|analyst|designer|manager|developer|scientist|architect|specialist|coordinator|entwickler|ingenieur|consultant|berater/i.test(line))
+  if(!draftingProvider(env))return [];
+  const evidence=cv.split(/\r?\n/).filter(line=>/engineer|analyst|designer|manager|developer|scientist|architect|specialist|coordinator|entwickler|ingenieur|consultant|berater/i.test(line))
     .filter(line=>line.length<=120 && !/[@]|https?:/i.test(line)).slice(0,20);
   if(!evidence.length)return [];
   try{
     const result=await completeDraft({...env,aiAccount:key,AI_MODEL_CV_SEARCH_PROFILE:env.AI_MODEL_CV_SEARCH_PROFILE || "gpt-6-luna"},{task:"cv_search_profile",attemptLimit:1,budget:200,
       schema:{type:"object",required:["titles"],additionalProperties:false,properties:{titles:{type:"array",items:{type:"string"}}}},
-      messages:[{role:"system",content:"Extract up to three additional job titles directly from these CV lines. Copy exact wording, omit employers and seniority that is absent, and return no invented title."},
+      messages:[{role:"system",content:"Return up to three job titles supported by these CV lines. Lead with the clearest occupational title, omit employer names and undocumented seniority, and use at most five words per title."},
         {role:"user",content:JSON.stringify({titles:profile.titles,evidence})}]});
-    return (result?.titles || []).slice(0,3).map(StudioCore.searchRole).filter(title=>title.length<=100 && evidence.some(line=>line.toLowerCase().includes(title.toLowerCase())));
+    return (Array.isArray(result?.titles)?result.titles:[]).slice(0,3)
+      .map(title=>StudioCore.cvSearchTitle(title))
+      .filter(title=>title && (profile.titles.some(known=>known.toLowerCase()===title.toLowerCase()) ||
+        StudioCore.titleMatches(evidence.join(" | "),[title])));
   }catch{return [];}
 }
 

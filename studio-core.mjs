@@ -3642,7 +3642,7 @@ export function jobFit(job, doc, targetTitles) {
 
 // Titles employers use for the same kind of role, so a search also finds them.
 export const similarTitles = {
-  "data engineer": ["analytics engineer", "etl developer", "big data engineer"],
+  "data engineer": ["analytics engineer", "etl developer", "big data engineer", "databricks engineer", "azure data engineer"],
   "analytics engineer": ["data engineer", "bi engineer"],
   "data analyst": ["business analyst", "bi analyst", "reporting analyst"],
   "business analyst": ["data analyst", "business intelligence analyst"],
@@ -3830,6 +3830,72 @@ function experienceMonthsFor(roles,now=new Date()){
   return months.size;
 }
 
+const dataEngineeringRole=/\b(?:data (?:platform )?engineer|analytics engineer|databricks engineer|etl developer)\b/i;
+const explicitSearchRoles=Object.keys(similarTitles).sort((a,b)=>b.length-a.length);
+
+export function cvSearchTitle(value,companies=[]){
+  let title=cleanCoverTitle(value).replace(/\((?:full[- ]time|part[- ]time|contract|remote|hybrid|internship)\)/gi," ").trim();
+  for(const company of companies.filter(Boolean).sort((a,b)=>b.length-a.length)){
+    const prefix=new RegExp("^"+escapeRe(company.trim())+"(?=$|[\\s|&:–—,-])[\\s|&:–—,-]*","iu");
+    title=title.replace(prefix,"");
+  }
+  title=searchRole(title).replace(/^(?:(?:working student|full[- ]time|part[- ]time)\s+)+/i,"");
+  const parts=title.split(/\s+[&|]\s+/u).map(part=>part.trim()).filter(Boolean);
+  if(parts.length>1){
+    const roles=parts.filter(part=>employmentRoleRe.test(part));
+    title=roles.find(part=>dataEngineeringRole.test(part)) || roles[0] || parts.at(-1);
+  }
+  const words=title.match(/[\p{L}\p{N}+#.-]+/gu) || [];
+  if(words.length>5){
+    const normalized=normalizedRole(title);
+    title=explicitSearchRoles.find(role=>(" "+normalized+" ").includes(" "+role+" ")) ||
+      words.slice(-5).join(" ");
+  }
+  const acronyms=new Set(["AI","API","BI","CNC","ETL","HR","IT","ML","QA","SAP","SEO","SRE","UI","UX"]);
+  return title.trim().replace(/\p{L}[\p{L}\p{N}]*/gu,word=>acronyms.has(word.toUpperCase())?word.toUpperCase():
+    word.toUpperCase()===word || word.toLowerCase()===word
+      ? word[0].toUpperCase()+word.slice(1).toLowerCase():word);
+}
+
+function cvSearchSkills(cv,roles,cvText,companies){
+  const sections=cv.sections.filter(section=>section.type==="skills" ||
+    section.type==="custom" && /skill|kenntnisse|kompetenzen/i.test(section.title || ""));
+  const skills=new Map(),explicit=new Set();
+  for(const {text} of sections){
+    for(const line of String(text || "").split(/\r?\n/)){
+      const content=line.replace(/^[^,:;()]{1,60}?(?:\s+[-–—]\s+|:\s*)/u,"");
+      let depth=0,term="";
+      const push=()=>{
+        const skill=term.replace(/[()[\]{}]/g," ").replace(/\s+/g," ").trim();
+        if(skill)explicit.add(skill);
+        term="";
+      };
+      for(const char of content){
+        if(!depth && /[,;|•·]/u.test(char)){push();continue;}
+        if(char==="(")depth++;
+        if(char===")")depth=Math.max(0,depth-1);
+        term+=char;
+      }
+      push();
+    }
+  }
+  const bullets=roles.flatMap(role=>role.bullets || []).join(" ");
+  const evidence=atsNorm(cvText);
+  const employers=companies.map(name=>atsNorm(name).trim()).filter(Boolean);
+  for(const term of [...explicit,...searchTools]){
+    const normalized=atsNorm(term).trim();
+    if(!normalized || skills.has(normalized) || employers.some(name=>name===normalized ||
+      normalized.includes(" ") && name.startsWith(normalized+" ")))continue;
+    const listed=explicit.has(term);
+    if(!listed && [...explicit].some(value=>atsHas(value,term)))continue;
+    const short=normalized.match(/^apache (.+)$/)?.[1];
+    const mentions=short && searchTools.some(tool=>tool.toLowerCase()===short)?short:normalized;
+    const count=[...evidence.matchAll(new RegExp("(?<![\\p{L}\\p{N}])"+escapeRe(mentions)+"(?![\\p{L}\\p{N}])","gu"))].length;
+    if(listed || atsHas(bullets,term))skills.set(normalized,{term,count});
+  }
+  return [...skills.values()].sort((a,b)=>b.count-a.count).slice(0,15).map(({term})=>term);
+}
+
 export function searchProfileFromCv(cvText) {
   const cv=parseCv(cvText);
   const roles=cv.sections.filter(section=>section.type==="experience").flatMap(section=>section.items || []);
@@ -3837,23 +3903,23 @@ export function searchProfileFromCv(cvText) {
     const date=cvDateParts(role.end || role.start);
     return currentRole(role.end)?Infinity:(date.year || 0)*12+(date.month || 0);
   };
-  const own=[...roles].sort((a,b)=>recency(b)-recency(a)).map(role=>role.title).filter(Boolean).slice(0,2);
-  const titles=expandTitles([...own,cv.personal.headline].map(cleanCoverTitle),true).slice(0,5);
-  const years=Math.floor(experienceMonthsFor(roles)/12);
-  const bullets=atsNorm(roles.flatMap(role=>role.bullets || []).join(" "));
-  const skills=new Map();
-  const listedSkills=new Set(skillList(cv));
-  for(const term of [...listedSkills,...searchTools]){
-    const normalized=atsNorm(term);
-    if(!normalized.trim() || skills.has(normalized))continue;
-    const count=bullets.split(normalized).length-1;
-    if(count || listedSkills.has(term))skills.set(normalized,{term,count});
-  }
+  const companies=experienceCompanies(cv);
+  const own=[...roles].sort((a,b)=>recency(b)-recency(a)).map(role=>cvSearchTitle(role.title,[role.company,...companies])).filter(Boolean).slice(0,2);
+  const headline=cvSearchTitle(cv.personal.headline,companies);
+  const primary=own[0] || headline;
+  const evidence=atsNorm(cvText);
+  const related=primary && normalizedRole(primary)==="data engineer"
+    ? ["Big Data Engineer",...(atsHas(evidence,"Databricks")?["Databricks Engineer"]:[]),...(atsHas(evidence,"Azure")?["Azure Data Engineer"]:[])]
+    : [];
+  const variants=(similarTitles[normalizedRole(primary)] || []).filter(title=>!["databricks engineer","azure data engineer"].includes(title));
+  const titles=expandTitles([primary,...related,...own.slice(1),headline,...variants.map(title=>cvSearchTitle(title))],false).slice(0,4);
+  const months=experienceMonthsFor(roles);
+  const years=Math.floor(months/12);
   const languages=cv.sections.filter(section=>section.type==="languages").flatMap(section=>section.items || [])
     .map(({name,level})=>({name,level,code:languageCodeFor(name)})).filter(({name})=>name);
-  return {titles,years,level:searchLevels[years<3?0:years<6?1:years<10?2:3],
-    skills:[...skills.values()].sort((a,b)=>b.count-a.count).slice(0,20).map(({term})=>term),
-    languages,location:cvContactLocation(cv.personal.location,experienceCompanies(cv))};
+  return {titles,canonicalTitle:primary,revision:2,years,level:searchLevels[months<24?0:months<60?1:months<96?2:3],
+    skills:cvSearchSkills(cv,roles,cvText,companies),
+    languages,location:cvContactLocation(cv.personal.location,companies)};
 }
 
 export function jobMatchLevel(job) {

@@ -920,8 +920,12 @@ async function readCvResults(after) {
     const data=await api("/api/jobs/from-cv",{filters:cvProfile.filters,...(after && {after})});
     if(version!==cvRequest)return;
     jobs.push(...data.jobs);cvNext=data.next;cvTotal=data.total;cvLocked=data.locked || 0;cvTeaser=data.teaser;
-    $("status").textContent=cvTotal?cvTotal+" matches found.":cvNext?"No matches on these pages. Load more to keep searching.":"No matching jobs found. Try a wider area or fewer filters.";
-    $("coverage").textContent=[data.providers?.length?"Sources: "+data.providers.join(", "):"",...(data.warnings || [])].filter(Boolean).join(" ");
+    $("status").textContent=data.similar && cvTotal?"No exact matches, showing similar jobs":cvTotal?cvTotal+" matches found.":
+      cvNext?"No matches on these pages. Load more to keep searching.":"No matching jobs found. Try a wider area or fewer filters.";
+    const sourceCount=new Set(jobs.map(job=>job.provider || job.source).filter(Boolean)).size;
+    const coverage=jobs.length?"Showing "+jobs.length+(jobs.length===1?" job":" jobs")+" from "+sourceCount+(sourceCount===1?" source.":" sources."):"";
+    $("coverage").textContent=[coverage,...(data.warnings || []),
+      data.paidLimitReached?"Daily paid-search limit reached. Free sources and cached results remain available.":""].filter(Boolean).join(" ");
   }catch(error){if(version===cvRequest)$("status").textContent=error.message;}
   finally{if(version===cvRequest){loading=false;render();}}
 }

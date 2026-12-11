@@ -4,7 +4,7 @@ import {DatabaseSync} from "node:sqlite";
 import {createHash} from "node:crypto";
 import {readdirSync,readFileSync} from "node:fs";
 import worker from "../dist/server/index.js";
-import {searchProfileFromCv,jobMatch} from "../studio-core.mjs";
+import {searchProfileFromCv,jobMatch,cvSearchTitle} from "../studio-core.mjs";
 import {runCvSearch} from "../cv-job-search.mjs";
 
 const cv=`Alex Morgan
@@ -20,6 +20,19 @@ Skills
 SQL, Python
 Languages
 Deutsch C1`;
+const compoundTitleCv=`Alex Morgan
+ORACLE HEALTHCARE SOFTWARE & DATA ENGINEER
+alex@example.invalid
+Skills
+Databricks – Unity Catalog, Notebooks, Databricks Dev Toolkit (MCP server, VS Code extension)
+Cloud and Big Data – Apache Spark, Delta Lake, Kafka
+Orchestration: Azure Data Factory, Python, SQL, SQL
+Experience
+ORACLE HEALTHCARE SOFTWARE & DATA ENGINEER
+Oracle Healthcare | Mar 2020 – Apr 2023
+Built Delta Lake pipelines with Kafka and Azure Data Factory.
+Processed events using Apache Spark and Unity Catalog.`;
+
 const job=(skills=["SQL","Python","Airflow","dbt"])=>({title:"Data Engineer",skills,
   description:"Maintain data pipelines using "+skills.join(", ")+".",posted:new Date().toISOString()});
 
@@ -33,6 +46,21 @@ test("CV search prefers the recent role, counts four years, and detects tools an
   assert.deepEqual(profile.languages,[{name:"Deutsch",level:"C1",code:"de"}]);
   assert.equal(profile.location,"Bengaluru, India");
   assert.equal(searchProfileFromCv("Alex Morgan\nData Engineer\nSkills\nSQL and Python").level,"Entry");
+});
+
+test("CV search extracts a canonical occupation and ranks whole skills without wrapping brackets",()=>{
+  const profile=searchProfileFromCv(compoundTitleCv);
+  assert.deepEqual(profile.titles,["Data Engineer","Big Data Engineer","Databricks Engineer","Azure Data Engineer"]);
+  assert.equal(profile.canonicalTitle,"Data Engineer");
+  assert.equal(profile.level,"Mid");
+  assert.equal(profile.years,3);
+  assert.equal(cvSearchTitle("Acme Research | senior data engineer",["Acme Research"]),"Senior Data Engineer");
+  assert.ok(cvSearchTitle("Lead Regional Cloud Platform Site Reliability Engineer").split(" ").length<=5);
+  for(const skill of ["Unity Catalog","Apache Spark","Delta Lake","Kafka","Azure Data Factory",
+    "Databricks Dev Toolkit MCP server, VS Code extension"])assert.ok(profile.skills.includes(skill),skill);
+  assert.equal(profile.skills.filter(skill=>skill==="SQL").length,1);
+  assert.ok(profile.skills.every(skill=>!/[()[\]]/.test(skill)));
+  assert.equal(searchProfileFromCv(compoundTitleCv.replace("Mar 2020","May 2022")).level,"Entry");
 });
 
 test("server match scoring explains supported skills, missing skills and required languages",()=>{
@@ -162,7 +190,7 @@ test("CV continuation stops at 60 and resumes the remainder of the same provider
   const {DB}=setup(t),key="cursor-fixture",built={cvHash:"hash",cvText:cv,profile:searchProfileFromCv(cv),updatedAt:1};
   built.profile.titles=["Data Engineer"];
   const runner={db:DB,key,search:built,filters:{country:"gb",cities:["London"]},free:false,
-    core:{jobMatch,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},
+    core:{jobMatch,cvSearchTitle,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},
     fetchPage:async()=>({jobs:Array.from({length:65},(_,i)=>({...job(),company:"Company "+i,location:"London",url:"https://example.invalid/"+i}))})};
   const first=await runCvSearch(runner);
   assert.equal(first.jobs.length,60);
@@ -172,4 +200,33 @@ test("CV continuation stops at 60 and resumes the remainder of the same provider
   assert.equal(next.total,65);
   assert.equal(new Set([...first.jobs,...next.jobs].map(result=>result.url)).size,65);
   assert.equal((await runCvSearch({...runner,key:"different",after:first.next})).status,410);
+});
+
+test("an empty CV search retries only the canonical title country-wide and keeps that scope on continuation",async t=>{
+  const {DB}=setup(t);
+  const profile=searchProfileFromCv(compoundTitleCv);
+  const filters={country:"germany",area:"city",cities:["Berlin"],days:"7",remote:false};
+  const calls=[];
+  const fetchPage=async (position,options)=>{
+    calls.push({position,options});
+    if(!position.exact)return {jobs:[],providers:["Fixtures"]};
+    const jobs=Array.from({length:64},(_,i)=>({...job(),title:"Data Engineer",company:"Employer "+i,
+      location:"Germany",url:"https://openings.example/"+i}));
+    return {jobs,providers:["Fixtures"]};
+  };
+  const runner={db:DB,key:"canonical-retry",search:{cvHash:"fixture",updatedAt:2,cvText:compoundTitleCv,profile},filters,
+    core:{jobMatch,cvSearchTitle,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},fetchPage};
+  const first=await runCvSearch(runner);
+  assert.equal(first.similar,true);
+  assert.equal(first.jobs.length,60);
+  assert.deepEqual(calls.slice(0,4).map(({position})=>position.role),profile.titles);
+  assert.equal(calls[4].position.role,"Data Engineer");
+  assert.deepEqual(calls[4].options,{...filters,area:"country",cities:[],days:"30",remote:true});
+  assert.equal(first.total,60);
+  const second=await runCvSearch({...runner,after:first.next});
+  assert.equal(second.similar,true);
+  assert.equal(second.jobs.length,4);
+  assert.equal(second.total,64);
+  assert.equal(calls[5].options.area,"country");
+  assert.equal(calls[5].position.exact,true);
 });
