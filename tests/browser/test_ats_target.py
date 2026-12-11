@@ -219,9 +219,9 @@ with worker() as (url, db), sync_playwright() as pw:
     hold=False
     with page.expect_request("**/api/draft"):
         retry.click()
-    expect(status).to_contain_text("Not in your CV:")
+    expect(status).to_contain_text("Keywords to add:")
     assert drafts[-1]["target"]==failed_target==90
-    expect(status).to_contain_text("Add any that reflect your experience.")
+    expect(status).not_to_contain_text("needs more evidence")
     for term in ("Fortran","Solidity","OpenShift"):
         expect(status).to_contain_text(term)
     actual=int(score.inner_text().strip("%"))
@@ -230,7 +230,7 @@ with worker() as (url, db), sync_playwright() as pw:
         expect(status).to_contain_text(f"Before {before_retry}% → After {actual}%")
     else:
         expect(status).not_to_contain_text("Before")
-    expect(status).to_contain_text("The 90% target needs more evidence")
+    expect(status).to_contain_text("To reach 90%, select the remaining keywords")
     expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label",f"ATS score {actual} percent, target 90 percent")
     expect(page.locator("#ats-score .ats-verdict")).to_have_text("Measured match for this posting")
     expect(status).not_to_contain_text("tuned for your")
@@ -243,7 +243,7 @@ with worker() as (url, db), sync_playwright() as pw:
     neutral_review=True
     snapshot=sheet.inner_text()
     button.click()
-    expect(status).to_contain_text("The 90% target needs more evidence")
+    expect(status).to_contain_text("To reach 90%, select the remaining keywords")
     expect(status).not_to_contain_text("Before")
     expect(status).not_to_contain_text("No blocks changed.")
     assert proposed

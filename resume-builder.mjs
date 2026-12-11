@@ -1083,6 +1083,24 @@ async function openAtsKeywords(selected,job,postingKeywords){
   const label=term=>originalCase(term,job);
   const stale=()=>{content.replaceChildren();status.textContent="Your résumé or posting changed. Draft the selected rewrites again.";};
   const covered=doc=>new Set(selected.filter(term=>hasAtsKeyword(resumeText(doc),term)));
+  let requestedInSkills=[], withoutSkills=null;
+  // Keywords the user picked but no bullet could carry are added to Core Competencies, because the user chose them.
+  function addRequestedToSkills(){
+    const missingTerms=selected.filter(term=>!covered(next).has(term));
+    if(!missingTerms.length)return;
+    const candidate=structuredClone(next);
+    let skills=candidate.sections.find(section=>section.visible && (section.type==="skills" || section.type==="custom" && /skill|competenc|kenntnisse/i.test(section.title || "")));
+    if(!skills){skills=newSection("skills");candidate.sections.push(skills);}
+    skills.visible=true;
+    const before=String(skills.text || "").trim();
+    skills.text=[before,missingTerms.map(label).join(", ")].filter(Boolean).join(before.includes("\n") ? "\n" : ", ");
+    const added=missingTerms.filter(term=>hasAtsKeyword(resumeText(candidate),term));
+    if(!added.length)return;
+    withoutSkills=next;
+    next=candidate;
+    requestedInSkills=added;
+    changes.set("requested-skills",{label:skills.title || "Core Competencies",source:before || "(empty)",text:skills.text,requested:true});
+  }
 
   function includeEdit(edit,row,added=false){
     const candidate=structuredClone(next);
@@ -1132,8 +1150,14 @@ async function openAtsKeywords(selected,job,postingKeywords){
           status.textContent="Your example changed. Draft a fresh rewrite.";
           return;
         }
-        if(edit && includeEdit(edit,row,true))showPreview();
-        else status.textContent="This example did not produce a verified rewrite. Try adding a specific task or result.";
+        // Take back the skills-list addition first, so the bullet can carry the keyword instead.
+        const kept=next, keptSkills=changes.get("requested-skills"), keptTerms=requestedInSkills, keptWithout=withoutSkills;
+        if(withoutSkills){next=withoutSkills;changes.delete("requested-skills");requestedInSkills=[];withoutSkills=null;}
+        if(edit && includeEdit(edit,row,true)){addRequestedToSkills();showPreview();}
+        else{
+          if(keptSkills){next=kept;changes.set("requested-skills",keptSkills);requestedInSkills=keptTerms;withoutSkills=keptWithout;}
+          status.textContent="This example did not produce a verified rewrite. Try adding a specific task or result.";
+        }
       }catch(error){if(section.isConnected)status.textContent=error.message || "The rewrite couldn't be generated. Try again.";}
       finally{generate.disabled=false;}
     });
@@ -1147,7 +1171,9 @@ async function openAtsKeywords(selected,job,postingKeywords){
     const cards=[...changes.values()].map(change=>h("div",{class:"ats-revision"},
       h("strong",{},change.label),
       h("div",{},h("small",{},change.added?"Your evidence":"Original wording"),h("p",{},change.source)),
-      h("div",{},h("small",{},"Suggested wording"),h("p",{},change.text))));
+      h("div",{},h("small",{},"Suggested wording"),h("p",{},change.text)),
+      change.requested ? h("p",{class:"hint"},"Added because you selected "+requestedInSkills.map(label).join(", ")+
+        ". Keep only skills you really have, or use “Add an example” below to work one into a bullet instead.") : ""));
     const apply=included.size ? button(changes.size===1?"Apply rewrite":"Apply rewrites",()=>{
       if(!stillCurrent()){stale();return;}
       if(!measureDoc(next).fits){
@@ -1158,10 +1184,11 @@ async function openAtsKeywords(selected,job,postingKeywords){
       editor.replaceChildren();
       $("ats-status").textContent="Added "+[...included].map(label).join(", ")+".";
     },"primary") : "";
-    const outstanding=selected.filter(term=>!included.has(term)).map(term=>{
+    const outstanding=selected.filter(term=>!included.has(term) || requestedInSkills.includes(term)).map(term=>{
       const section=h("div",{class:"ats-keyword-evidence"});
-      section.append(failures.has(term)?failures.get(term):"Needs an example from your experience.", " ",
-        button("Add evidence",()=>showEvidence(term,section)));
+      section.append(included.has(term) ? "Added to your skills. Optional: describe where you used it to put it in a bullet too." :
+        failures.has(term)?failures.get(term):"Describe where you used it.", " ",
+        button("Add an example",()=>showEvidence(term,section)));
       return h("div",{class:"ats-keyword-pending"},h("strong",{},label(term)),section);
     });
     content.replaceChildren(...cards,apply,...outstanding);
@@ -1197,6 +1224,7 @@ async function openAtsKeywords(selected,job,postingKeywords){
       }
     }
   }
+  if(stillCurrent())addRequestedToSkills();
   showPreview();
 }
 
@@ -1366,13 +1394,13 @@ $("ats-optimize").onclick = async () => {
     const movement=actual!==report.score ? "Before "+report.score+"% → After "+actual+"%. " : "";
     const outcome=gap===0 ? "Target reached." : gap<0 ?
       (actual===report.score ? "The résumé already exceeds your target." : "Target exceeded.") :
-      missing.length ? "The "+target+"% target needs more evidence from your CV." :
+      missing.length ? "To reach "+target+"%, select the remaining keywords under “Keywords to add” and choose Draft selected rewrites." :
         "The résumé still falls short of your "+target+"% target.";
     const limits=gap>0 ? updated.categories.filter(c=>c.id!=="keywords" && c.score<1 && (updated.hasJob || !c.needsJob))
       .sort((a,b)=>b.weight*(1-b.score)-a.weight*(1-a.score)).slice(0,3)
       .map(c=>c.label+" ("+c.detail+", up to "+Math.max(1,Math.round(c.weight*(1-c.score)))+" points)") : [];
     status.textContent=movement+(limitMessage ? (result.applied.length?"Applied the changes supported by your CV. ":"")+limitMessage : outcome)+(missing.length ?
-      " Not in your CV: "+missing.join(", ")+". Add any that reflect your experience." : "")+
+      " Keywords to add: "+missing.join(", ")+"." : "")+
       (leftOut.length ? " Supported terms still missing from the résumé: "+leftOut.join(", ")+".": "")+
       (limits.length ? " To go higher yourself: "+limits.join("; ")+"." : "");
     if(aiSkipped){
