@@ -68,6 +68,8 @@ label{display:block;margin:10px 0 3px;font-weight:650}
 .more-filters{margin:10px 0}.more-filters>summary{cursor:pointer;font-weight:600;color:#174e3c;padding:6px 0}
 .cv-summary{background:#eff6ee;border:1px solid #cfe0d1;border-radius:12px;padding:12px 14px;margin-top:6px}
 .cv-summary-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.cv-change-button{display:inline-flex;align-items:center;gap:6px;font-weight:700;border-width:2px}
+#cv-search-actions{align-items:center;gap:14px}
 .search-progress{display:flex;align-items:center;gap:10px}.search-progress::before{content:"";width:16px;height:16px;border-radius:50%;border:3px solid #cfe0d1;border-top-color:#174e3c;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.search-progress::before{animation:none}}
 .job a.primary-link{background:#174e3c;color:#fff;border-color:#174e3c}
@@ -112,7 +114,7 @@ __PLATFORM_MENU__
     </form>
     <div id="cv-chips" class="cv-summary" hidden>
       <div class="cv-summary-head"><strong>Searching for</strong>
-        <span id="cv-search-actions" class="controls" hidden><button type="button" id="cv-change" class="link-button">Change CV</button><button type="button" id="cv-filters-edit" class="link-button">Change location or filters</button></span></div>
+        <span id="cv-search-actions" class="controls" hidden><button type="button" id="cv-change" class="secondary cv-change-button"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Change CV</button><button type="button" id="cv-filters-edit" class="link-button">Change location or filters</button></span></div>
       <div id="cv-roles" class="cv-chips"></div>
       <details class="more-filters"><summary>Skills and level used for ranking</summary>
         <div id="cv-skills" class="cv-chips"></div>
