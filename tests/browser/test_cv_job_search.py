@@ -74,6 +74,11 @@ with worker() as (base, db), sync_playwright() as pw:
     expect(page.get_by_label("What role are you looking for?")).to_be_visible()
     page.get_by_role("button", name="Search from my CV").click()
     expect(cards.first).to_contain_text("90% match")
+    cards.first.get_by_role("button", name="Save to tracker").click()
+    expect(cards.first).to_contain_text("Saved")
+    cards.first.get_by_role("button", name="Tailor my CV for this job").click()
+    expect(page.locator("#cv-text")).to_have_value(CV)
+    expect(page.locator("#build-job")).to_have_value("Build SQL and Python pipelines.")
     assert not errors, errors
     browser.close()
 
