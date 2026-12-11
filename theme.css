@@ -36,30 +36,9 @@ html{scrollbar-color:#bdbdbd transparent}
 ::-webkit-scrollbar-thumb:hover{background:#8f8f8f;background-clip:content-box}
 ::-webkit-scrollbar-track{background:transparent}
 
-/* Page transitions: navigating between pages cross-fades the content while the header stays in place
-   (cross-document View Transitions). Browsers without them get a plain fade-in instead. */
-  @view-transition{navigation:auto}
-  ::view-transition-old(root){animation:op-vt-out .26s cubic-bezier(.4,0,1,1) both}
-  ::view-transition-new(root){animation:op-vt-in .5s var(--op-ease) both}
-  @keyframes op-vt-out{to{opacity:0;transform:perspective(1400px) translate3d(0,-20px,-160px) rotateX(7deg)}}
-  @keyframes op-vt-in{from{opacity:0;transform:perspective(1400px) translate3d(0,40px,-120px) rotateX(-6deg)}}
-  .op-header,header.top{view-transition-name:op-header}
-  @supports not (view-transition-name:none){
-    html.op-js body{animation:op-page-in .55s var(--op-ease) both}
-    @keyframes op-page-in{from{opacity:0}to{opacity:1}}
-  }
-
-
-/* Card grids rise in one after another when a page opens (pure CSS: nothing can stay hidden). */
-  :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>*{animation:op-rise .7s var(--op-ease) backwards}
-  :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(2){animation-delay:.06s}
-  :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(3){animation-delay:.12s}
-  :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(4){animation-delay:.18s}
-  :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(5){animation-delay:.24s}
-  :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(6){animation-delay:.3s}
-  :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(n+7){animation-delay:.36s}
-  @keyframes op-rise{from{opacity:0;transform:perspective(900px) translate3d(0,26px,-60px) rotateX(16deg)}}
-
+/* Page loads: titles and dashboard panels wait (at most 1.6 s) for the opening animation, so they
+   never flash in, vanish and animate in again. */
+html.op-motion:not(.op-still):not(.op-ready) :is(main h1,body>.mast h1,main.workspace>.feature,main.workspace .tool-grid){visibility:hidden;animation:op-failsafe 0s 1.6s forwards}
 
 /* Sliding highlight for tabs and segmented controls (motion.mjs places .op-pill under the active option). */
 .op-pill{position:absolute;left:0;top:0;z-index:0;pointer-events:none;will-change:transform,width,height}
@@ -162,6 +141,5 @@ body.op-landing{background:#fafafa}
 html.op-still :is(*,*::before,*::after){transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}
 html.op-still.op-motion [data-op-split]{visibility:visible;animation:none}
 html.op-still :is(.op-spot::after,.op-field,.op-sparks){display:none}
-html.op-still{view-transition-name:none}
-html.op-still::view-transition-old(root),html.op-still::view-transition-new(root){animation:none}
+
 @media print{.op-route,.op-sparks,.op-field{display:none!important}}

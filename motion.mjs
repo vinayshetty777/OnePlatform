@@ -21,18 +21,16 @@
     const splits = [...document.querySelectorAll("[data-op-split]")];
     if (reduce) return show(splits);
     spotlight();
-    if (fine) sparks();
     if (!gsap) return show(splits);
     if (window.ScrollTrigger) gsap.registerPlugin(window.ScrollTrigger);
     if (window.SplitText) gsap.registerPlugin(window.SplitText);
     if (window.Flip) gsap.registerPlugin(window.Flip);
-    const lenis = showcase ? smoothScroll() : null;
+    const lenis = smoothScroll();
     splitHeadings(splits);
     if (showcase) { scenes(); depthScroll(); scrollReveals(); blurHeadings(); field(); scrubs(); }
-    if (fine) magnets();
-    if (fine) tilt();
     dashboard();
     if (!showcase) pageScene();
+    root.classList.add("op-ready");
     pills();
     panels();
     liveLists();
@@ -87,10 +85,9 @@
         const el = r.target;
         if (el.hidden || r.oldValue === null || quiet(el) || el.closest("[data-op-own]") || !el.closest("main,.op-header,body > section")) continue;
         if (el.matches("[role=status],[role=alert],.sr,.sr-only,option") || el.offsetHeight < 48) continue;
-        gsap.fromTo(el, {autoAlpha: 0, y: 16, rotationX: -9, z: -60, transformPerspective: 1200, transformOrigin: "50% 0%"},
-          {autoAlpha: 1, y: 0, rotationX: 0, z: 0, duration: 0.6, ease: "power3.out", overwrite: "auto", clearProps: "opacity,visibility,transform"});
+        gsap.fromTo(el, {autoAlpha: 0, y: 10}, {autoAlpha: 1, y: 0, duration: 0.45, ease: "power3.out", overwrite: "auto", clearProps: "opacity,visibility,transform"});
         const kids = [...el.children].filter(k => k.offsetHeight > 0).slice(0, 8);
-        if (kids.length > 1) gsap.from(kids, {y: 10, opacity: 0, duration: 0.45, ease: "power3.out", stagger: 0.04, delay: 0.05, clearProps: "opacity,transform"});
+        if (false && kids.length > 1) gsap.from(kids, {y: 10, opacity: 0, duration: 0.45, ease: "power3.out", stagger: 0.04, delay: 0.05, clearProps: "opacity,transform"});
       }
     }).observe(document.body, {subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true});
   }
@@ -105,8 +102,7 @@
       const batch = pending.filter(el => el.isConnected && el.offsetParent && el.getBoundingClientRect().top < innerHeight);
       pending = [];
       if (!batch.length) return;
-      gsap.from(batch.slice(0, 14), {y: 22, rotationX: 14, z: -40, transformPerspective: 900, transformOrigin: "50% 100%", opacity: 0,
-        duration: 0.65, ease: "power3.out", stagger: 0.045, clearProps: "opacity,transform"});
+      gsap.from(batch.slice(0, 14), {y: 14, opacity: 0, duration: 0.5, ease: "power3.out", stagger: 0.04, clearProps: "opacity,transform"});
     };
     new MutationObserver(records => {
       const now = performance.now();
@@ -170,15 +166,18 @@
   function headerScroll() {
     const header = document.querySelector(".op-header,header.top");
     if (!header) return;
-    let last = scrollY, ticking = false;
+    let last = scrollY, travel = 0, ticking = false;
     addEventListener("scroll", () => {
       if (ticking) return;
       ticking = true;
       requestAnimationFrame(() => {
         ticking = false;
         const y = scrollY, open = header.querySelector("details[open],[aria-expanded=true]");
-        if (!open && y > 160 && y > last + 4) header.classList.add("ds-hide");
-        else if (y < last - 4 || y < 160) header.classList.remove("ds-hide");
+        const delta = y - last;
+        travel = Math.sign(delta) === Math.sign(travel) ? travel + delta : delta;
+        if (y < 120 || open) header.classList.remove("ds-hide");
+        else if (travel > 80) header.classList.add("ds-hide");
+        else if (travel < -40) header.classList.remove("ds-hide");
         last = y;
       });
     }, {passive: true});
@@ -191,6 +190,7 @@
     const grid = document.querySelector("main.workspace .tool-grid");
     if (!panel || !grid) return;
     grid.classList.add("op-gsap");
+    gsap.set([panel, grid], {visibility: "visible"});
     const title = panel.querySelector("h1");
     const words = window.SplitText && title ? new window.SplitText(title, {type: "words", aria: "auto"}).words : [];
     const paper = () => panel.querySelector(".stage .paper:not([hidden])");
@@ -228,8 +228,8 @@
     const tl = gsap.timeline({defaults: {ease: "expo.out"}});
     if (title && !quiet(title) && title.textContent.trim().length > 2 && window.SplitText) {
       const split = new window.SplitText(title, {type: "words", aria: "auto"});
-      tl.from(split.words, {yPercent: 90, opacity: 0, rotationX: -50, transformPerspective: 600, transformOrigin: "50% 100%",
-        duration: 0.9, stagger: 0.05, onComplete: () => split.revert()}, 0);
+      gsap.set(title, {visibility: "visible"});
+      tl.from(split.words, {yPercent: 60, opacity: 0, duration: 0.8, stagger: 0.04, onComplete: () => split.revert()}, 0);
       const intro = [];
       for (let n = title.nextElementSibling; n && intro.length < 3; n = n.nextElementSibling) if (n.matches("p,.lead,.sub,.intro,small")) intro.push(n);
       if (intro.length) tl.from(intro, {y: 16, opacity: 0, duration: 0.8, stagger: 0.06, clearProps: "transform,opacity"}, 0.2);
@@ -238,8 +238,7 @@
     const EDITING = "[contenteditable],.preview-pane,.preview-scroll,.paper,.sheet,.doc,textarea,dialog";
     const panels = [...main.children].filter(el => el !== holder && !el.hidden && el.offsetHeight > 40 && !quiet(el) &&
       !el.querySelector(EDITING) && el.getBoundingClientRect().top < innerHeight && !el.matches("script,style,dialog,[role=status],[role=alert]")).slice(0, 6);
-    if (panels.length) tl.from(panels, {y: 34, rotationX: 9, z: -60, opacity: 0, transformPerspective: 1200, transformOrigin: "50% 0%",
-      duration: 0.9, stagger: 0.08, clearProps: "transform,opacity"}, 0.15);
+    if (panels.length) tl.from(panels, {y: 20, opacity: 0, duration: 0.7, stagger: 0.06, clearProps: "transform,opacity"}, 0.1);
   }
 
   /* ---------- GSAP scenes (landing page): the page is built as a sequence of scroll-driven scenes.
@@ -252,11 +251,12 @@
     const track = document.querySelector(".ds-marquee-track");
     if (track) {
       const loop = gsap.to(track, {xPercent: -50, duration: 28, ease: "none", repeat: -1});
-      let boost = gsap.to({}, {});
+      const speed = gsap.quickTo(loop, "timeScale", {duration: 0.6, ease: "power2.out"});
+      let settle = 0;
       ST.create({trigger: track.parentElement, start: "top bottom", end: "bottom top", onUpdate: self => {
-        const v = gsap.utils.clamp(-6, 6, self.getVelocity() / 300);
-        boost.kill();
-        boost = gsap.timeline().to(loop, {timeScale: v || 1, duration: 0.15}).to(loop, {timeScale: self.direction < 0 ? -1 : 1, duration: 1.2, ease: "power2.out"});
+        speed(gsap.utils.clamp(-4, 4, self.getVelocity() / 400) || 1);
+        clearTimeout(settle);
+        settle = setTimeout(() => speed(self.direction < 0 ? -1 : 1), 160);
       }});
     }
     // Numbers count up when they come into view.
@@ -300,7 +300,7 @@
         const tall = () => card.offsetHeight > innerHeight - HEAD - 24;
         ST.create({trigger: card, start: () => tall() ? "bottom bottom" : "top " + (HEAD + 16),
           endTrigger: next, end: () => "top " + (HEAD + 16), pin: true, pinSpacing: false, invalidateOnRefresh: true});
-        gsap.to(card, {scale: 0.92, opacity: 0.35, filter: "blur(2px)", transformOrigin: "50% 0%", ease: "none",
+        gsap.to(card, {scale: 0.94, opacity: 0.5, transformOrigin: "50% 0%", ease: "none",
           scrollTrigger: {trigger: next, start: "top bottom", end: "top " + (HEAD + 16), scrub: true}});
       });
       // 3. Workspace tools: the section pins and the cards scroll past sideways.
@@ -364,6 +364,7 @@
         transformPerspective: 1400, transformOrigin: "50% 0%", ease: "none", scrollTrigger: leave});
       if (copy) gsap.fromTo(copy, {y: 0, opacity: 1}, {y: -120, opacity: 0, ease: "none", scrollTrigger: {...leave, end: "60% top"}});
     }
+    return;
     const STAGES = "main :is(.console,.board,.tool-guide,.markets,.plans,.pricing-grid,.next-steps,.launch-grid,.track-grid), .final";
     const stages = [...new Set(document.querySelectorAll(STAGES))].filter(el => !quiet(el) && el.offsetParent && el.offsetHeight > 80);
     const top = stages.filter(el => !stages.some(o => o !== el && o.contains(el)));
@@ -427,7 +428,7 @@
     if (!window.Lenis) return null;
     const lenis = new window.Lenis({
       lerp: 0.1, smoothWheel: true, allowNestedScroll: true, anchors: {offset: -80},
-      prevent: node => node.closest?.("dialog,[data-lenis-prevent],textarea,select,.op-user") != null,
+      prevent: node => node.closest?.("dialog,[data-lenis-prevent],textarea,select,.op-user,.editor-pane,.preview-pane,.preview-scroll,[contenteditable],[role=listbox],.city-suggestions,#op-account-menu") != null,
     });
     window.opLenis = lenis;
     if (window.ScrollTrigger) lenis.on("scroll", window.ScrollTrigger.update);

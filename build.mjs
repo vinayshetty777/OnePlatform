@@ -48,7 +48,7 @@ const {monoHtml,monoCss}=await import("./mono.mjs");
 const SHOWCASE=new Set(["landing.html","home.html","plans.html","tool-overview.html","support.html","privacy-de.html","privacy-en.html","copilot-privacy.html"]);
 function decorate(html,file){
   const showcase=SHOWCASE.has(file);
-  const motion=["gsap.js","split-text.js",...(showcase?["scroll-trigger.js","flip.js","lenis.js"]:[]),"motion.js"].map(name=>'<script defer src="/cv-assets/'+name+'"></script>').join("");
+  const motion=["gsap.js","split-text.js","scroll-trigger.js","flip.js","lenis.js","motion.js"].map(name=>'<script defer src="/cv-assets/'+name+'"></script>').join("");
   return monoHtml(html)
     .replace(/<html\b([^>]*)>/i,(_,attrs)=>"<html"+attrs+(showcase?' data-motion="showcase"':"")+">")
     // Auth pages (welcome.html) run under a nonce-only policy, so they skip the inline boot line.
