@@ -274,35 +274,6 @@
     }
     const mm = gsap.matchMedia();
     mm.add("(min-width: 900px)", () => {
-      // 1. How it works: the section pins; the steps travel past the fixed visual, which the page script
-      //    already updates from the steps' positions (so the visual, icon and progress line follow).
-      const flow = document.querySelector("#flow .flow");
-      const steps = flow?.querySelector(".flow-steps");
-      let relaying = false;
-      if (flow && steps) {
-        flow.classList.add("op-pinned-flow");
-        const travel = () => Math.max(0, steps.offsetHeight - innerHeight * 0.42);
-        gsap.to(steps, {y: () => -travel(), ease: "none", scrollTrigger: {
-          trigger: flow.closest("section") || flow, start: "top " + HEAD, end: () => "+=" + travel(), pin: true, scrub: 0.6, invalidateOnRefresh: true,
-          onUpdate: () => { if (relaying) return; relaying = true; dispatchEvent(new Event("scroll")); relaying = false; },
-        }});
-        const visual = flow.querySelector(".flow-visual");
-        if (visual) gsap.fromTo(visual, {scale: 0.9, rotationY: -14, transformPerspective: 1200},
-          {scale: 1, rotationY: 0, ease: "none", scrollTrigger: {trigger: flow, start: "top 95%", end: "top 40%", scrub: 0.6}});
-      }
-      // 2. Live demos as a deck: each card pins once it is fully in view, and the next one slides over it
-      //    while it sinks back.
-      const deck = [...document.querySelectorAll(".op-deck > section")];
-      deck.forEach((card, i) => {
-        const next = deck[i + 1];
-        card.style.zIndex = String(i + 1);
-        if (!next) return;
-        const tall = () => card.offsetHeight > innerHeight - HEAD - 24;
-        ST.create({trigger: card, start: () => tall() ? "bottom bottom" : "top " + (HEAD + 16),
-          endTrigger: next, end: () => "top " + (HEAD + 16), pin: true, pinSpacing: false, invalidateOnRefresh: true});
-        gsap.to(card, {scale: 0.94, opacity: 0.5, transformOrigin: "50% 0%", ease: "none",
-          scrollTrigger: {trigger: next, start: "top bottom", end: "top " + (HEAD + 16), scrub: true}});
-      });
       // 3. Workspace tools: the section pins and the cards scroll past sideways.
       const hs = document.querySelector(".op-hscroll");
       const track = hs?.querySelector(".features");
@@ -315,9 +286,7 @@
           scrollTrigger: {trigger: hs, start: "top 90%", end: "top " + HEAD, scrub: 0.6}});
       }
       return () => {
-        document.querySelector(".op-pinned-flow")?.classList.remove("op-pinned-flow");
         document.querySelector(".op-h-on")?.classList.remove("op-h-on");
-        deck.forEach(c => { c.style.zIndex = ""; });
       };
     });
     rail();
@@ -362,7 +331,7 @@
       const leave = {trigger: reel, start: "top top", end: "bottom top", scrub: 0.6};
       if (view) gsap.fromTo(view, {rotationX: 0, scale: 1, opacity: 1}, {rotationX: 22, scale: 0.78, opacity: 0.15, yPercent: 8,
         transformPerspective: 1400, transformOrigin: "50% 0%", ease: "none", scrollTrigger: leave});
-      if (copy) gsap.fromTo(copy, {y: 0, opacity: 1}, {y: -120, opacity: 0, ease: "none", scrollTrigger: {...leave, end: "60% top"}});
+      if (copy) gsap.fromTo(copy, {opacity: 1}, {opacity: 0, ease: "none", scrollTrigger: {...leave, end: "45% top"}});
     }
     return;
     const STAGES = "main :is(.console,.board,.tool-guide,.markets,.plans,.pricing-grid,.next-steps,.launch-grid,.track-grid), .final";
