@@ -1314,7 +1314,7 @@ $("ats-optimize").onclick = async () => {
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
     let result=planAtsTarget(original,job,options);
     status.textContent="Reviewing résumé wording in every visible section for your "+target+"% target…";
-    let fixes=[], limitMessage="";
+    let fixes=[], limitMessage="", aiSkipped=false;
     try {
       const plannedReport=result.doc===original ? report :
         displayedAtsReport(result.doc,job,{sourceCv:cv,measuredPages:result.pages});
@@ -1325,14 +1325,8 @@ $("ats-optimize").onclick = async () => {
     } catch(error) {
       if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
       if(error.code==="AI_DAILY_LIMIT")limitMessage=error.message;
-      else{
-        status.replaceChildren("The AI review couldn't run this time. Nothing was changed. ",
-          button("Retry",()=>{
-            if(current()) return $("ats-optimize").onclick();
-            status.textContent="Your inputs changed. Run optimization for the current target.";
-          },"ghost"));
-        return;
-      }
+      // Without the AI wording review, the CV-backed edits planned above still apply, so the target is always optimized.
+      else aiSkipped=true;
     }
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
     if(fixes.length && (includeAll || result.score<target)){
@@ -1354,6 +1348,12 @@ $("ats-optimize").onclick = async () => {
         for(const fix of fixes){const doc=fix.apply(result.doc);if(doc)accept(doc,[fix.label]);}
       }
     }
+    if(includeAll && result.applied.length && result.score>target){
+      // "Include all" adds every CV-backed keyword. When that overshoots the requested number, use the
+      // smallest set of the same edits that still reaches it, so each target gives its own result.
+      const targeted=planAtsTarget(original,job,{...options,includeAll:false,agentFixes:fixes});
+      if(targeted.applied.length && targeted.score>=target && targeted.score<result.score)result=targeted;
+    }
     if (result.applied.length) {
       result.doc.settings.atsTarget=target;
       applyOptimizedResume(result.doc);
@@ -1368,9 +1368,17 @@ $("ats-optimize").onclick = async () => {
       (actual===report.score ? "The résumé already exceeds your target." : "Target exceeded.") :
       missing.length ? "The "+target+"% target needs more evidence from your CV." :
         "The résumé still falls short of your "+target+"% target.";
+    const limits=gap>0 ? updated.categories.filter(c=>c.id!=="keywords" && c.score<1 && (updated.hasJob || !c.needsJob))
+      .sort((a,b)=>b.weight*(1-b.score)-a.weight*(1-a.score)).slice(0,3)
+      .map(c=>c.label+" ("+c.detail+", up to "+Math.max(1,Math.round(c.weight*(1-c.score)))+" points)") : [];
     status.textContent=movement+(limitMessage ? (result.applied.length?"Applied the changes supported by your CV. ":"")+limitMessage : outcome)+(missing.length ?
       " Not in your CV: "+missing.join(", ")+". Add any that reflect your experience." : "")+
-      (leftOut.length ? " Supported terms still missing from the résumé: "+leftOut.join(", ")+".": "");
+      (leftOut.length ? " Supported terms still missing from the résumé: "+leftOut.join(", ")+".": "")+
+      (limits.length ? " To go higher yourself: "+limits.join("; ")+"." : "");
+    if(aiSkipped){
+      status.append(" The AI wording review was unavailable, so only edits taken directly from your CV were used. ",
+        button("Retry with AI review",()=>$("ats-optimize").onclick(),"ghost"));
+    }
   } catch {
     status.textContent="The optimizer could not finish checking this résumé. Please try again.";
   } finally {sheet.remove();optimizingTarget=false;renderAts(updated);}
