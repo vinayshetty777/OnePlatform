@@ -100,3 +100,23 @@ main.studio .editor-tabs>*{border-radius:var(--ds-pill)!important}
 .preview-pane :is(.toolbar,.resume-toolbar) :is(button,a,summary),.preview-pane>button.ghost{border-radius:var(--ds-pill)!important;font-family:var(--ds-text)!important;font-weight:600!important}
 :is(.desk-tabs,.preview-modes,.seg,.status-switch,.switcher),:is(.desk-tabs,.status-switch,.switcher)>:is(a,button),.desk-tabs .op-pill,.status-switch .op-pill{border-radius:var(--ds-pill)!important}
 .op-header #op-account-menu .op-profile[aria-current=page]{background:var(--ds-ink)!important;color:#fff!important}
+
+/* ---------- One accent: green, for the main action and for good scores ----------
+   #15803d on white is 5.0:1 and white on #15803d is 5.0:1 (WCAG AA). Everything else stays black, white and grey. */
+:root{--ds-accent:#15803d;--ds-accent-hover:#166534;--ds-accent-soft:#e7f4ec;--ds-accent-ink:#14532d}
+/* Main actions */
+:is(.cta:not(.ghost,.text),.primary,.reel-actions .cta,form button[type=submit]:not(.ghost,.secondary,.link,.op-raw)):not(:disabled):not(:is(.doc,.paper,.sheet,.preview-pane) *){
+  background:var(--ds-accent)!important;border-color:var(--ds-accent)!important;color:#fff!important}
+:is(.cta:not(.ghost,.text),.primary,.reel-actions .cta,form button[type=submit]:not(.ghost,.secondary,.link,.op-raw)):not(:disabled):not(:is(.doc,.paper,.sheet,.preview-pane) *):hover{
+  background:var(--ds-accent-hover)!important;border-color:var(--ds-accent-hover)!important;box-shadow:0 14px 30px -14px rgb(21 128 61 / .6)!important}
+.cta:not(.ghost,.text) span,.reel-actions .cta span{color:#fff!important}
+/* Scores and match levels */
+.ats-number.ok{color:var(--ds-accent)!important}
+.ats-fill.ok{background:var(--ds-accent)!important}
+.fit.high{background:var(--ds-accent-soft)!important;color:var(--ds-accent-ink)!important;box-shadow:inset 0 0 0 1px rgb(21 128 61 / .25)}
+.tag.g{background:var(--ds-accent-soft)!important;color:var(--ds-accent-ink)!important}
+.kw.hit{background:var(--ds-accent-soft)!important;color:var(--ds-accent-ink)!important}
+.toggle input:checked+.sw{background:var(--ds-accent)!important}
+.bar .fill{background:var(--ds-accent)!important}
+.fill-meter .fill:not(.over){background:var(--ds-accent)!important}
+.op-header .op-tools .op-pill{background:var(--ds-ink)!important}
