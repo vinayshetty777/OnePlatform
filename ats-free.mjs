@@ -1,3 +1,4 @@
+import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {connectAtsHandoff} from "/cv-assets/ats-handoff.js";
 import {freeDisplayScore} from "/cv-assets/ats-rules.js";
 import {readFile} from "/cv-assets/ats-upload.js";
@@ -9,7 +10,11 @@ function update(){
   $("run").disabled=busy || remaining===0 || remaining===null;
   if(remaining!==null)$("balance").textContent=remaining+" of 3 free checks remaining";
 }
-let scored=null;
+let scored=null, reading=null;
+$("file").onchange=()=>{
+  reading=readCvUpload($("file"),$("file").files[0],readFile);
+  reading.catch(()=>{}); // The shared dropzone reports the parse failure.
+};
 function changed(){
   scored=null;
   attempt=crypto.randomUUID();
@@ -56,7 +61,7 @@ document.querySelector("form").onsubmit=e=>{
   run(async()=>{
     if(!$("link-box").hidden && (!imported || imported!==$("url").value.trim()))await loadPosting();
     $("message").textContent="Checking your résumé…";
-    const {text,facts,portrait}=await readFile($("file").files[0]);
+    const {text,facts,portrait}=await (reading || readCvUpload($("file"),$("file").files[0],readFile));
     const data=await request("/api/ats-score",{id:attempt,resume:text,facts,job:$("jd").value});
     scored={text,portrait,job:$("jd").value,url:$("link-box").hidden?"":imported,unreadablePages:facts.unreadablePages};
     remaining=data.remaining;

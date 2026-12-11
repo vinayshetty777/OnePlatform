@@ -20,9 +20,9 @@ __PLATFORM_MENU__
         <button type="button" role="tab" id="editor-tab-review" aria-controls="editor-tools-review" aria-selected="false" tabindex="-1"><i aria-hidden="true" class="tab-check"></i>Review</button>
       </div>
     </div>
-    <details class="pane-section" id="letter-draft">
+    <details class="pane-section" id="letter-draft" open>
       <summary>Generate a cover letter</summary>
-      <label>Upload your résumé<input id="cv-file" type="file" accept=".pdf,.docx,.txt"></label>
+      __CV_UPLOAD_cv-file__
       <button id="use-saved" type="button" class="ghost">Use my saved résumé</button>
       <label id="project-source" hidden>Use résumé and posting from a saved project<select id="letter-project"><option value="">Select a project</option></select></label>
       <a href="/cover-letter?standalone=1">Open my standalone letter editor</a>

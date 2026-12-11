@@ -1,3 +1,4 @@
+import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {downloadDocumentPdf} from "/cv-assets/document-download.mjs";
 import {documentLanguage,bindLanguagePicker} from "./document-language.mjs";
 import {
@@ -442,7 +443,7 @@ $("cv-file").onchange = async event => {
   $("generate").disabled = true;
   $("cv-file").disabled = true;
   try {
-    const document=await extractCvDocument(file);
+    const document=await readCvUpload(event.target,file,extractCvDocument);
     $("cv-text").value=document.text;
     sourcePortrait=document.portrait;renderGallery();
     draftStatus($("cv-text").value.trim() ? (sourcePortrait?"Résumé and profile photo loaded.":"Résumé loaded.") : "No readable text found. Paste your résumé below.");

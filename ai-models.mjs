@@ -18,12 +18,18 @@ const coreLanguages = new Set(["en","de","fr","es","nl","it","pl","pt"]);
 const setting = value => typeof value==="string" ? value.trim() : "";
 const key = name => name.toUpperCase().replace(/[^A-Z0-9]+/g,"_");
 
+function positiveInteger(value,fallback){
+  const number=Number(value);
+  return Number.isSafeInteger(number) && number>0?number:fallback;
+}
+
 function difficulty(ctx,task){
+  const {env={}}=ctx;
   if(ctx.retry)return "manual_retry";
   if(ctx.cvLength>12000)return "long_cv";
   if(ctx.postingLength>8000)return "long_posting";
-  if(task!=="ats_review" && ctx.units?.length>4)return "large_section";
-  if(ctx.units?.some(unit=>(unit.source?.length || 0)>400))return "long_unit";
+  if(task!=="ats_review" && ctx.units?.length>positiveInteger(env.AI_ESCALATE_UNITS,10))return "large_section";
+  if(ctx.units?.some(unit=>(unit.source?.length || 0)>positiveInteger(env.AI_ESCALATE_UNIT_CHARS,900)))return "long_unit";
   const language=setting(ctx.language).toLowerCase().split("-")[0];
   if(language && !["auto","original","und"].includes(language) && !coreLanguages.has(language))return "non_core_language";
   return "";
@@ -39,7 +45,7 @@ export function routeModel(task,ctx={}){
   if(["section","section_edits"].includes(task) && ctx.units?.length!==1 && ["experience","projects"].includes(ctx.type))
     base=env.AI_TIER_SECTION_EDITS==="STANDARD"?"STANDARD":"PREMIUM";
   const reason=task==="resume_edit_evidence" && ctx.atsOptimization?"":
-    previous?(previous.escalated?"":requestedReason):difficulty(ctx,task);
+    previous?(previous.escalated?"":requestedReason):ctx.skipDifficulty?"":difficulty(ctx,task);
   const index=AI_TIERS.indexOf(previous?.tier || base);
   if(previous && (!reason || index>=AI_TIERS.length-1))return null;
   const escalate=Boolean(reason && index<AI_TIERS.length-1);
@@ -131,10 +137,12 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
       if(!slot.active && !slot.queue.length)slots.delete(tier);
     }
   }
-  async function run(task,ctx,{request,signal,deadline=Infinity,onEscalate=()=>{},modelKey=model=>model,attemptLimit=Infinity,preferFallback=false}){
+  async function run(task,ctx,{request,signal,deadline=Infinity,onEscalate=()=>{},modelKey=model=>model,attemptLimit=Infinity,preferFallback=false,assess}){
     let route=routeModel(task,ctx);
     if(!route)throw new ModelUnavailable("AI task is disabled or has no model.");
     let remainingAttempts=attemptLimit;
+    let priorQualityResult;
+    let steppedBack=false;
     while(route){
       if(route.reason)onEscalate(route);
       const {env={}}=ctx;
@@ -156,31 +164,56 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
         const candidateDeadline=deadline-Math.max(0,fallbackWindow);
         for(let attempt=0;attempt<2;attempt++){
           if(signal?.aborted)throw signal.reason;
-          if(deadline<=now())throw new DOMException("Drafting deadline reached","TimeoutError");
+          if(deadline<=now()){
+            if(priorQualityResult)return priorQualityResult.value;
+            throw new DOMException("Drafting deadline reached","TimeoutError");
+          }
           const current={...route,model,fallbackUsed:model!==route.model,queuedAt:now()};
+          let assessing=false;
           try{
             if(remainingAttempts<=0)throw last;
             const remaining=candidateDeadline-now();
             if(remaining<=0)break;
             remainingAttempts--;
             const queueSignal=Number.isFinite(remaining)?AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(Math.ceil(remaining))]):signal;
-            const result=await queued(current.tier,cap,queueSignal,()=>{
+            let result=await queued(current.tier,cap,queueSignal,()=>{
               const timeLeft=candidateDeadline-now();
               const retryWindow=hasFallback && attempt===0 && timeLeft<current.timeoutMs+2500?Math.min(2500,timeLeft/3):0;
               return request(current,Math.min(current.timeoutMs,timeLeft-retryWindow),queueSignal);
             });
+            if(!result.issue && assess){
+              assessing=true;
+              result=await assess(result.value,current);
+              assessing=false;
+            }
             if(!result.issue)return result.value;
             nextRoute=remainingAttempts>0?routeModel(task,{...ctx,previous:route,reason:result.issue}):null;
-            if(!nextRoute && result.issue==="quality")return result.value;
-            if(!nextRoute)return null;
+            if(result.issue==="quality")priorQualityResult={value:result.value};
+            if(!nextRoute)return priorQualityResult?priorQualityResult.value:null;
             break;
           }catch(error){
             if(signal?.aborted)throw signal.reason;
+            if(assessing || error.name==="UsageLimitError"){
+              if(priorQualityResult)return priorQualityResult.value;
+              if(assessing)throw error;
+            }
+            if(error.name==="UsageLimitError" && error.tier===route.tier && route.escalated){
+              if(!steppedBack && ["long_cv","long_posting","large_section","long_unit","non_core_language","manual_retry"].includes(route.reason)){
+                const original=routeModel(task,{...ctx,skipDifficulty:true});
+                if(original && original.tier!==route.tier){
+                  nextRoute={...original,escalated:true};steppedBack=true;remainingAttempts++;
+                  break;
+                }
+              }
+            }
             const timeout=error.name==="TimeoutError";
             if(!timeout && ![429,500,502,503,504].includes(error.status) && !(error.status>=500))throw error;
             last=error;
             if(!error.skipCircuit)failure(identity);
-            if(remainingAttempts<=0)throw error;
+            if(remainingAttempts<=0){
+              if(priorQualityResult)return priorQualityResult.value;
+              throw error;
+            }
             const delay=Math.max(retryAfterMs(error.retryAfter,now()),error.status===429?200*2**attempt*(.5+random()):0);
             const retry=attempt===0 && (timeout || error.status===429) && !circuitOpen(identity) &&
               now()+delay<candidateDeadline;
@@ -192,7 +225,10 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
         }
         if(nextRoute)break;
       }
-      if(!nextRoute)throw last;
+      if(!nextRoute){
+        if(priorQualityResult)return priorQualityResult.value;
+        throw last;
+      }
       route=nextRoute;
     }
   }

@@ -3,6 +3,8 @@ import {reserveCall,throttledAlert} from "./service-ops.mjs";
 
 const runner=createModelRunner();
 const supportsNone=/^(?:gpt-6(?:\.1-(?:terra|sol)|-luna)|gpt-5\.4(?:-(?:nano|mini))?)(?:-|$)/;
+const isLuna=model=>/^gpt-6-luna(?:-|$)/.test(model);
+const structuredOutputLimits={resume_import:14000,translate:5000,translation:5000,interview:5000,resume_edit_evidence:3200};
 const supportsLow=model=>supportsNone.test(model) || /^gpt-6\.2-(?:sol|astra)(?:-|$)/.test(model);
 
 export function draftingProvider(env,choice){
@@ -35,18 +37,25 @@ export function defaultDraftModel(env){
   return (env.DRAFT_PROVIDER || "ollama")==="ollama"?env.OLLAMA_MODEL || "qwen3:1.7b":env.MODEL_API_MODEL;
 }
 
-function payloadFor(provider,route,name,schema,messages,budget){
+function payloadFor(provider,route,name,schema,messages,budget,jsonMode=false){
   const {model,type,openai}=provider;
-  const maxTokens=budget ?? route.maxTokens;
+  const ceiling=structuredOutputLimits[route.task] ?? route.maxTokens;
+  const maxTokens=openai && isLuna(model)?Math.min(budget ?? route.maxTokens,ceiling):budget ?? route.maxTokens;
   if(type==="anthropic")return {model,max_tokens:maxTokens,system:messages[0].content,messages:messages.slice(1),
     tools:[{name,description:"Return the requested structured result.",input_schema:schema}],tool_choice:{type:"tool",name}};
   const settings=type==="api"?
-    {response_format:{type:"json_schema",json_schema:{name,strict:true,schema}},[openai?"max_completion_tokens":"max_tokens"]:maxTokens}:
+    {response_format:jsonMode?{type:"json_object"}:{type:"json_schema",json_schema:{name,strict:true,schema}},[openai?"max_completion_tokens":"max_tokens"]:maxTokens}:
     {think:false,format:schema,options:{temperature:0,num_predict:maxTokens,...(route.task==="interview" && {num_ctx:16384})}};
-  const effort=route.tier==="PREMIUM" && route.task!=="cover_letter"?(supportsLow(model)?"low":null):(supportsNone.test(model)?"none":null);
+  const effort=isLuna(model)?"none":route.tier==="PREMIUM" && route.task!=="cover_letter"?(supportsLow(model)?"low":null):(supportsNone.test(model)?"none":null);
   const reasoning=openai && effort?{reasoning_effort:effort}:{};
   const temperature=openai && (effort==="none" || /^(?:gpt-4|gpt-3\.5)/.test(model))?{temperature:0}:{};
   return {model,...settings,messages,stream:false,...(openai?{store:false,...reasoning,...temperature}:{})};
+}
+
+async function rejectedStructuredOutput(response){
+  if(![400,422].includes(response.status))return false;
+  const {error}=await response.json().catch(()=>({}));
+  return error?.param==="response_format" || /json_schema|structured outputs|response_format/i.test(error?.message || "");
 }
 
 function unpack(provider,response){
@@ -55,10 +64,10 @@ function unpack(provider,response){
   return JSON.parse(content);
 }
 
-export async function completeDraft(env,{task,name=task,schema,messages,budget,context={},deadline,signal,buildId,quality,onSuccess,attemptLimit,preferFallback}){
+export async function completeDraft(env,{task,name=task,schema,messages,budget,context={},deadline,signal,buildId,quality,assess,onSuccess,attemptLimit,preferFallback}){
   const defaultModel=defaultDraftModel(env);
   return runner.run(task,{env,defaultModel,...context},{
-    signal,deadline:deadline ?? Date.now()+75000,attemptLimit,preferFallback,
+    signal,deadline:deadline ?? Date.now()+75000,attemptLimit,preferFallback,assess,
     modelKey:model=>{
       const provider=providerChoice(env,model);
       return provider?.model?provider.url+"#"+provider.model:model;
@@ -68,44 +77,55 @@ export async function completeDraft(env,{task,name=task,schema,messages,budget,c
       if(timeoutMs<=0)throw new DOMException("Drafting deadline reached","TimeoutError");
       const provider=providerChoice(env,route.model);
       if(!provider?.model){const error=new ModelUnavailable("The model provider is not configured.");error.skipCircuit=true;throw error;}
-      await reserveCall(env,"ai",route.tier);
       const timeout=AbortSignal.timeout(Math.ceil(timeoutMs));
       const headers={"Content-Type":"application/json",...(provider.type==="anthropic"?
         {"x-api-key":provider.token,"anthropic-version":"2023-06-01"}:provider.token?{Authorization:"Bearer "+provider.token}:{})};
-      let raw,value,status="ok";
-      try{
-        const response=await fetch(provider.url,{method:"POST",redirect:"error",headers,
-          signal:AbortSignal.any([timeout,...(queueSignal?[queueSignal]:[])]),
-          body:JSON.stringify(payloadFor(provider,route,name,schema,messages,budget))});
-        if(!response.ok)throw new ModelUnavailable("Drafting provider returned HTTP "+response.status,response.status,response.headers.get("Retry-After"));
-        try{raw=await response.json();value=unpack(provider,raw);}
-        catch(error){if(timeout.aborted || queueSignal?.aborted)throw error;}
-        if(!conformsToSchema(value,schema)){
-          status="schema";
-          return {issue:"schema_validation"};
+      const send=async(jsonMode)=>{
+        await reserveCall(env,"ai",route.tier);
+        const started=Date.now();
+        let raw,value,status="ok";
+        try{
+          const response=await fetch(provider.url,{method:"POST",redirect:"error",headers,
+            signal:AbortSignal.any([timeout,...(queueSignal?[queueSignal]:[])]),
+            body:JSON.stringify(payloadFor(provider,route,name,schema,jsonMode?[...messages,{role:"user",content:"Return only a JSON object conforming to this schema: "+JSON.stringify(schema)}]:messages,budget,jsonMode))});
+          if(!jsonMode && provider.openai && isLuna(provider.model) && await rejectedStructuredOutput(response)){
+            status="schema_format_rejected";
+            return {retryJson:true};
+          }
+          if(!response.ok)throw new ModelUnavailable("Drafting provider returned HTTP "+response.status,response.status,response.headers.get("Retry-After"));
+          try{raw=await response.json();value=unpack(provider,raw);}
+          catch(error){if(timeout.aborted || queueSignal?.aborted)throw error;}
+          if(!conformsToSchema(value,schema)){
+            status="schema";
+            return {issue:jsonMode?"quality":"schema_validation"};
+          }
+          if(quality && !quality(value)){status="quality";return {value,issue:"quality"};}
+          onSuccess?.({...route,model:provider.model});
+          return {value};
+        }catch(error){
+          if(timeout.aborted || queueSignal?.reason?.name==="TimeoutError"){
+            status="timeout";throw new DOMException("Drafting model timed out","TimeoutError");
+          }
+          status=error.status?"http_"+error.status:"failed";
+          if(error instanceof TypeError && !queueSignal?.aborted)throw new ModelUnavailable("Could not reach the drafting model.");
+          throw error;
+        }finally{
+          if(env.OPS_MONITORING==="1"){
+            const usage=raw?.usage || {};
+            const settings={inputTokens:usage.prompt_tokens ?? (usage.input_tokens==null?undefined:usage.input_tokens+
+              (usage.cache_read_input_tokens || 0)+(usage.cache_creation_input_tokens || 0)) ?? raw?.prompt_eval_count ?? null,
+              outputTokens:usage.completion_tokens ?? usage.output_tokens ?? raw?.eval_count ?? null,
+              cachedInputTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? null};
+            const row={buildId,stage:name,task:route.task,tier:route.tier,model:provider.model,
+              escalated:route.escalated,fallbackUsed:route.fallbackUsed,elapsedMs:Date.now()-started,status,...settings,
+              ...(Array.isArray(value?.edits) && {proposedIds:value.edits.map(edit=>edit?.id).filter(Number.isInteger)}),
+              estimatedCostUsd:tokenCost(env,provider.model,settings)};
+            await recordAttempt(env,row);
+          }
         }
-        if(quality && !quality(value)){status="quality";return {value,issue:"quality"};}
-        onSuccess?.({...route,model:provider.model});
-        return {value};
-      }catch(error){
-        if(timeout.aborted || queueSignal?.reason?.name==="TimeoutError"){
-          status="timeout";throw new DOMException("Drafting model timed out","TimeoutError");
-        }
-        status=error.status?"http_"+error.status:"failed";
-        if(error instanceof TypeError && !queueSignal?.aborted)throw new ModelUnavailable("Could not reach the drafting model.");
-        throw error;
-      }finally{
-        if(env.OPS_MONITORING==="1"){
-          const usage=raw?.usage || {};
-          const settings={inputTokens:usage.prompt_tokens ?? (usage.input_tokens==null?undefined:usage.input_tokens+
-            (usage.cache_read_input_tokens || 0)+(usage.cache_creation_input_tokens || 0)) ?? raw?.prompt_eval_count ?? null,
-            outputTokens:usage.completion_tokens ?? usage.output_tokens ?? raw?.eval_count ?? null,
-            cachedInputTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? null};
-          await recordAttempt(env,{buildId,stage:name,tier:route.tier,model:provider.model,
-            escalated:route.escalated,fallbackUsed:route.fallbackUsed,elapsedMs:Date.now()-route.queuedAt,status,...settings,
-            estimatedCostUsd:tokenCost(env,provider.model,settings)});
-        }
-      }
+      };
+      const result=await send(false);
+      return result.retryJson?send(true):result;
     }
   });
 }
@@ -114,9 +134,9 @@ async function recordAttempt(env,row){
   console.log(JSON.stringify({event:"resume_edit_tokens",...row}));
   if(!env.DB)return;
   try{
-    await env.DB.prepare("INSERT INTO ai_model_attempts(at,build_id,tier,model,escalated,fallback,elapsed_ms,failed,input_tokens,output_tokens,cached_tokens,cost_usd) VALUES(unixepoch(),?,?,?,?,?,?,?,?,?,?,?)")
+    await env.DB.prepare("INSERT INTO ai_model_attempts(at,build_id,tier,model,escalated,fallback,elapsed_ms,failed,input_tokens,output_tokens,cached_tokens,cost_usd,task) VALUES(unixepoch(),?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(row.buildId || null,row.tier,row.model,Number(row.escalated),Number(row.fallbackUsed),row.elapsedMs,
-        Number(row.status!=="ok" && row.status!=="quality"),row.inputTokens,row.outputTokens,row.cachedInputTokens,row.estimatedCostUsd).run();
+        Number(row.status!=="ok" && row.status!=="quality"),row.inputTokens,row.outputTokens,row.cachedInputTokens,row.estimatedCostUsd,row.task).run();
   }catch{console.error("Could not store model attempt telemetry");}
 }
 

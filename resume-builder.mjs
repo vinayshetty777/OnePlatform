@@ -1,3 +1,4 @@
+import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {detectLanguage,marketDocumentDefaults} from "/cv-assets/global-language.mjs";
 import {bindLanguagePicker} from "./document-language.mjs";
 import {certificateUrl,supportedIssuer,readCertificateImage} from "./certificate-images.mjs";
@@ -1387,7 +1388,7 @@ $("ats-undo").onclick = () => {
   $("ats-undo").hidden = true;
   $("project-name").value = activeProject;
   $("ats-status").textContent = "Last change undone." +
-    (createdProject ? " The project “" + createdProject + "” stays saved; open it from My résumé projects." : "");
+    (createdProject ? " The project “" + createdProject + "” stays saved; open it from Projects." : "");
   rebuildAll();
   scheduleProjectSave(true);
 };
@@ -1761,7 +1762,7 @@ async function readCvFile(event) {
   input.disabled = true;
   status.textContent = "Reading your CV…";
   try {
-    const document=await extractCvDocument(file);
+    const document=await readCvUpload(input,file,extractCvDocument);
     const text=decodeCvEntities(document.text).trim();
     if (!text) throw Error("No selectable text found. Paste your CV text instead.");
     uploadPortrait=["germany","at","ch"].includes(accountCountry)?document.portrait:"";
@@ -1800,7 +1801,7 @@ $("cv-text").addEventListener("input",()=>{
   if(!$("cv-text").value.trim())uploadPortrait="";
   imported.reset();
   showSourceMatch();showDetectedTitle();
-  if ($("cv-text").value.trim().length>=80) showSample(true);
+  if (isBlank(resume) && $("cv-text").value.trim().length>=80) showSample(true);
   displayExample();
 });
 
@@ -2224,6 +2225,7 @@ async function buildFromSource() {
   }
   status.classList.add("build-result");
   status.replaceChildren(...resultRows);
+  $("build-next").hidden=false;
 }
 
 $("add-section").onclick = () => {
@@ -2253,6 +2255,34 @@ $("job").oninput = event => {
 // and the editing panels stay collapsed until a resume is built. /resume-builder is the manual editor, with the
 // build panel collapsed.
 const buildPanel = $("build").closest("details");
+function toggleToolbarMenu(button,open) {
+  button.setAttribute("aria-expanded",String(open));
+  $(button.getAttribute("aria-controls")).hidden=!open;
+}
+const toolbarMenus=["download-menu","adjust-menu"].map($);
+for(const button of toolbarMenus){
+  const menu=$(button.getAttribute("aria-controls"));
+  button.onclick=()=>{
+    const open=menu.hidden;
+    toolbarMenus.forEach(other=>toggleToolbarMenu(other,false));
+    toggleToolbarMenu(button,open);
+  };
+  document.addEventListener("click",event=>{
+    if(!button.parentElement.contains(event.target))toggleToolbarMenu(button,false);
+  });
+  button.parentElement.addEventListener("keydown",event=>{
+    if(event.key!=="Escape" || menu.hidden)return;
+    toggleToolbarMenu(button,false);
+    button.focus();
+  });
+}
+$("show-projects").onclick=()=>$("projects-drawer").showModal();
+$("close-projects").onclick=()=>$("projects-drawer").close();
+if(location.pathname==="/resume-builder"){
+  const prep=$("prep-from-resume");
+  document.querySelector(".resume-toolbar").after(prep);
+  prep.classList.add("no-print");
+}
 
 function setupEditorNavigation() {
   const nav=$("enhance-editor-nav"), pane=nav.parentElement;
@@ -2367,6 +2397,7 @@ function rebuildAll() {
   $("ats-exact").removeAttribute("aria-invalid");
   $("ats-applied").hidden=true;
   $("edit-built-resume").hidden=$("edit-built-headline").hidden=isBlank(resume);
+  $("build-next").hidden=!resume.builtFor;
   renderChanges();
   syncLayoutControls();
 
@@ -2504,7 +2535,10 @@ async function tailorExisting(status) {
     (aiSummary ? aiSummary + " " : "") + $("page-meta").textContent;
   const retries=h("div");status.append(retries);renderBuildRetries(retries,jobText,choice);
 }
-const projectStatus = message => { $("project-status").textContent = message; };
+const projectStatus = message => {
+  $("project-status").textContent = message;
+  if(!$("projects-drawer").open)$("notice").textContent=message;
+};
 
 // What a project stores: the résumé, the CV it came from and the job description it was tailored to.
 function projectPayload() {
@@ -2632,7 +2666,7 @@ async function openProjectCover() {
   if (!name) return;
   location.href = "/cover-letter?" + new URLSearchParams({project:name,workspace:"1",from:"resume"});
 }
-$("cover-from-project").onclick=()=>openProjectCover();
+$("cover-from-project").onclick=$("build-cover").onclick=()=>openProjectCover();
 document.querySelector('.op-header a[href="/cover-letter"]')?.addEventListener("click",event=>{
   if(event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !activeProject || !resume.builtFor)return;
   event.preventDefault();
@@ -2728,6 +2762,7 @@ $("open-project").onclick = async (event, skipConfirm = false, signal) => {
     rebuildAll();
   
     projectStatus("Project opened.");
+    $("projects-drawer").close();
     if(applicationProject===name && (fromJobSearch || !resume.builtFor)){
       editorNav?.select("setup");
       const panel=$("build-panel");

@@ -54,7 +54,14 @@ async function reserveAiCall(env,tier){
     "INSERT INTO service_usage(day,service,calls) SELECT date('now'),name,1 FROM budgets WHERE NOT EXISTS ("+
     "SELECT 1 FROM budgets b LEFT JOIN service_usage u ON u.day=date('now') AND u.service=b.name WHERE COALESCE(u.calls,0)>=b.cap) "+
     "ON CONFLICT(day,service) DO UPDATE SET calls=calls+1 RETURNING service,calls").bind(...budgets.flat()).all();
-  if(!rows.results.length)throw new UsageLimitError("ai");
+  if(!rows.results.length){
+    const tierBudget=budgets.find(([name])=>name==="ai:tier:"+tier);
+    if(tierBudget){
+      const used=await env.DB.prepare("SELECT calls FROM service_usage WHERE day=date('now') AND service=?").bind(tierBudget[0]).first();
+      if((used?.calls || 0)>=tierBudget[1])throw new UsageLimitError("ai",tier);
+    }
+    throw new UsageLimitError("ai");
+  }
   for(const [name,cap] of budgets){
     if(name!=="ai" && name!=="ai:tier:"+tier)continue;
     const calls=rows.results.find(row=>row.service===name)?.calls;
@@ -66,7 +73,7 @@ async function reserveAiCall(env,tier){
 }
 
 export class UsageLimitError extends Error {
-  constructor(service){super("Daily "+service+" provider limit reached");this.name="UsageLimitError";}
+  constructor(service,tier){super("Daily "+service+" provider limit reached");this.name="UsageLimitError";this.tier=tier;}
 }
 
 export async function flushAlerts(env,send) {

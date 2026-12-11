@@ -1,0 +1,92 @@
+[
+  {
+    "role": "Finance Analyst",
+    "posting": "Finance Analyst\nRequired experience: Monthly management reporting, variance analysis and Excel.",
+    "bullets": [
+      "Used Excel reports for the reconciliation of ledger totals.",
+      "Analysed the differences between the budget and actual spending for three departments.",
+      "Worked with budget holders to explain monthly spending changes."
+    ]
+  },
+  {
+    "role": "QA Engineer",
+    "posting": "QA Engineer\nRequired experience: Regression testing, defect reporting, automated checks and Jenkins.",
+    "bullets": [
+      "Ran the existing test cases again after each release to find recurring errors.",
+      "Used Jenkins to execute automated tests after each deployment.",
+      "Documented defects with steps to reproduce and shared them with engineers."
+    ]
+  },
+  {
+    "role": "Data Analyst",
+    "posting": "Data Analyst\nRequired experience: Data quality checks, dashboards, SQL and stakeholder reporting.",
+    "bullets": [
+      "Built dashboards in SQL to show daily sales by store.",
+      "Checked data for missing values and duplicate entries in monthly reports.",
+      "Shared weekly performance reports with product managers."
+    ]
+  },
+  {
+    "role": "Operations Coordinator",
+    "posting": "Operations Coordinator\nRequired experience: Inventory tracking, supplier coordination and order fulfilment.",
+    "bullets": [
+      "Used a spreadsheet to track what stock was available across two warehouses.",
+      "Worked with suppliers to confirm delivery dates and quantities.",
+      "Prepared orders for dispatch and checked the packing lists."
+    ]
+  },
+  {
+    "role": "Marketing Analyst",
+    "posting": "Marketing Analyst\nRequired experience: Campaign reporting, A/B testing and budget analysis.",
+    "bullets": [
+      "Compared two versions of an email and reported a rise in open rate from 18% to 23%.",
+      "Built weekly reports on how each paid campaign performed.",
+      "Reviewed paid campaign spending against the monthly budget."
+    ]
+  },
+  {
+    "role": "Support Specialist",
+    "posting": "Support Specialist\nRequired experience: Ticket triage, technical documentation and customer support.",
+    "bullets": [
+      "Sorted incoming customer tickets by priority and team.",
+      "Wrote steps for resolving common account access problems.",
+      "Answered customer questions through email and live chat."
+    ]
+  },
+  {
+    "role": "Data Engineer",
+    "posting": "Data Engineer\nRequired experience: Data pipelines, scheduled data loads, Postgres and monitoring.",
+    "bullets": [
+      "Built Python scripts that moved billing records into Postgres every night.",
+      "Set up alerts for failures in the data loads.",
+      "Documented how operators could restart an incomplete load."
+    ]
+  },
+  {
+    "role": "Site Engineer",
+    "posting": "Site Engineer\nRequired experience: Site inspections, progress reports and quantity checks.",
+    "bullets": [
+      "Inspected work completed onsite against the approved drawings.",
+      "Prepared weekly reports describing progress on the building site.",
+      "Checked the quantities in subcontractor invoices against site records."
+    ]
+  },
+  {
+    "role": "Product Designer",
+    "posting": "Product Designer\nRequired experience: Usability testing, design systems and accessibility.",
+    "bullets": [
+      "Observed five participants completing a checkout task and recorded where they had trouble.",
+      "Maintained reusable form components and their design documentation.",
+      "Checked keyboard navigation for two product forms."
+    ]
+  },
+  {
+    "role": "Project Coordinator",
+    "posting": "Project Coordinator\nRequired experience: Project schedules, risk tracking, and stakeholder updates.",
+    "bullets": [
+      "Updated schedules with planned and actual task completion dates.",
+      "Recorded new risks and followed up with the people assigned to them.",
+      "Sent weekly updates to project sponsors about completed and delayed work."
+    ]
+  }
+]

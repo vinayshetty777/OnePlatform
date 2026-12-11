@@ -616,12 +616,12 @@ async function pdfPortrait(page,pdfjs){
 }
 
 export async function extractCvDocument(file,options={}){
-  let portrait="";
-  const text=await extractCvText(file,{...options,onPortrait:value=>{portrait=value;}});
-  return {text,portrait};
+  let portrait="",pages;
+  const text=await extractCvText(file,{...options,onPortrait:value=>{portrait=value;},onPages:value=>{pages=value;}});
+  return {text,portrait,pages};
 }
 
-export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
+export async function extractCvText(file,{allowScan=false,onPortrait,onPages}={}) {
   if (!file || !file.size || file.size > 5 * 1024 * 1024) throw Error("Choose a non-empty file up to 5 MB.");
   if (/\.txt$/i.test(file.name)) return cleanCvText(await file.text());
   if (/\.docx$/i.test(file.name)) {
@@ -675,6 +675,7 @@ export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
     try {
       const pdf = await task.promise;
       if (pdf.numPages > 4) throw Error("Choose a PDF with up to 4 pages.");
+      onPages?.(pdf.numPages);
       const pages = [], contacts = new Set();
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
@@ -700,7 +701,7 @@ export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
 
 // ---------- Small screens ----------
 // The A4 or Letter sheet is wider than a phone. Each sheet is scaled down to fit its container (fitToPages measures
-// at the real size), and a floating button jumps between the editor and the preview, which are stacked.
+// at the real size). A button below the editor takes readers to the stacked preview.
 function scaleSheet(wrap) {
   const sheet = wrap.querySelector(".sheet");
   if (!sheet || !sheet.offsetWidth || !wrap.clientWidth) return;
@@ -779,17 +780,13 @@ if (typeof ResizeObserver === "function" && typeof document !== "undefined") {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "mobile-jump no-print";
-    const label = () => {
-      const previewTop = preview.getBoundingClientRect().top;
-      button.textContent = previewTop < innerHeight * 0.5 ? "Back to editor" : "See preview";
+    button.textContent="See preview";
+    preview.tabIndex=-1;
+    button.onclick=()=>{
+      preview.focus({preventScroll:true});
+      preview.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});
     };
-    button.onclick = () => {
-      const toPreview = preview.getBoundingClientRect().top >= innerHeight * 0.5;
-      (toPreview ? preview : editor).scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start"});
-    };
-    addEventListener("scroll", label, {passive: true});
-    label();
-    document.body.append(button);
+    editor.append(button);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", jump); else jump();
 }
@@ -823,7 +820,7 @@ export function editorNavigation(nav,groups,h){
       tool.name="enhance-tools-"+key;
       panel.append(tool);
     }
-    pane.append(panel);
+    pane.insertBefore(panel,pane.querySelector(":scope > .mobile-jump"));
     tab.onclick=()=>select(key,{fromTabs:true});
   }
   nav.querySelector('[role="tablist"]').onkeydown=event=>{

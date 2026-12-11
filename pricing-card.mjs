@@ -1,13 +1,14 @@
-export function formatMarketMoney(market,currency,minorUnits){
+export function formatMarketMoney(market,currency,minorUnits,displayLocale){
   const locale=({IN:"en-IN",DE:"de-DE",US:"en-US",GB:"en-GB",AU:"en-AU"})[market] || "en-IE";
-  const amount=new Intl.NumberFormat(locale,{style:"currency",currency,minimumFractionDigits:currency==="INR"?0:2}).format(minorUnits/100);
-  return market==="AU"?amount.replace(/^\$/,"A$"):amount;
+  const formatter=new Intl.NumberFormat(displayLocale || locale,{style:"currency",currency,minimumFractionDigits:currency==="INR"?0:2});
+  if(market!=="AU")return formatter.format(minorUnits/100);
+  return formatter.formatToParts(minorUnits/100).map(part=>part.type==="currency"?"A$":part.value).join("");
 }
 // Both the public offer and checkout compare terms against the current local one-month pass.
-export function priceCard(plan, offers, checkout = false) {
+export function priceCard(plan, offers, checkout = false, displayLocale) {
   const {market, currency, amount, months} = plan;
   const locale = market === "IN" ? "en-IN" : ({DE:"de-DE",US:"en-US",GB:"en-GB",AU:"en-AU"})[market] || "en-IE";
-  const money = minorUnits=>formatMarketMoney(market,currency,minorUnits);
+  const money = minorUnits=>formatMarketMoney(market,currency,minorUnits,displayLocale);
   const monthlyPlan = offers.find(p => p.market === market && p.currency === currency && p.months === 1);
   const comparisonTotal = (monthlyPlan?.amount ?? 0) * months;
   const savings = comparisonTotal - amount;

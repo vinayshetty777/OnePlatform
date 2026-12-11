@@ -36,7 +36,7 @@ with worker() as (base,db),sync_playwright() as pw:
     expect(page.locator("#level")).to_have_value("Entry")
     assert "rollback" in page.locator("#jd").input_value()
     assert "f_company=Microsoft" in page.locator("#back-jobs").get_attribute("href")
-    expect(page.locator('#op-main-menu [aria-current="page"]')).to_have_text("Job Search")
+    expect(page.locator('#op-main-menu [aria-current="page"]')).to_have_text("Interview prep")
     page.locator("#build-guide").click()
     expect(page.locator("#prompt")).to_contain_text("schema migration")
     expect(page.locator("#context")).to_contain_text("Microsoft")

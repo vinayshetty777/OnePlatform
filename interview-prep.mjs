@@ -1,9 +1,10 @@
+import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {studioControls,reading,rehearsalTimer} from "/cv-assets/prep-studio.js";
 import {POSTING_LIMIT,projectPosting} from "./posting-context.mjs";
 import {practiceCases,levels,interviewLevel} from "/cv-assets/prep-library.js";
 import {validGuide} from "/cv-assets/interview-contract.mjs";
 import {generatedText} from "./generated-text.mjs";
-import {applicationProject,loadDocument,createSaver,pushRemote,extractCvText} from "/cv-assets/studio-ui.js";
+import {applicationProject,loadDocument,createSaver,pushRemote,extractCvDocument} from "/cv-assets/studio-ui.js";
 import {sources,answerFor,starAnswer} from "/cv-assets/interview-answers.mjs";
 import {detectDomain, keywordMatch, keywordTokens, migrateResume, parseCv, postingCompany, postingTerms, postingTitle, resumeText} from "/cv-assets/studio-core.js";
 
@@ -267,7 +268,7 @@ $("resume-file").onchange=e=>act(async()=>{
   const file=e.target.files[0];if(!file)return;
   try {
     status("Reading résumé…");
-    const text=(await extractCvText(file)).trim();
+    const text=(await readCvUpload(e.target,file,extractCvDocument)).text.trim();
     if(text.length<25)throw Error("Too little readable text. Paste the résumé text below.");
     $("resume").value=text.slice(0,30000);$("source").value="";
     syncSetup();status(text.length>30000?"Loaded the first 30,000 characters. Review the text before building.":"Résumé loaded. Review the text, then build your guide.");

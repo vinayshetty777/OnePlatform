@@ -1,6 +1,7 @@
 import {isAgentTuned,displayedAtsScore,parseCv,postingTitle,atsReport,resumeText,estimatePages,migrateResume} from "/cv-assets/studio-core.js";
 import {connectAtsHandoff} from "/cv-assets/ats-handoff.js";
 import {readFile} from "/cv-assets/ats-upload.js";
+import {clearCvUpload,readCvUpload,showCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -12,8 +13,8 @@ const historyKey = "ats-checker:history:" + storageKey;
 // ---------- Reading the file ----------
 let source = null;   // {file?, doc?, name, facts, text}
 function showFile(name, meta) {
-  $("file-name").textContent = name; $("file-meta").textContent = meta;
-  $("file-chip").hidden = false; $("drop").hidden = true; $("run").disabled = false;
+  if(meta)showCvUpload($("file"),name,meta);
+  $("run").disabled = false;
   $("status").className = "status"; $("status").textContent = "Ready. Add a job posting for the keyword check, or check now.";
 }
 let current=null,sourceVersion=0,importedLink="";
@@ -21,23 +22,22 @@ function clearScores(){
   current=null;
   $("results").hidden=true;
 }
-function clearAnalysis(){
+function clearAnalysis(clearUpload=true){
   clearScores();
   source=null;
-  $("file-chip").hidden=true;
-  $("drop").hidden=false;
+  if(clearUpload)clearCvUpload($("file"));
   $("run").disabled=true;
   return ++sourceVersion;
 }
 async function takeFile(file) {
   if (!file) return;
-  const version=clearAnalysis();
+  const version=clearAnalysis(false);
   $("status").className = "status"; $("status").replaceChildren(el("span", {className: "loading"}, el("i"), "Reading " + file.name + "…"));
   try {
-    const result=await readFile(file);
+    const result=await readCvUpload($("file"),file,readFile);
     if(version!==sourceVersion)return;
     source=result;
-    showFile(file.name, source.facts.type.toUpperCase() + " · " + source.facts.sizeKB + " KB · " + source.facts.pages + " page" + (source.facts.pages === 1 ? "" : "s"));
+    showFile(file.name);
   } catch (error) {
     if(version!==sourceVersion)return;
     source = null; $("status").className = "status err"; $("status").textContent = error.message || "This file could not be read.";
@@ -46,10 +46,6 @@ async function takeFile(file) {
   }
 }
 $("file").addEventListener("change", e => takeFile(e.target.files[0]));
-const drop = $("drop");
-["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => takeFile(e.dataTransfer.files[0]));
 $("file-clear").onclick = () => { clearAnalysis(); $("file").value = ""; $("status").textContent = "Choose a CV to start."; };
 
 $("use-current").onclick = async () => {

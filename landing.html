@@ -20,7 +20,7 @@ h1,h2,h3{letter-spacing:-.03em;line-height:1.08}
 header.top{position:sticky;top:0;z-index:40;backdrop-filter:saturate(1.4) blur(10px);background:#faf8f0d9;border-bottom:1px solid transparent;transition:border-color .2s}
 header.top.scrolled{border-color:var(--line)}
 header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:70px}
-.brand{font-size:21px;font-weight:800;letter-spacing:-.055em;text-decoration:none;display:flex;align-items:center}
+.brand{font-size:21px;font-weight:800;letter-spacing:-.055em;text-decoration:none;display:flex;align-items:center;gap:3px;background:transparent}
 .brand .op-symbol{color:#175443;flex:none;margin-right:0}
 .top nav{display:flex;align-items:center;gap:20px}.top nav a{font-weight:600;text-decoration:none;font-size:15px}.top nav .links a{opacity:.8}.top nav .links a:hover{opacity:1}
 .top nav .links{display:flex;gap:20px}
@@ -236,7 +236,24 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 @media(max-width:760px){.site-footer .footer-columns{grid-template-columns:1fr}.site-footer section+section{padding-top:20px;border-top:1px solid #486b60}}
 .visitor-tools{position:relative}.visitor-tools summary{cursor:pointer;font-size:15px;font-weight:650;list-style:none;padding:.55rem .25rem}.visitor-tools summary::-webkit-details-marker{display:none}.visitor-tools summary::after{content:"▾";margin-left:.3em}
 .visitor-tools>div{position:absolute;top:100%;right:0;min-width:190px;padding:6px;display:grid;border:1px solid #c8d3c7;border-radius:12px;background:#fffef9;box-shadow:0 12px 26px #173a3020}.visitor-tools:not([open])>div{display:none}.visitor-tools>div a{padding:.6em .8em;border-radius:7px}.visitor-tools>div a:is(:hover,:focus-visible){background:#e5efde}
-@media(max-width:580px){.top nav{gap:7px}.visitor-tools>div{right:-55px}.top .wrap{flex-wrap:wrap}}
+@media(max-width:640px){
+  header.top .wrap{position:relative;flex-wrap:wrap}
+  .top nav{margin-inline-start:auto;gap:7px}
+  .visitor-tools{position:static}
+  .visitor-tools>div{inset-inline:12px;min-width:0;max-height:calc(100dvh - 105px);overflow-y:auto;overscroll-behavior:contain}
+}
+@media(max-width:350px){
+  header.top .wrap{padding-inline:10px}
+  .top nav{gap:4px}
+  .top .brand .op-wordmark{font-size:18px}
+  .top nav .cta{padding-inline:9px}
+}
+#tailored-example{scroll-margin-top:6rem}
+:where(a,button,summary,input):focus-visible{outline:3px solid #ae7612;outline-offset:3px}
+@media(max-width:640px){
+  :where(a,button,summary){min-width:44px;min-height:44px}
+  :where(a,summary){display:inline-flex;align-items:center}
+}
 </style></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -244,7 +261,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
   <a class="brand" href="/">__BRAND_MARK__<span class="op-wordmark"><span>One Platform</span><small>for job application</small></span></a>
   <nav aria-label="Visitor navigation">
     <details class="visitor-tools"><summary>Tools</summary><div>
-      <a href="/enhance-cv">Enhance CV</a><a href="/cover-letter">Cover Letter</a><a href="/resume-builder">Fresh Resume Builder</a><a href="/jobs">Job Search</a>
+      <a href="/enhance-cv">Enhance CV</a><a href="/cover-letter">Cover Letter</a><a href="/resume-builder">Write a résumé from scratch</a><a href="/jobs">Job Search</a>
     </div></details>
     <span class="links"><a href="#lab">ATS check</a><a href="#studio">Layouts</a><a href="#tracker">Tracker</a><a href="#plans">Plans</a></span>
     <a href="/login__AUTH_QUERY__">Log in</a><a class="cta dark" href="/register__AUTH_QUERY__">Start free</a>
@@ -259,12 +276,12 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
       <h1 id="hero-title">Give recruiters <em>a reason to <span>call.</span></em></h1>
       <p class="lead">You’ve done work worth talking about. Bring your résumé and a job posting, and put the projects, skills, and results that fit the role right where a recruiter will see them.</p>
       <div class="actions">
-        <a class="cta" href="/register__AUTH_QUERY__">Tailor my résumé <span aria-hidden="true">→</span></a>
-        <a class="text" href="#studio">Explore layouts</a>
+        <a class="cta" href="/register?next=%2Fats-checker">Check my résumé free <span aria-hidden="true">→</span></a>
+        <a class="text" href="#tailored-example">See a tailored example</a>
       </div>
-      <ul class="facts"><li>Choose your document language</li><li>PDF and Word export</li></ul>
+      <p class="facts">3 free ATS checks · 1 free tailored preview · No card needed</p>
     </div>
-    <div class="console" role="region" aria-labelledby="preview-title">
+    <div class="console" id="tailored-example" role="region" aria-labelledby="preview-title">
       <div class="preview-bar">
         <span class="preview-title" id="preview-title">Résumé preview</span>
         <div class="preview-modes" role="group" aria-label="Compare sample résumé versions">
@@ -728,8 +745,10 @@ if (!reduce && matchMedia("(pointer:fine)").matches) document.querySelectorAll("
   m.addEventListener("pointermove", e => { const r = m.getBoundingClientRect(); m.style.transform = "translate(" + ((e.clientX - r.left - r.width / 2) * 0.18) + "px," + ((e.clientY - r.top - r.height / 2) * 0.28) + "px)"; });
   m.addEventListener("pointerleave", () => { m.style.transform = ""; });
 });
-const io = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), {threshold: 0.12});
-document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+if(!reduce){
+  const io = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), {threshold:0.12});
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+}
 const WORDS = ["tailored", "ATS-ready", "on one page", "in Word too", "tracked"];
 let w = 0;
 if (!reduce) setInterval(() => { w = (w + 1) % WORDS.length; $("typed").textContent = WORDS[w]; }, 2200);

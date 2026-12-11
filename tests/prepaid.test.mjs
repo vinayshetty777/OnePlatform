@@ -51,7 +51,7 @@ test("slow-build alerts allow one event per account per rolling ten minutes",asy
 test("build metrics aggregate cost and tier alerts use a rolling p95 and error rate",async()=>{
   const {db,env}=setup();
   env.OPS_MONITORING="1";
-  const insert=db.prepare("INSERT INTO ai_model_attempts VALUES(unixepoch(),?,?,?,?,?,?,?,?,?,?,?)");
+  const insert=db.prepare("INSERT INTO ai_model_attempts(at,build_id,tier,model,escalated,fallback,elapsed_ms,failed,input_tokens,output_tokens,cached_tokens,cost_usd) VALUES(unixepoch(),?,?,?,?,?,?,?,?,?,?,?)");
   insert.run("one","FAST","review",0,0,500,0,100,20,0,.001);
   insert.run("one","STANDARD","editor",1,1,16000,1,200,30,10,.002);
   const rolled=await buildModelStats(env,"one");
@@ -390,7 +390,7 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
 
 test("Free only scores three times, including simultaneous requests",async()=>{
   const {request}=setup();
-  for(const [path,name] of [["/resume-builder","Fresh Resume Builder"],["/enhance-cv","Enhance CV"],["/cover-letter","Cover Letter"],["/jobs","Job Search"],["/india","Job Search"]]){
+  for(const [path,name] of [["/resume-builder","Write a résumé from scratch"],["/enhance-cv","Enhance CV"],["/cover-letter","Cover Letter"],["/jobs","Job Search"],["/india","Job Search"]]){
     const response=await request(path);assert.equal(response.status,200);
     const content=await response.text();assert.ok(content.includes('<p class="guide-name">'+name+'</p>'));
     assert.match(content,/One pass for all Pro tools/);assert.doesNotMatch(content,/id="job-search"|id="cv-text"/);
@@ -686,7 +686,7 @@ test("the 60-line import and six-edit review receive their full task budgets",as
   assert.equal(edited.status,200);
   assert.equal((await edited.json()).edits.length,6);
   assert.deepEqual(calls,[["resume_import","middle-fixture",5400],["section_edits","budget-fixture",1670],
-    ["resume_edit_evidence","middle-fixture",1370]]);
+    ["resume_edit_evidence","fast-fixture",1370]]);
 });
 
 test("fast sections accept an 11-second evidence review and use the review model only for evidence",{timeout:20000},async t=>{
@@ -862,4 +862,37 @@ test("a link-only listing retains the imported requirements and employer for eve
   assert.equal(unlinked.descriptionLength,pasted.length);
   await request("/api/application",{title,url,description:"Different role and description."});
   assert.deepEqual((await (await request(projectUrl)).json()).posting,posting);
+});
+
+test("a section rejected by evidence is redrafted once, and model costs are grouped by task",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",OPS_MONITORING:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",
+    MODEL_API_MODEL:"gpt-6.1-terra",AI_MODEL_STANDARD:"gpt-6-luna",AI_MODEL_PREMIUM:"gpt-6.1-terra",
+    AI_REVIEW_MODEL:"gpt-5.4-nano",AI_TIER_SECTION_EDITS:"STANDARD",
+    AI_PRICE_GPT_6_LUNA_IN:"0.1",AI_PRICE_GPT_6_LUNA_OUT:"0.5",
+    AI_PRICE_GPT_6_1_TERRA_IN:"1",AI_PRICE_GPT_6_1_TERRA_OUT:"5"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const source="Used SQL reports for the reconciliation of ledger totals.";
+  const accepted="Reconciled ledger totals using SQL reports.";
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(_url,options)=>{
+    const payload=JSON.parse(options.body),name=payload.response_format.json_schema.name;
+    const input=JSON.parse(payload.messages[1].content);
+    calls.push([name,payload.model]);
+    const data=name==="section_edits"?{edits:[{id:0,text:payload.model==="gpt-6-luna"?"Led the reconciliation of ledger totals.":accepted}]}:
+      {edits:[{id:0,quote:source,claimsSupported:input.edits[0].text===accepted,actionPreserved:input.edits[0].text===accepted,
+        noNewFirstPerson:true,benefit:"clearer_outcome",evidence:"reconciliation of ledger totals"}]};
+    return Response.json({choices:[{message:{content:JSON.stringify(data)}}],usage:{prompt_tokens:100,completion_tokens:10}});
+  });
+  const result=await request("/api/draft",{kind:"section",fast:true,focus:"relevance",type:"experience",heading:"Experience",
+    alignment:"Main column",language:"en",job:"Maintain finance reports.",units:[{id:0,field:"bullets",source,context:"Finance Analyst"}]});
+  assert.equal(result.status,200);
+  assert.deepEqual((await result.json()).edits.map(edit=>edit.text),[accepted]);
+  assert.deepEqual(calls,[["section_edits","gpt-6-luna"],["resume_edit_evidence","gpt-5.4-nano"],
+    ["section_edits","gpt-6.1-terra"],["resume_edit_evidence","gpt-5.4-nano"]]);
+  const query=readFileSync(new URL("../scripts/ai-model-cost.sql",import.meta.url),"utf8");
+  const premium=db.prepare(query).all().find(row=>row.tier==="PREMIUM");
+  assert.deepEqual([premium.task,premium.calls,premium.estimated_cost_usd,premium.escalated_pct,premium.fallback_pct],
+    ["section_edits",1,.00015,100,0]);
 });

@@ -425,9 +425,21 @@ function publicPricingPage(body){
   return response;
 }
 
-function entryPage(next,country) {
+function displayLocale(req) {
+  const values=(req.headers.get("Accept-Language") || "").split(",").slice(0,12);
+  const preferred=values.map(value=>{
+    const [tag,weight]=value.trim().split(";");
+    const quality=weight===undefined?1:Number(weight.trim().replace(/^q=/i,""));
+    return {tag,quality};
+  }).filter(({quality})=>quality>0 && quality<=1).sort((a,b)=>b.quality-a.quality);
+  for(const {tag} of preferred){
+    try{if(Intl.NumberFormat.supportedLocalesOf(tag).length)return tag;}catch{ /* Try the next preference. */ }
+  }
+}
+
+function entryPage(next,country,locale) {
   const query = next ? "?" + new URLSearchParams({next}) : "";
-  return publicPricingPage(LANDING_PAGE.replaceAll("__AUTH_QUERY__", () => escapeHtml(query)).replace("__REGIONAL_PRICING__",()=>renderPricing(country)));
+  return publicPricingPage(LANDING_PAGE.replaceAll("__AUTH_QUERY__", () => escapeHtml(query)).replace("__REGIONAL_PRICING__",()=>renderPricing(country,{locale})));
 }
 
 async function meteredJson(env,service,url,options){
@@ -1702,9 +1714,9 @@ async function generateDocuments(input,req,env){
     units:input.units,retry:input.manualRetry===true && input.reviewDraft===undefined,atsOptimization:kind==="ats_review",
     automaticCover:kind==="cover_letter" && input.automatic===true};
   const atsDeadlines=kind==="ats_review"?atsReviewDeadlines({...context,env:draftEnv,defaultModel:defaultDraftModel(draftEnv)}):null;
-  async function completion(name,schema,instruction,data,budget,{prefix="",quality,units,language,task=name,deadline,attemptLimit,preferFallback}={}){
+  async function completion(name,schema,instruction,data,budget,{prefix="",quality,assess,units,language,task=name,deadline,attemptLimit,preferFallback}={}){
     const messages=[{role:"system",content:[instruction,proseInstruction,prefix].filter(Boolean).join("\n")},{role:"user",content:JSON.stringify(data)}];
-    return completeDraft(draftEnv,{task,name,schema,messages,budget,buildId,signal:req.signal,quality,attemptLimit,preferFallback,
+    return completeDraft(draftEnv,{task,name,schema,messages,budget,buildId,signal:req.signal,quality,assess,attemptLimit,preferFallback,
       context:{...context,...(units && {units}),...(language && {language})},
       deadline:deadline ?? (fast?sectionDeadline-(name==="resume_edit_evidence"?0:sectionReviewTime):
         atsDeadlines?.[name==="resume_edit_evidence"?"review":"draft"])});
@@ -1751,7 +1763,7 @@ async function generateDocuments(input,req,env){
         ...(retry && {feedback:"The previous review omitted or duplicated these IDs. Return exactly one entry for each one."}),
         ...(sectionReview && {job:input.job})},
       Math.min(3200,350+edits.length*170),{prefix:editorialStyle(language,type),language,
-        ...(retry && {attemptLimit:1}),quality:retry?undefined:value=>!(value.edits.length===edits.length && edits.every(edit=>{
+        ...(retry && {attemptLimit:1}),quality:retry || sectionReview?undefined:value=>!(value.edits.length===edits.length && edits.every(edit=>{
           const unit=units.find(row=>row.id===edit.id),verdicts=value.edits.filter(row=>row.id===edit.id);
           return verdicts.length===1 && verdicts[0].quote.trim() && unit?.source.includes(verdicts[0].quote.trim()) &&
             (failedChecks(unit,edit,verdicts[0]).length || sectionReview && !benefitFor(unit,edit,verdicts[0]));
@@ -1865,20 +1877,28 @@ async function generateDocuments(input,req,env){
       (fast?SectionAgent.fastEditorInstruction(input.type,focus):SectionAgent.editorInstruction(focus,input.type));
     const budget=fast?Math.min(2200,350+input.units.length*220):Math.min(8000,400+input.units.length*80+block.wordBudget*3);
     const proposed=new Set();
+    const assessSection=async(draft,route)=>{
+      if(!SectionAgent.validChangedUnits(draft?.edits,input.units))return {issue:"schema_validation"};
+      if(route?.reason==="quality"){
+        rejectionNotes.length=0;unitReasons.clear();proposed.clear();
+      }
+      const edits=draft.edits.filter(edit=>edit.text.trim()!==input.units[edit.id].source.trim());
+      for(const edit of edits)proposed.add(edit.id);
+      if(env.AI_EDIT_EVIDENCE!=="1")
+        return {value:{edits:edits.map(edit=>({...edit,quote:input.units[edit.id].source}))}};
+      const reviewed=await reviewEdits({edits},input.units,language,input.type);
+      const accepted=SectionAgent.reviewSectionEdits({...input,language},{edits:reviewed.edits},undefined,reviewed.benefits);
+      const inconclusive=edits.some(({id})=>["missing_or_duplicate_verdict","unmatched_source_quote"].includes(unitReasons.get(id)));
+      return {value:reviewed,...(edits.length && !accepted.edits.length && !inconclusive && {issue:"quality"})};
+    };
     const propose=async repair=>{
       if(!repair){
-        const draft=input.reviewDraft===undefined?
-          await completion("section_edits",SectionAgent.changedUnitsSchema,instruction,{focus,...block},budget,{prefix:editorialStyle(language,input.type)}):
-          {edits:input.reviewDraft};
-        if(!SectionAgent.validChangedUnits(draft?.edits,input.units)){
-          if(fast)throw Error("Incomplete section response.");
-          return null;
-        }
-        const result={edits:draft.edits.filter(edit=>edit.text.trim()!==input.units[edit.id].source.trim()).map(({id,text})=>({id,text}))};
-        if(fast)for(const edit of result.edits)if(input.units[edit.id] && edit.text?.trim()!==input.units[edit.id].source.trim())proposed.add(edit.id);
-        if(!fast && env.AI_EDIT_EVIDENCE!=="1")
-          return {edits:result.edits.map(edit=>({...edit,quote:input.units[edit.id].source}))};
-        return reviewEdits(result,input.units,language,input.type);
+        const reviewed=input.reviewDraft===undefined?
+          await completion("section_edits",SectionAgent.changedUnitsSchema,instruction,{focus,...block},budget,
+            {prefix:editorialStyle(language,input.type),assess:assessSection}):
+          (await assessSection({edits:input.reviewDraft})).value;
+        if(!reviewed && fast)throw Error("Incomplete section response.");
+        return reviewed;
       }
       if(fast && sectionDeadline-Date.now()<7000)return {edits:[]};
       const unit=SectionAgent.repairUnit({...block,language});
@@ -3271,7 +3291,7 @@ export default {
     }
     if(path==="/support" && req.method==="GET"){
       const user=await currentUser(req,env);
-      return html(user.id ? SUPPORT_PAGE : SUPPORT_PAGE.replace(/(<div id="op-account-menu" class="op-user">).*?<\/div>/, '$1<a class="op-profile" href="/login?next=/support">Log in</a></div>').replace('href="/home"','href="/"'));
+      return html(user.id ? SUPPORT_PAGE : SUPPORT_PAGE.replace(/(<div id="op-account-menu">).*?<\/div>/, '$1<a class="op-profile" href="/login?next=/support">Log in</a></div>').replace('href="/home"','href="/"'));
     }
     if(path==="/api/support" && req.method==="POST")return contactSupport(req,env);
     if(path==="/privacy" && req.method==="GET"){
@@ -3328,11 +3348,11 @@ export default {
           const workspace=countryPage?PAGE:tool==="/cover-letter"?COVER_LETTER_PAGE:RESUME_BUILDER_PAGE;
           return html(workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
         }
-        const intro=renderOverview(tool,{country:account?account.country:previewCountry(req),signedIn:Boolean(account)});
+        const intro=renderOverview(tool,{country:account?account.country:previewCountry(req),signedIn:Boolean(account),locale:displayLocale(req)});
         let page=TOOL_OVERVIEW_PAGE.replace("__TOOL_NAME__",overviewTitle(tool)).replace("__TOOL_OVERVIEW__",()=>intro);
         if(!account){
           const target=new URLSearchParams({next:safeSearchPath(path+url.search,url.origin)||tool});
-          page=page.replace(/(<div id="op-account-menu" class="op-user">).*?<\/div>/,()=>`<div id="op-account-menu" class="op-user"><a class="op-profile" href="/login?${escapeHtml(target.toString())}">Log in</a><a class="op-profile" href="/register?${escapeHtml(target.toString())}">Register</a></div>`).replace('href="/home"','href="/"');
+          page=page.replace(/(<div id="op-account-menu">).*?<\/div>/,()=>`<div id="op-account-menu"><a class="op-profile" href="/login?${escapeHtml(target.toString())}">Log in</a><a class="op-profile" href="/register?${escapeHtml(target.toString())}">Register</a></div>`).replace('href="/home"','href="/"');
         }else page=page.replace('<span id="account"></span>',()=>'<span id="account">'+escapeHtml(account.display_name)+'</span>');
         return account?html(page):publicPricingPage(page);
       }
@@ -3377,7 +3397,7 @@ export default {
         const pass=until>Date.now()?'<p class="pass-status">Pro pass ends '+new Intl.DateTimeFormat("en",{dateStyle:"long",timeZone:"UTC"}).format(until)+' (UTC) · <a href="/plans?extend=1">Extend pass</a></p>':"";
         return html(HOME_PAGE.replace("__PASS_STATUS__",pass).replace("__SEARCH_COUNTRIES__",()=>options).replaceAll("__DEFAULT_JOB_PATH__","/"+account.country));
       }
-      if (req.method === "GET" && path === "/") return account ? navigation(url,"/home") : entryPage(next,previewCountry(req));
+      if (req.method === "GET" && path === "/") return account ? navigation(url,"/home") : entryPage(next,previewCountry(req),displayLocale(req));
       if (req.method === "GET" && ["/login","/register"].includes(path)) {
         return account ? navigation(url,"/home") :
           emailPage(req,env,path.slice(1),next);

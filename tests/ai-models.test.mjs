@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {UsageLimitError} from "../service-ops.mjs";
 import {test} from "node:test";
 import {atsReviewDeadlines,conformsToSchema,createModelRunner,ModelUnavailable,retryAfterMs,routeModel,tokenCost} from "../ai-models.mjs";
 import {completeDraft} from "../ai-drafting.mjs";
@@ -50,10 +52,10 @@ test("only evidence review inherits AI_REVIEW_MODEL when FAST is unset",()=>{
     AI_MODEL_RESUME_EDIT_EVIDENCE:"task-specific"}}),["FAST","task-specific"]);
 });
 
-test("long inputs, six units, other languages and manual retries escalate at most once",()=>{
+test("exceptional inputs, other languages and manual retries escalate at most once",()=>{
   for(const [context,reason] of [[{cvLength:12001},"long_cv"],[{postingLength:8001},"long_posting"],
-    [{units:Array.from({length:6},()=>({source:"One"}))},"large_section"],
-    [{units:[{source:"x".repeat(401)}]},"long_unit"],[{language:"ja"},"non_core_language"],[{retry:true},"manual_retry"]]){
+    [{units:Array.from({length:11},()=>({source:"One"}))},"large_section"],
+    [{units:[{source:"x".repeat(901)}]},"long_unit"],[{language:"ja"},"non_core_language"],[{retry:true},"manual_retry"]]){
     const route=routeModel("section_plan",{...ctx,...context});
     assert.deepEqual([route.tier,route.reason,route.escalated],["STANDARD",reason,true]);
     assert.equal(routeModel("section_plan",{...ctx,previous:route,reason:"schema_validation"}),null);
@@ -203,4 +205,87 @@ test("the configured Anthropic fallback uses a forced structured tool and its ow
     schema:{type:"object",properties:{text:{type:"string"}},required:["text"]}});
   assert.deepEqual(result,{text:"Structured response"});
   assert.deepEqual(calls,["anthropic-test-primary","synthetic-claude"]);
+});
+
+const production=JSON.parse(readFileSync(new URL("../wrangler.production.jsonc",import.meta.url),"utf8").replace(/^\s*\/\/.*$/gm,"")).vars;
+
+test("production sends ordinary sections and automatic letters to Luna",()=>{
+  const units=Array.from({length:12},()=>({source:"Standard experience bullet."}));
+  for(const task of ["section","section_edits"]){
+    for(const type of ["experience","projects"]){
+      assert.deepEqual(resolved(task,{env:production,type,units:units.slice(0,6)}),["STANDARD","gpt-6-luna"]);
+      assert.deepEqual(resolved(task,{env:production,type,units}),["PREMIUM","gpt-6.1-terra"]);
+    }
+  }
+  for(const task of ["section_plan","posting_keywords","posting_company","posting_title","posting_extraction",
+    "language_detection","metadata_cleanup","cover_review","target_language_check","gender_tag_cleanup"]){
+    const route=routeModel(task,{env:production});
+    assert.deepEqual([route.tier,route.model,route.fallbacks],["FAST","gpt-6-luna",["gpt-5.4-nano"]]);
+  }
+  assert.deepEqual(resolved("resume_edit_evidence",{env:production}),["FAST","gpt-5.4-nano"]);
+  for(const task of ["resume_import","translate","ats_review","bullets","summary","cover_block"])
+    assert.deepEqual(resolved(task,{env:production}),["STANDARD","gpt-6-luna"]);
+  assert.deepEqual(resolved("cover_letter",{env:production,automaticCover:true}),["STANDARD","gpt-6-luna"]);
+  assert.deepEqual(resolved("cover_letter",{env:production}),["PREMIUM","gpt-6.1-terra"]);
+  assert.deepEqual(resolved("interview",{env:production}),["PREMIUM","gpt-6.1-terra"]);
+  assert.equal(routeModel("section",{env:{...production,AI_ESCALATE_UNITS:"4"},units:units.slice(0,6)}).reason,"large_section");
+  assert.equal(routeModel("section",{env:{...production,AI_ESCALATE_UNIT_CHARS:"50"},units:[{source:"x".repeat(51)}]}).reason,"long_unit");
+});
+
+test("section quality gets one Terra try and a capped Premium tier keeps the Standard result",async()=>{
+  for(const capped of [false,true]){
+    const calls=[];
+    const result=await createModelRunner().run("section_edits",{env:production},{
+      request:async route=>{
+        calls.push(route.model);
+        if(route.tier==="PREMIUM" && capped)throw new UsageLimitError("ai","PREMIUM");
+        return {value:route.tier,issue:"quality"};
+      }
+    });
+    assert.deepEqual(calls,["gpt-6-luna","gpt-6.1-terra"]);
+    assert.equal(result,capped?"STANDARD":"PREMIUM");
+  }
+});
+
+test("a section started on Premium can use Standard when only the Premium quota is full",async()=>{
+  const calls=[];
+  const value=await createModelRunner().run("section",{env:production,units:Array.from({length:12},()=>({}))},{
+    request:async route=>{
+      calls.push(route.tier);
+      if(route.tier==="PREMIUM")throw new UsageLimitError("ai","PREMIUM");
+      return {value:"standard result"};
+    },
+  });
+  assert.equal(value,"standard result");
+  assert.deepEqual(calls,["PREMIUM","STANDARD"]);
+});
+
+test("Luna uses its tier token cap, JSON compatibility mode only when required, and mini on a 503",async t=>{
+  const settings={...production,DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",
+    AI_DAILY_CALL_LIMIT:"",AI_DAILY_LIMIT_STANDARD:"",AI_DAILY_LIMIT_PREMIUM:"",OPS_MONITORING:"0"};
+  const calls=[];
+  const schema={type:"object",properties:{text:{type:"string"}},required:["text"]};
+  let offline=false,malformed=false;
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    const payload=JSON.parse(body);
+    calls.push(payload);
+    if(payload.model==="gpt-6-luna"){
+      assert.equal(payload.reasoning_effort,"none");
+      assert.equal(payload.max_completion_tokens,1200);
+      if(offline)return new Response(null,{status:503});
+      if(payload.response_format.type==="json_schema")
+        return Response.json({error:{param:"response_format",message:"json_schema unsupported"}},{status:400});
+      if(malformed)return Response.json({choices:[{message:{content:'{"text":123}'}}]});
+    }
+    return Response.json({choices:[{message:{content:'{"text":"ok"}'}}]});
+  });
+  const draft=()=>completeDraft(settings,{task:"section_edits",messages:[{role:"system",content:"Write."},{role:"user",content:"CV"}],schema,budget:1700});
+  assert.deepEqual(await draft(),{text:"ok"});
+  assert.deepEqual(calls.splice(0).map(call=>call.response_format.type),["json_schema","json_object"]);
+  malformed=true;
+  assert.deepEqual(await draft(),{text:"ok"});
+  assert.deepEqual(calls.splice(0).map(call=>call.model),["gpt-6-luna","gpt-6-luna","gpt-6.1-terra"]);
+  offline=true;
+  assert.deepEqual(await draft(),{text:"ok"});
+  assert.deepEqual(calls.map(call=>call.model),["gpt-6-luna","gpt-5.4-mini"]);
 });

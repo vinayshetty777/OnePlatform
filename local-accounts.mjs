@@ -37,6 +37,8 @@ export function localAccounts() {
     db.exec(readFileSync(new URL("./drizzle/0027_prepaid_charged_amount.sql",import.meta.url),"utf8"));
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_model_attempts'").get())
     db.exec(readFileSync(new URL("./drizzle/0028_ai_model_attempts.sql",import.meta.url),"utf8"));
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('ai_model_attempts') WHERE name='task'").get())
+    db.exec(readFileSync(new URL("./drizzle/0031_ai_model_attempt_tasks.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0029_job_sources.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0030_job_discovery.sql",import.meta.url),"utf8"));
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");

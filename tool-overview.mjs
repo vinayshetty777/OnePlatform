@@ -1,6 +1,7 @@
 import {markets,offersForMarket,marketForCountry} from "./prepaid.mjs";
 import {countryNames} from "./countries.mjs";
 import {priceCard} from "./pricing-card.mjs";
+import {cvUpload} from "./cv-upload.mjs";
 
 // Example copy belongs to the public preview. The editor loads the user's documents separately.
 const tools={
@@ -23,7 +24,7 @@ const tools={
     ]
   },
   "/resume-builder":{
-    name:"Fresh Resume Builder",tone:"blue",headline:"Build your résumé from a blank page.",
+    name:"Write a résumé from scratch",tone:"blue",headline:"Build your résumé from a blank page.",
     description:"Start with a template and add your experience, education and skills. Rearrange the sections, preview the layout, and export your finished résumé.",
     example:"Sample layout",views:["One column","Two columns"],initial:0,
     samples:["one","two"].map(layout=>'<small>Résumé layout</small><strong>Alex Morgan</strong><div class="guide-columns '+layout+'"><div><b>Experience</b><p>Project coordinator<br>Planning and delivery</p></div><div><b>Skills</b><p>Scheduling<br>Reporting</p></div></div>')
@@ -52,7 +53,7 @@ function radioGroup(label,id,values,selected){
   ).join("")}</fieldset>`;
 }
 
-export function renderPricing(country,{signedIn=false}={}){
+export function renderPricing(country,{signedIn=false,locale}={}){
   const market=country?marketForCountry(country):"INTL";
   const listing=offersForMarket(market);
   const name=countryNames[country] || markets.INTL.name;
@@ -65,22 +66,35 @@ export function renderPricing(country,{signedIn=false}={}){
   let cards='<p>Pro pricing is currently unavailable for your selected country.</p>';
   if(listing.length){
     cards=`<div class="guide-prices" data-market="${market}">${listing.map(plan=>{
-      return `<article class="guide-plan">${priceCard(plan,listing).details}
+      return `<article class="guide-plan">${priceCard(plan,listing,false,locale).details}
         <a class="guide-action" href="/plans?market=${market}&amp;months=${plan.months}" aria-label="Review ${plan.months}-month plan in ${name}">Review plan <span aria-hidden="true">↗</span></a></article>`;
     }).join("")}</div>`;
   }
   return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all Pro tools</h2>
-    <p>Enhance CV, Cover Letter, Fresh Resume Builder, Job Search and Interview Studio are included. ${listing.some(plan=>plan.months>1)?"Savings are compared with buying one-month passes for the same period.":""}</p></div>
+    <p>Enhance CV, Cover Letter, Write a résumé from scratch, Job Search and Interview prep are included. ${listing.some(plan=>plan.months>1)?"Savings are compared with buying one-month passes for the same period.":""}</p></div>
     ${selector}</div>${cards}</section>`;
 }
 
-export function renderOverview(path,{country,signedIn}){
+export function renderOverview(path,{country,signedIn,locale}){
   const tool=tools[path];
-  const preview=path!=="/enhance-cv"?"":signedIn?'<section><h2>Preview one tailored résumé</h2><form id="preview-build"><label>Upload CV <input type="file" accept=".pdf,.docx,.txt" required></label><p>Use a text PDF, including a LinkedIn export, DOCX or TXT. Scanned PDFs need text recognition first.</p><label>Job link <input type="url" name="url"></label><details><summary>Paste the job description</summary><textarea name="job"></textarea></details><button>Build preview</button></form><p id="preview-message" role="status"></p><article id="free-result"></article><a hidden id="preview-upgrade" href="/plans">Unlock PDF download with Pro</a></section><script type="module" src="/cv-assets/preview-build.js"></script>':'<a href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>';
+  const freePreview=path==="/enhance-cv" && signedIn;
+  const preview=freePreview?`<section class="free-preview-form"><h1>Preview one tailored résumé</h1>
+    <form id="preview-build">
+      <fieldset><legend>1. Upload CV</legend>${cvUpload("preview-file",{required:true})}
+        <p class="guide-hint">Use a text PDF, including a LinkedIn export. Scanned PDFs need text recognition first.</p></fieldset>
+      <fieldset><legend>2. Job link or description</legend>
+        <label for="preview-url">Job link</label><input id="preview-url" type="url" name="url" placeholder="https://…">
+        <label for="preview-job">Paste the job description</label><textarea id="preview-job" name="job" rows="4"></textarea></fieldset>
+      <fieldset><legend>3. Build preview</legend><button type="submit">Build preview</button></fieldset>
+    </form><p id="preview-message" role="status"></p><article id="free-result"></article>
+    <a hidden id="preview-upgrade" href="/plans">Unlock PDF download with Pro</a></section>
+    <script type="module" src="/cv-assets/preview-build.js"></script>`:
+    path==="/enhance-cv"?'<a href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>':"";
+  const heroHeading=freePreview?"h2":"h1";
   const hero=`<div class="guide-hero"><div class="guide-intro"><p class="guide-name">${tool.name}</p>
-    <h1>${tool.headline}</h1><p>${tool.description}</p></div>
+    <${heroHeading}>${tool.headline}</${heroHeading}><p>${tool.description}</p></div>
     <div class="guide-example"><div class="guide-example-head"><span>${tool.example}</span>
     ${radioGroup(tool.example+" view","sample",tool.views.map((v,i)=>[String(i),v]),String(tool.initial))}</div>
     ${tool.samples.map((s,i)=>`<div class="guide-paper" data-sample="${i}">${s}</div>`).join("")}</div></div>`;
-  return `<section class="tool-guide" data-tone="${tool.tone}">${preview}${hero}${renderPricing(country,{signedIn})}</section>`;
+  return `<section class="tool-guide" data-tone="${tool.tone}">${freePreview?`<div class="free-preview-layout">${preview}${hero}</div>`:preview+hero}${renderPricing(country,{signedIn,locale})}</section>`;
 }
