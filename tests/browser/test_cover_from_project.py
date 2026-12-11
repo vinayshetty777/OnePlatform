@@ -22,6 +22,7 @@ with sync_playwright() as p:
     page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
     page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build").click(); page.wait_for_timeout(1800)
     page.get_by_label("Location").first.fill("Hamburg, Germany"); page.wait_for_timeout(300)
+    page.locator("#show-projects").click()
     page.locator("#cover-from-project").click()
     page.wait_for_url("**/cover-letter*", timeout=15000)
     page.locator("#generate").evaluate("b=>b.closest('details').open=true")

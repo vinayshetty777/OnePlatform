@@ -616,12 +616,12 @@ async function pdfPortrait(page,pdfjs){
 }
 
 export async function extractCvDocument(file,options={}){
-  let portrait="";
-  const text=await extractCvText(file,{...options,onPortrait:value=>{portrait=value;}});
-  return {text,portrait};
+  let portrait="",pages;
+  const text=await extractCvText(file,{...options,onPortrait:value=>{portrait=value;},onPages:value=>{pages=value;}});
+  return {text,portrait,pages};
 }
 
-export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
+export async function extractCvText(file,{allowScan=false,onPortrait,onPages}={}) {
   if (!file || !file.size || file.size > 5 * 1024 * 1024) throw Error("Choose a non-empty file up to 5 MB.");
   if (/\.txt$/i.test(file.name)) return cleanCvText(await file.text());
   if (/\.docx$/i.test(file.name)) {
@@ -675,6 +675,7 @@ export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
     try {
       const pdf = await task.promise;
       if (pdf.numPages > 4) throw Error("Choose a PDF with up to 4 pages.");
+      onPages?.(pdf.numPages);
       const pages = [], contacts = new Set();
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
@@ -779,17 +780,30 @@ if (typeof ResizeObserver === "function" && typeof document !== "undefined") {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "mobile-jump no-print";
-    const label = () => {
-      const previewTop = preview.getBoundingClientRect().top;
-      button.textContent = previewTop < innerHeight * 0.5 ? "Back to editor" : "See preview";
+    const header = document.querySelector(".op-header");
+    let previewVisible=false;
+    const sync=()=>{
+      const editing=editor.contains(document.activeElement) && document.activeElement.matches("input,textarea,select,[contenteditable=true]");
+      button.hidden=previewVisible || editing;
     };
-    button.onclick = () => {
-      const toPreview = preview.getBoundingClientRect().top >= innerHeight * 0.5;
-      (toPreview ? preview : editor).scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start"});
+    button.textContent="See preview";
+    button.onclick=()=>preview.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});
+    document.addEventListener("focusin",sync);
+    document.addEventListener("focusout",()=>queueMicrotask(sync));
+    let observer;
+    const observe=()=>{
+      observer?.disconnect();
+      observer=new IntersectionObserver(([entry])=>{previewVisible=entry.isIntersecting;sync();},
+        {rootMargin:"-"+(header?.offsetHeight || 0)+"px 0px -8px",threshold:0});
+      observer.observe(preview);
     };
-    addEventListener("scroll", label, {passive: true});
-    label();
+    if(header)new ResizeObserver(observe).observe(header);
+    observe();
     document.body.append(button);
+    new ResizeObserver(()=>{
+      if(button.offsetHeight)editor.style.setProperty("--preview-jump-height",button.offsetHeight+"px");
+    }).observe(button);
+    sync();
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", jump); else jump();
 }

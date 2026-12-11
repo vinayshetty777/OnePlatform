@@ -45,8 +45,8 @@ __PLATFORM_MENU__
       <button id="remove-portrait" type="button" class="ghost">Remove photo</button><small id="portrait-status" role="status"></small></details>
       <p class="hint">Paste your CV text and the job description, or the text of the posting. The builder detects the job's field, tailors your existing wording to its requirements, and picks a one- or two-page layout. It does not add experience you do not have.</p>
       <div id="cv-inputs">
-        <label for="cv-file">Upload your CV (PDF, DOCX or TXT, up to 5 MB)</label>
-        <p class="hint">A LinkedIn profile exported as a text PDF works here. For a scanned CV, use text recognition (OCR) first or paste its text below.</p><input id="cv-file" type="file" accept=".pdf,.docx,.txt">
+        __CV_UPLOAD_cv-file__
+        <p class="hint">A LinkedIn profile exported as a text PDF works here. For a scanned CV, use text recognition (OCR) first or paste its text below.</p>
         <label for="cv-text">Or paste your CV text</label>
         <textarea id="cv-text" rows="7" placeholder="Paste your CV here"></textarea>
         <label for="build-name">Name to print on your résumé</label>
@@ -80,6 +80,7 @@ __PLATFORM_MENU__
       <div class="toolbar"><button id="build" type="button">Build resume</button></div>
       <div id="length-cuts"></div><details id="change-review" class="cv-review" hidden><summary>What changed · review edits and restore omitted entries</summary><div id="change-list"></div></details>
       <progress id="build-progress" aria-label="Résumé sections reviewed" hidden></progress><div id="build-status" class="status" role="status"></div>
+      <div class="toolbar build-next" id="build-next" hidden><span>Next</span><button id="build-cover" type="button" class="ghost">Write a cover letter</button><button id="prep-from-resume" type="button" class="ghost">Interview prep</button></div>
       <button id="edit-built-headline" type="button" class="ghost" hidden>Edit headline</button>
       <button id="edit-built-resume" type="button" class="ghost" hidden>Edit résumé sections</button>
     </details>
@@ -202,8 +203,8 @@ __PLATFORM_MENU__
       <input type="hidden" id="example-layout" value="centred">
       <div class="sheet-wrap"><article id="example-sheet" class="sheet" aria-label="Sample résumé preview"></article></div>
     </details>
-    <details class="pane-section no-print">
-      <summary>My résumé projects</summary>
+    <dialog id="projects-drawer" class="projects-drawer no-print" aria-labelledby="projects-title">
+      <div class="toolbar"><h2 id="projects-title">Résumé projects</h2><button id="close-projects" type="button" class="ghost">Close</button></div>
       <button id="new-project" type="button" class="ghost">New project</button>
       <label>Project name<input id="project-name" maxlength="200" placeholder="e.g. Product analyst application"></label>
       <div class="toolbar">
@@ -230,18 +231,22 @@ __PLATFORM_MENU__
       <button id="cover-from-project" type="button" class="ghost">Write a cover letter for this job</button>
       <details id="history-panel" class="cv-review"><summary>Version history</summary><div id="version-list"></div></details>
       <p id="project-status" role="status"></p>
-    </details>
-    <div class="toolbar no-print">
-      <details class="action-menu"><summary>Adjust résumé</summary><button id="arrange" type="button" class="ghost">Arrange or remove blocks</button>
-      <button id="expand-content" type="button" class="ghost">Add detail from CV</button>
-      <button id="reduce-content" type="button" class="ghost">Reduce detail</button>
-      <button id="undo-detail" type="button" class="ghost" hidden>Undo detail change</button>
-      </details><button id="preview-pages" type="button" class="ghost">Preview PDF pages</button>
-      <button id="prep-from-resume" type="button" class="ghost no-print">Interview prep</button>
-      <details class="action-menu"><summary>Download</summary><button id="download-pdf" type="button">Download PDF</button><button id="print" type="button">Print or save as PDF</button>
-      <button id="europass-docx" type="button" class="ghost">Download A4 Word CV</button><a class="ghost" href="https://europass.europa.eu/en/create-europass-cv" target="_blank" rel="noopener noreferrer">Create official Europass CV</a><button id="download-docx" type="button" class="ghost">Download Word (.docx)</button>
-      </details><span id="save-status" class="status" role="status"></span>
+    </dialog>
+    <div class="toolbar resume-toolbar no-print" role="group" aria-label="Résumé actions">
+      <div class="toolbar-menu"><button id="download-menu" type="button" class="ghost" aria-expanded="false" aria-controls="download-actions">Download</button>
+        <div id="download-actions" class="toolbar-options" hidden>
+          <button id="download-pdf" type="button">Download PDF</button><button id="download-docx" type="button" class="ghost">Download Word (.docx)</button><button id="print" type="button" class="ghost">Print or save as PDF</button>
+          <button id="europass-docx" type="button" class="ghost">Download A4 Word CV</button><a class="ghost" href="https://europass.europa.eu/en/create-europass-cv" target="_blank" rel="noopener noreferrer">Create official Europass CV</a>
+        </div></div>
+      <button id="preview-pages" type="button" class="ghost">Preview pages</button>
+      <div class="toolbar-menu"><button id="adjust-menu" type="button" class="ghost" aria-expanded="false" aria-controls="adjust-actions">Adjust</button>
+        <div id="adjust-actions" class="toolbar-options" hidden>
+          <button id="arrange" type="button" class="ghost">Arrange or remove blocks</button><button id="expand-content" type="button" class="ghost">Add detail from CV</button>
+          <button id="reduce-content" type="button" class="ghost">Reduce detail</button><button id="undo-detail" type="button" class="ghost" hidden>Undo detail change</button>
+        </div></div>
+      <button id="show-projects" type="button" class="ghost" aria-haspopup="dialog" aria-controls="projects-drawer">Projects</button>
     </div>
+    <p id="save-status" class="status no-print" role="status"></p>
     <dialog id="page-dialog" class="no-print"><div class="toolbar"><strong>PDF page preview</strong><span id="preview-count" role="status"></span><button id="preview-print" disabled>Print or save PDF</button><button id="preview-close" class="ghost">Close</button></div><iframe id="preview-frame" title="Paginated résumé"></iframe></dialog>
     <p id="page-meta" class="page-meta no-print"></p>
     <p id="notice" class="status no-print" role="status"></p>

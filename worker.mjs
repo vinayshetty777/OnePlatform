@@ -425,9 +425,21 @@ function publicPricingPage(body){
   return response;
 }
 
-function entryPage(next,country) {
+function displayLocale(req) {
+  const values=(req.headers.get("Accept-Language") || "").split(",").slice(0,12);
+  const preferred=values.map(value=>{
+    const [tag,weight]=value.trim().split(";");
+    const quality=weight===undefined?1:Number(weight.trim().replace(/^q=/i,""));
+    return {tag,quality};
+  }).filter(({quality})=>quality>0 && quality<=1).sort((a,b)=>b.quality-a.quality);
+  for(const {tag} of preferred){
+    try{if(Intl.NumberFormat.supportedLocalesOf(tag).length)return tag;}catch{ /* Try the next preference. */ }
+  }
+}
+
+function entryPage(next,country,locale) {
   const query = next ? "?" + new URLSearchParams({next}) : "";
-  return publicPricingPage(LANDING_PAGE.replaceAll("__AUTH_QUERY__", () => escapeHtml(query)).replace("__REGIONAL_PRICING__",()=>renderPricing(country)));
+  return publicPricingPage(LANDING_PAGE.replaceAll("__AUTH_QUERY__", () => escapeHtml(query)).replace("__REGIONAL_PRICING__",()=>renderPricing(country,{locale})));
 }
 
 async function meteredJson(env,service,url,options){
@@ -3271,7 +3283,7 @@ export default {
     }
     if(path==="/support" && req.method==="GET"){
       const user=await currentUser(req,env);
-      return html(user.id ? SUPPORT_PAGE : SUPPORT_PAGE.replace(/(<div id="op-account-menu" class="op-user">).*?<\/div>/, '$1<a class="op-profile" href="/login?next=/support">Log in</a></div>').replace('href="/home"','href="/"'));
+      return html(user.id ? SUPPORT_PAGE : SUPPORT_PAGE.replace(/(<div id="op-account-menu">).*?<\/div>/, '$1<a class="op-profile" href="/login?next=/support">Log in</a></div>').replace('href="/home"','href="/"'));
     }
     if(path==="/api/support" && req.method==="POST")return contactSupport(req,env);
     if(path==="/privacy" && req.method==="GET"){
@@ -3328,11 +3340,11 @@ export default {
           const workspace=countryPage?PAGE:tool==="/cover-letter"?COVER_LETTER_PAGE:RESUME_BUILDER_PAGE;
           return html(workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
         }
-        const intro=renderOverview(tool,{country:account?account.country:previewCountry(req),signedIn:Boolean(account)});
+        const intro=renderOverview(tool,{country:account?account.country:previewCountry(req),signedIn:Boolean(account),locale:displayLocale(req)});
         let page=TOOL_OVERVIEW_PAGE.replace("__TOOL_NAME__",overviewTitle(tool)).replace("__TOOL_OVERVIEW__",()=>intro);
         if(!account){
           const target=new URLSearchParams({next:safeSearchPath(path+url.search,url.origin)||tool});
-          page=page.replace(/(<div id="op-account-menu" class="op-user">).*?<\/div>/,()=>`<div id="op-account-menu" class="op-user"><a class="op-profile" href="/login?${escapeHtml(target.toString())}">Log in</a><a class="op-profile" href="/register?${escapeHtml(target.toString())}">Register</a></div>`).replace('href="/home"','href="/"');
+          page=page.replace(/(<div id="op-account-menu">).*?<\/div>/,()=>`<div id="op-account-menu"><a class="op-profile" href="/login?${escapeHtml(target.toString())}">Log in</a><a class="op-profile" href="/register?${escapeHtml(target.toString())}">Register</a></div>`).replace('href="/home"','href="/"');
         }else page=page.replace('<span id="account"></span>',()=>'<span id="account">'+escapeHtml(account.display_name)+'</span>');
         return account?html(page):publicPricingPage(page);
       }
@@ -3377,7 +3389,7 @@ export default {
         const pass=until>Date.now()?'<p class="pass-status">Pro pass ends '+new Intl.DateTimeFormat("en",{dateStyle:"long",timeZone:"UTC"}).format(until)+' (UTC) · <a href="/plans?extend=1">Extend pass</a></p>':"";
         return html(HOME_PAGE.replace("__PASS_STATUS__",pass).replace("__SEARCH_COUNTRIES__",()=>options).replaceAll("__DEFAULT_JOB_PATH__","/"+account.country));
       }
-      if (req.method === "GET" && path === "/") return account ? navigation(url,"/home") : entryPage(next,previewCountry(req));
+      if (req.method === "GET" && path === "/") return account ? navigation(url,"/home") : entryPage(next,previewCountry(req),displayLocale(req));
       if (req.method === "GET" && ["/login","/register"].includes(path)) {
         return account ? navigation(url,"/home") :
           emailPage(req,env,path.slice(1),next);

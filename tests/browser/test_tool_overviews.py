@@ -54,8 +54,10 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     page.goto(base + "/register")
     expect(page.locator("#country")).to_have_value("fr")
     page.goto(base)
+    page.set_extra_http_headers({"Accept-Language": "de-DE"})
     picker.select_option("germany")
     assert_prices("DE")
+    page.set_extra_http_headers({"Accept-Language": "en-IN"})
     picker.select_option("india")
     assert_prices("IN")
     assert_card_layout()
@@ -64,7 +66,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     page.get_by_text("Tools", exact=True).first.click()
     page.locator(".visitor-tools").get_by_role("link", name="Enhance CV").click()
     paths = [("/enhance-cv", "Enhance CV"), ("/cover-letter", "Cover Letter"),
-             ("/resume-builder", "Fresh Resume Builder"), ("/jobs", "Job Search")]
+             ("/resume-builder", "Write a résumé from scratch"), ("/jobs", "Job Search")]
     for path, name in paths:
         page.locator(".op-menu-toggle").click()
         page.locator("#op-main-menu").get_by_role("link", name=name, exact=True).click()
@@ -102,6 +104,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         assert checkout.evaluate("document.documentElement.scrollWidth <= innerWidth")
         customer.close()
 
+    page.set_extra_http_headers({"Accept-Language": "de-DE"})
     sign_in(page.context, base, db, "new-customer")
     page.goto(base + "/cover-letter")
     assert_prices("DE")
