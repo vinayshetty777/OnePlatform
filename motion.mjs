@@ -27,8 +27,9 @@
     if (window.Flip) gsap.registerPlugin(window.Flip);
     const lenis = showcase ? smoothScroll() : null;
     splitHeadings(splits);
-    if (showcase) { scrollReveals(); blurHeadings(); field(); scrubs(); }
+    if (showcase) { depthScroll(); scrollReveals(); blurHeadings(); field(); scrubs(); }
     if (fine) magnets();
+    if (fine) tilt();
     pills();
     panels();
     liveLists();
@@ -82,7 +83,8 @@
         const el = r.target;
         if (el.hidden || r.oldValue === null || quiet(el) || !el.closest("main,.op-header,body > section")) continue;
         if (el.matches("[role=status],[role=alert],.sr,.sr-only,option") || el.offsetHeight < 48) continue;
-        gsap.fromTo(el, {autoAlpha: 0, y: 12}, {autoAlpha: 1, y: 0, duration: 0.45, ease: "power3.out", overwrite: "auto", clearProps: "opacity,visibility,transform"});
+        gsap.fromTo(el, {autoAlpha: 0, y: 16, rotationX: -9, z: -60, transformPerspective: 1200, transformOrigin: "50% 0%"},
+          {autoAlpha: 1, y: 0, rotationX: 0, z: 0, duration: 0.6, ease: "power3.out", overwrite: "auto", clearProps: "opacity,visibility,transform"});
         const kids = [...el.children].filter(k => k.offsetHeight > 0).slice(0, 8);
         if (kids.length > 1) gsap.from(kids, {y: 10, opacity: 0, duration: 0.45, ease: "power3.out", stagger: 0.04, delay: 0.05, clearProps: "opacity,transform"});
       }
@@ -99,7 +101,8 @@
       const batch = pending.filter(el => el.isConnected && el.offsetParent && el.getBoundingClientRect().top < innerHeight);
       pending = [];
       if (!batch.length) return;
-      gsap.from(batch.slice(0, 14), {y: 18, opacity: 0, duration: 0.55, ease: "power3.out", stagger: 0.045, clearProps: "opacity,transform"});
+      gsap.from(batch.slice(0, 14), {y: 22, rotationX: 14, z: -40, transformPerspective: 900, transformOrigin: "50% 100%", opacity: 0,
+        duration: 0.65, ease: "power3.out", stagger: 0.045, clearProps: "opacity,transform"});
     };
     new MutationObserver(records => {
       const now = performance.now();
@@ -159,6 +162,60 @@
     document.addEventListener("drop", capture, true);
   }
 
+  /* ---------- 3D scroll (showcase pages): each section's stage tilts up into place as it scrolls in,
+     and the hero card wall sinks back as you leave it. Scrubbed by ScrollTrigger, so it follows the scroll exactly. ---------- */
+  function depthScroll() {
+    const ST = window.ScrollTrigger;
+    if (!ST) return;
+    const reel = document.querySelector(".reel");
+    if (reel) {
+      const view = reel.querySelector(".reel-viewport"), copy = reel.querySelector(".reel-copy");
+      const leave = {trigger: reel, start: "top top", end: "bottom top", scrub: 0.6};
+      if (view) gsap.fromTo(view, {rotationX: 0, scale: 1, opacity: 1}, {rotationX: 22, scale: 0.78, opacity: 0.15, yPercent: 8,
+        transformPerspective: 1400, transformOrigin: "50% 0%", ease: "none", scrollTrigger: leave});
+      if (copy) gsap.fromTo(copy, {y: 0, opacity: 1}, {y: -120, opacity: 0, ease: "none", scrollTrigger: {...leave, end: "60% top"}});
+    }
+    const STAGES = "main :is(.console,.lab,.morph,.studio,.flow-visual,.board,.features,.tool-guide,.tool-grid,.markets,.plans,.pricing-grid,.next-steps,.launch-grid,.track-grid), .final";
+    const stages = [...new Set(document.querySelectorAll(STAGES))].filter(el => !quiet(el) && el.offsetParent && el.offsetHeight > 80);
+    const top = stages.filter(el => !stages.some(o => o !== el && o.contains(el)));
+    for (const el of top) {
+      el.setAttribute("data-op-depth", "");
+      el.removeAttribute("data-op-parallax");
+      gsap.fromTo(el,
+        {rotationX: 18, z: -180, y: 70, opacity: 0.2, transformPerspective: 1400, transformOrigin: "50% 0%"},
+        {rotationX: 0, z: 0, y: 0, opacity: 1, ease: "none", immediateRender: true,
+          scrollTrigger: {trigger: el, start: "top 100%", end: "top 45%", scrub: 0.8}});
+    }
+  }
+
+  /* ---------- 3D tilt (react-bits TiltedCard): cards lean toward the pointer, with a lift ---------- */
+  function tilt() {
+    const SELECTOR = ".feature,.plan,.tool,.tool-card,.tile,.market,.choice,.job,.result,.op-card,.morph-card,.step,[data-op-tilt]";
+    const bound = new WeakSet();
+    const bind = card => {
+      if (bound.has(card) || quiet(card) || card.closest("[data-op-flip],dialog,form,.op-header,header") || card.offsetWidth < 140 || card.offsetWidth > 720) return;
+      bound.add(card);
+      card.classList.add("op-tilt");
+      const max = card.offsetWidth > 420 ? 5 : 9;
+      const rx = gsap.quickTo(card, "rotationX", {duration: 0.5, ease: "power3.out"});
+      const ry = gsap.quickTo(card, "rotationY", {duration: 0.5, ease: "power3.out"});
+      const lift = gsap.quickTo(card, "z", {duration: 0.5, ease: "power3.out"});
+      gsap.set(card, {transformPerspective: 900});
+      card.addEventListener("pointermove", e => {
+        const r = card.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5;
+        ry(px * max * 2); rx(-py * max * 2); lift(24);
+      }, {passive: true});
+      card.addEventListener("pointerleave", () => { rx(0); ry(0); lift(0); });
+    };
+    const scan = root => root.querySelectorAll?.(SELECTOR).forEach(bind);
+    scan(document);
+    // Results that arrive later (job search, tool output) get the same treatment.
+    let queued = false;
+    new MutationObserver(() => { if (queued) return; queued = true; setTimeout(() => { queued = false; scan(document.querySelector("main") || document); }, 300); })
+      .observe(document.querySelector("main") || document.body, {subtree: true, childList: true});
+  }
+
   /* ---------- ScrollTrigger: sections drift at their own pace as you scroll (showcase pages) ---------- */
   function scrubs() {
     const ST = window.ScrollTrigger;
@@ -216,10 +273,10 @@
   /* ---------- Scroll reveals for showcase pages ---------- */
   function scrollReveals() {
     // The landing page reveals .reveal blocks with its own CSS; GSAP takes those over here.
-    const marked = [...document.querySelectorAll(".reveal")];
-    marked.forEach(el => { el.classList.add("in"); el.style.transition = "none"; });
+    document.querySelectorAll(".reveal").forEach(el => { el.classList.add("in"); el.style.transition = "none"; });
+    const marked = [...document.querySelectorAll(".reveal")].filter(el => !el.closest("[data-op-depth]"));
     const auto = [...document.querySelectorAll("main :is(section,article,.card,.feature,.plan,.tool,figure)")]
-      .filter(el => !el.closest(".reveal,[data-op-static],dialog,form,.console") && !marked.includes(el));
+      .filter(el => !el.closest(".reveal,[data-op-static],[data-op-depth],dialog,form,.console") && !el.querySelector("[data-op-depth]") && !marked.includes(el));
     const pool = new Set([...marked, ...auto]);
     const nested = el => { for (let p = el.parentElement; p; p = p.parentElement) if (pool.has(p)) return true; return false; };
     const targets = [...pool].filter(el => !nested(el) && el.offsetParent && el.getBoundingClientRect().top > innerHeight * 0.92);

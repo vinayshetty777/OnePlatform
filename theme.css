@@ -41,8 +41,8 @@ html{scrollbar-color:#bdbdbd transparent}
   @view-transition{navigation:auto}
   ::view-transition-old(root){animation:op-vt-out .26s cubic-bezier(.4,0,1,1) both}
   ::view-transition-new(root){animation:op-vt-in .5s var(--op-ease) both}
-  @keyframes op-vt-out{to{opacity:0;transform:translateY(-10px) scale(.995)}}
-  @keyframes op-vt-in{from{opacity:0;transform:translateY(14px)}}
+  @keyframes op-vt-out{to{opacity:0;transform:perspective(1400px) translate3d(0,-20px,-160px) rotateX(7deg)}}
+  @keyframes op-vt-in{from{opacity:0;transform:perspective(1400px) translate3d(0,40px,-120px) rotateX(-6deg)}}
   .op-header,header.top{view-transition-name:op-header}
   @supports not (view-transition-name:none){
     html.op-js body{animation:op-page-in .55s var(--op-ease) both}
@@ -58,13 +58,19 @@ html{scrollbar-color:#bdbdbd transparent}
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(5){animation-delay:.24s}
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(6){animation-delay:.3s}
   :is(.tool-grid,.tools,.markets,.next-steps,.launch-grid,.track-grid,.plans,.pricing-grid)>:nth-child(n+7){animation-delay:.36s}
-  @keyframes op-rise{from{opacity:0;translate:0 18px}}
+  @keyframes op-rise{from{opacity:0;transform:perspective(900px) translate3d(0,26px,-60px) rotateX(16deg)}}
 
 
 /* Sliding highlight for tabs and segmented controls (motion.mjs places .op-pill under the active option). */
 .op-pill{position:absolute;left:0;top:0;z-index:0;pointer-events:none;will-change:transform,width,height}
 .op-pill-group>:not(.op-pill){position:relative;z-index:1}
 .op-pill-group>:is([aria-pressed=true],[aria-selected=true],[aria-current]:not([aria-current=false])){background:transparent!important;box-shadow:none!important}
+
+/* 3D tilt cards (motion.mjs tilt()): headings and icons sit in front of the card face. */
+.op-tilt{transform-style:preserve-3d;will-change:transform}
+.op-tilt>:is(h2,h3,h4,.glyph,.icon,.tool-icon,strong){translate:0 0 26px}
+.op-tilt:hover{box-shadow:0 30px 60px -30px rgb(0 0 0 / .35)}
+html.op-still .op-tilt{transform:none!important}
 
 /* Route bar shown while the next page loads. */
 .op-route{position:fixed;inset:0 0 auto;height:2px;z-index:2147483000;pointer-events:none;background:var(--op-black);transform:scaleX(0);transform-origin:0 50%}
