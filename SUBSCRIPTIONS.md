@@ -7,11 +7,11 @@ A signed-in Free account receives three lifetime ATS score checks. A successful 
 | India | 1 month | INR 399 | INR 399 |
 | India | 3 months | INR 349 | INR 1,047 |
 | India | 6 months | INR 319 | INR 1,914 |
-| Germany | 1 month | EUR 2.00 | EUR 2.00 |
+| Germany | 1 month | EUR 17.99 | EUR 17.99 |
 | Germany | 3 months | EUR 14.99 | EUR 44.97 |
 | Germany | 6 months | EUR 12.99 | EUR 77.94 |
 
-International checkout uses the same EUR totals and terms as Germany. Both use the Stripe account’s dynamic payment methods. Stripe displays eligible wallets, Klarna, cards and local methods according to the order, location and device. A Wise-issued debit card uses the card option. India has its own payment configuration.
+The United States has a USD 19.99 one-month pass, with applicable sales tax added at checkout. The United Kingdom and Australia have one-month passes at GBP 16.99 and AUD 29.99, including applicable tax. Other supported markets keep the German EUR terms. Non-India Checkout uses Stripe’s dynamic payment methods. Stripe displays eligible wallets, Klarna, cards and local methods according to the order, location and device. A Wise-issued debit card uses the card option. India has its own payment configuration.
 
 ```mermaid
 flowchart TD

@@ -61,17 +61,12 @@ document.querySelector("form").onsubmit=e=>{
     scored={text,portrait,job:$("jd").value,url:$("link-box").hidden?"":imported,unreadablePages:facts.unreadablePages};
     remaining=data.remaining;
     $("overall").textContent=freeDisplayScore(data.score);
-    $("scores").replaceChildren(...data.platforms.map(({name,score:estimate})=>{
-      const score=freeDisplayScore(estimate);
-      const tile=document.createElement("div"),title=document.createElement("b"),bar=document.createElement("progress");
-      tile.className="tile";title.textContent=name;bar.max=100;bar.value=score;bar.setAttribute("aria-label",name+" estimated score");
-      tile.append(title,score+" / 100",bar);return tile;
-    }));
-    $("results").hidden=false;$("message").textContent="Scores ready.";
+    $("results").hidden=false;$("message").textContent="Score ready.";
     $("results").focus();attempt=crypto.randomUUID();
   });
 };
 const account = await document.querySelector(".op-header")?.accountReady;
+$("au-ats-note").hidden=account?.country!=="au";
 connectAtsHandoff(account?.storageKey, () => scored);
 update();
 try{remaining=(await request("/api/ats-score")).remaining;update();}

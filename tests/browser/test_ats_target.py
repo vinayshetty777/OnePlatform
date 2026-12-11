@@ -30,8 +30,14 @@ def open_review(page):
     if not page.locator("#ats-panel").evaluate("panel=>panel.open"):
         page.locator("#ats-panel > summary").click()
 
+def open_build(page):
+    page.get_by_role("tab",name="Set up").click()
+    if not page.locator("#build-panel").evaluate("panel=>panel.open"):
+        page.locator("#build-panel > summary").click()
+
 def downloaded_skills(page, skills):
     with page.expect_download() as downloaded:
+        page.get_by_text("Download",exact=True).click()
         page.locator("#download-docx").click()
     with ZipFile(downloaded.value.path()) as archive:
         text=" ".join(ElementTree.fromstring(archive.read("word/document.xml")).itertext())
@@ -48,6 +54,8 @@ with worker() as (url, db), sync_playwright() as pw:
     page.on("pageerror", lambda e: page_errors.append(str(e)))
     pending=[]
     hold=False
+    neutral_review=False
+    proposed=[]
     def review(route):
         data=route.request.post_data_json
         assert data["kind"]=="ats_review"
@@ -55,7 +63,13 @@ with worker() as (url, db), sync_playwright() as pw:
         if hold:
             pending.append(route)
         else:
-            route.fulfill(json={"edits":[]})
+            edits=[]
+            for unit in data["units"] if neutral_review else ():
+                if unit["source"]=="Built and tested data pipelines for daily reporting.":
+                    edits.append({"id":unit["id"],"quote":unit["source"],
+                        "text":"Built and tested data pipelines used for daily reporting."})
+            proposed.extend(edits)
+            route.fulfill(json={"edits":edits})
     page.route("**/api/draft",review)
     page.goto(url+"/home")
     page.evaluate("""async ([cv,job])=>{
@@ -74,7 +88,7 @@ with worker() as (url, db), sync_playwright() as pw:
     }""",[SOURCE,JOB])
     editor="resume-builder" if "--builder" in sys.argv else "enhance-cv"
     page.goto(url+"/"+editor+"?project=Engineering")
-    expect(page.locator("#project-name")).to_have_value("Engineering")
+    expect(page.locator("#project-name"), f"Project restore failed on {page.url}: {page_errors}").to_have_value("Engineering", timeout=21000)
     open_review(page)
     score=page.locator("#ats-score .ats-number")
     slider=page.locator("#ats-target")
@@ -88,8 +102,12 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(slider).to_have_value("90")
     expect(button).to_have_text("Optimize to 90%")
     button.click()
-    expect(score).to_have_text("90%")
-    expect(status).to_contain_text("reached exactly")
+    expect(status).to_contain_text("Target exceeded.")
+    high=int(score.inner_text().strip("%"))
+    assert high>90
+    expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label",f"ATS score {high} percent, target 90 percent")
+    expect(page.locator("#ats-score .ats-fill")).to_have_attribute("style",f"width:{high}%")
+    expect(status).to_contain_text(f"Before 64% → After {high}%")
     sheet=page.locator("#sheet")
     assert page.locator("#ats-applied-fields .ats-revision").count()>0
     before_undo=sheet.inner_text()
@@ -97,8 +115,15 @@ with worker() as (url, db), sync_playwright() as pw:
     page.locator("#ats-undo").click()
     expect(score).to_have_text("64%")
     assert sheet.inner_text()!=before_undo
-    button.click()
-    expect(score).to_have_text("90%")
+    hold=True
+    with page.expect_request("**/api/draft"):
+        button.click()
+    pending.pop().fulfill(status=429,json={"code":"AI_DAILY_LIMIT","error":"The daily AI allowance is used up. Try again after 00:00 UTC."})
+    expect(status).to_contain_text("Applied the changes supported by your CV.")
+    expect(status).to_contain_text("daily AI allowance is used up")
+    expect(status.get_by_role("button",name="Retry")).to_have_count(0)
+    expect(score).to_have_text(f"{high}%")
+    hold=False
     page.wait_for_function("""async()=>{
       const {document:doc}=await (await fetch('/api/studio/resume')).json();
       return doc?.settings?.atsTarget===90 && doc.sections.find(s=>s.type==='skills').text!=='Python';
@@ -106,24 +131,28 @@ with worker() as (url, db), sync_playwright() as pw:
     page.wait_for_function("""async()=>{const r=await (await fetch('/api/resume-projects?name=Engineering')).json();return r.document.sections.find(s=>s.type==='skills').text!=='Python'}""")
     skill_text=page.evaluate("""async()=>(await (await fetch('/api/resume-projects?name=Engineering')).json()).document.sections.find(s=>s.type==='skills').text""")
     expect(sheet).to_contain_text(skill_text)
+    for term in ("Python","SQL","Kafka","dbt","Docker","Airflow","Terraform","Kubernetes","Spark","Power BI"):
+        expect(sheet).to_contain_text(term)
     downloaded_skills(page,skill_text)
     page.reload()
-    expect(page.locator("#project-name")).to_have_value("Engineering")
+    expect(page.locator("#project-name"), f"Project restore failed on {page.url}: {page_errors}").to_have_value("Engineering", timeout=21000)
     expect(sheet).to_contain_text(skill_text)
-    page.get_by_role("tab",name="Set up").click()
-    page.locator("#build-panel > summary").click()
+    open_build(page)
+    options=page.get_by_text("Build options",exact=True)
+    if options.count() and not options.evaluate("summary=>summary.parentElement.open"):
+        options.click()
     page.locator("#view-layout").click()
     expect(page.locator("#layout-paper")).to_contain_text(skill_text)
     page.locator("#layout-dialog").evaluate("dialog=>dialog.close()")
     page.locator("#build-panel > summary").click()
     open_review(page)
-    expect(score).to_have_text("90%")
+    expect(score).to_have_text(f"{high}%")
     expect(slider).to_have_value("90")
     slider.fill("86")
     button.click()
     expect(score).to_have_text("86%")
     assert any(r["target"]==86 for r in drafts)
-    expect(status).to_contain_text("reached exactly")
+    expect(status).to_contain_text(f"Before {high}% → After 86%. Target reached.")
     expect(page.locator("#ats-applied-fields")).to_be_visible()
     page.wait_for_function("""async old=>{const r=await (await fetch('/api/resume-projects?name=Engineering')).json();
         return r.document.settings.atsTarget===86 && r.document.sections.find(s=>s.type==='skills').text!==old}""",arg=skill_text)
@@ -157,11 +186,10 @@ with worker() as (url, db), sync_playwright() as pw:
     lower_sheet=sheet.inner_text()
     slider.fill("90")
     button.click()
-    expect(score).to_have_text("90%")
+    expect(score).to_have_text(f"{high}%")
     assert sheet.inner_text()!=lower_sheet
-    page.get_by_role("tab",name="Set up").click()
-    page.locator("#build-panel > summary").click()
-    page.locator("#build-job").fill("Platform Security Specialist\nUnternehmen: BWI\nStandort: Bonn\nÜber uns\nBei uns arbeitet die BWI für die Bundeswehr.\nDein Profil\nErfahrung mit Fortran und Solidity.\nKenntnisse in OpenShift und Wundversorgung.")
+    open_build(page)
+    page.locator("#build-job").fill("Platform Security Specialist\nEY Consulting GmbH\nStandort: Bonn\nÜber uns\nBei uns arbeitet die BWI für die Bundeswehr.\nDein Profil\nErfahrung mit Fortran und Solidity.\nKenntnisse in OpenShift.")
     open_review(page)
     hold=True
     slider.fill("100")
@@ -176,16 +204,46 @@ with worker() as (url, db), sync_playwright() as pw:
     with page.expect_request("**/api/draft"):
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
+    pending.pop().fulfill(status=503,json={"error":"Drafting is busy."})
+    expect(status).to_contain_text("The AI review couldn't run this time. Nothing was changed.")
+    expect(status).not_to_contain_text("No blocks changed")
+    assert page.locator("#sheet").inner_text()==content
+    retry=status.get_by_role("button",name="Retry",exact=True)
+    expect(retry).to_be_visible()
+    before_retry=int(score.inner_text().strip("%"))
+    failed_target=drafts[-1]["target"]
     hold=False
-    pending.pop().fulfill(json={"edits":[]})
-    expect(status).to_contain_text("90% target. Measured ATS match:")
+    with page.expect_request("**/api/draft"):
+        retry.click()
+    expect(status).to_contain_text("Not in your CV:")
+    assert drafts[-1]["target"]==failed_target==90
+    expect(status).to_contain_text("Add any that reflect your experience.")
+    for term in ("Fortran","Solidity","OpenShift"):
+        expect(status).to_contain_text(term)
     actual=int(score.inner_text().strip("%"))
     assert actual<90
-    expect(status).to_contain_text(f"Measured ATS match: {actual}%")
+    if before_retry!=actual:
+        expect(status).to_contain_text(f"Before {before_retry}% → After {actual}%")
+    else:
+        expect(status).not_to_contain_text("Before")
+    expect(status).to_contain_text("The 90% target needs more evidence")
+    expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label",f"ATS score {actual} percent, target 90 percent")
+    expect(page.locator("#ats-score .ats-verdict")).to_have_text("Measured match for this posting")
+    expect(status).not_to_contain_text("tuned for your")
     expect(status).not_to_contain_text("Add a specific example")
-    for noise in ["bundeswehr","bwi","bonn"," uns","91%"]:
+    for noise in ["bundeswehr","bwi","bonn"," uns","91%","ey consulting","gmbh"]:
         assert noise not in status.inner_text().lower()
     assert "Solidity" not in page.locator("#sheet").inner_text()
+
+    # Even a valid rewrite cannot change the résumé if it earns no ATS points.
+    neutral_review=True
+    snapshot=sheet.inner_text()
+    button.click()
+    expect(status).to_contain_text("The 90% target needs more evidence")
+    expect(status).not_to_contain_text("Before")
+    expect(status).not_to_contain_text("No blocks changed.")
+    assert proposed
+    assert sheet.inner_text()==snapshot
     assert not page_errors,page_errors
     browser.close()
-print(f"Verified {editor}: 64% to 90% to 86%, before/after, undo, saved projects, DOCX and PDF, stale AI response and unreachable target.")
+print(f"Verified {editor}: 64% to {high}% for a 90% target, down to 86%, undo, saved projects, DOCX and PDF, stale AI response and unreachable target.")

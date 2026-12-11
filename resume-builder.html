@@ -35,7 +35,7 @@ __PLATFORM_MENU__
       <select id="build-pages" aria-describedby="length-hint">
         <option value="auto">Choose automatically</option>
         <option value="1">1 page · concise</option>
-        <option value="2">2 pages · detailed</option>
+        <option value="2">2 pages · detailed</option><option value="3" hidden>Up to 3 pages</option>
       </select>
       <p class="hint" id="length-hint">Choose either length for any upload. Your original CV stays available when you rebuild.</p>
       <details class="review-fold" id="portrait-controls"><summary>Profile photo</summary><img id="photo-thumb" class="photo-thumb" alt="Selected résumé portrait" hidden>
@@ -59,7 +59,7 @@ __PLATFORM_MENU__
       </div>
       <label for="output-language">Résumé language</label>
       <select id="output-language"><option value="">Keep current wording</option><option value="en">English</option><option value="de">Deutsch</option>__DOCUMENT_LANGUAGES__</select>
-      <label for="build-title">Target job title (optional)</label>
+      <label for="build-title">Résumé headline override (optional)</label>
       <input id="build-title" type="text" list="import-titles" maxlength="160" placeholder="for example Junior Data Analyst">
       <datalist id="import-titles"></datalist>
       <label for="job-url">Job link (optional)</label>
@@ -71,9 +71,16 @@ __PLATFORM_MENU__
       <p id="detected-title" class="detected-title" aria-live="polite" hidden></p>
       <output id="source-match" class="source-match" aria-live="polite"></output>
       <label style="font-weight:500"><input id="build-ai" type="checkbox" checked style="width:auto;margin-right:.35rem">Enhance every populated section with AI and apply verified edits</label>
+      <div id="market-extras" hidden>
+        <label id="market-referees" hidden><input type="checkbox" id="include-referees"> Include “Referees available on request”</label>
+        <label id="market-work-rights" hidden>Work rights or visa status (optional)<input id="work-rights" maxlength="160"></label>
+        <div id="market-signature" hidden><label><input type="checkbox" id="include-signature"> Add Ort, Datum and a signature line</label><label>Geburtsdatum (optional)<input id="market-birth-date" type="date"></label></div>
+        <label id="market-consent" hidden>Optional recruitment data consent clause<textarea id="consent-clause" maxlength="400" rows="2" placeholder="Paste the wording supplied by the employer"></textarea></label>
+      </div>
       <div class="toolbar"><button id="build" type="button">Build resume</button></div>
       <div id="length-cuts"></div><details id="change-review" class="cv-review" hidden><summary>What changed · review edits and restore omitted entries</summary><div id="change-list"></div></details>
-      <progress id="build-progress" aria-label="Résumé sections reviewed" hidden></progress><p id="build-status" class="status" role="status"></p>
+      <progress id="build-progress" aria-label="Résumé sections reviewed" hidden></progress><div id="build-status" class="status" role="status"></div>
+      <button id="edit-built-headline" type="button" class="ghost" hidden>Edit headline</button>
       <button id="edit-built-resume" type="button" class="ghost" hidden>Edit résumé sections</button>
     </details>
     <details id="ats-panel" class="pane-section">
@@ -85,6 +92,22 @@ __PLATFORM_MENU__
         <label for="job">Job description</label>
         <textarea data-posting-history autocomplete="off" id="job" rows="5" maxlength="__POSTING_LIMIT__" placeholder="Paste the posting to score your résumé against it"></textarea>
       </div>
+      <div id="ats-score" class="ats-score" aria-live="polite"></div>
+      <div class="toolbar">
+        <button id="ats-optimize" type="button">Optimize to my target</button>
+        <button id="ats-undo" type="button" class="ghost" hidden>Undo last change</button>
+      </div>
+      <section id="ats-keywords" class="ats-keywords" aria-labelledby="ats-keywords-title" hidden>
+        <h3 id="ats-keywords-title">Keywords to add</h3>
+        <div id="missing" class="toolbar"></div>
+        <div id="ats-keyword-actions" class="toolbar"></div>
+        <div id="ats-keyword-editor"></div>
+      </section>
+      <p id="ats-status" class="status" role="status"></p>
+      <div id="ats-applied" hidden>
+        <details class="review-fold"><summary id="ats-applied-count">Résumé changes</summary><div id="ats-applied-fields"></div></details>
+        <button id="ats-view-resume" type="button" class="ghost">View updated résumé</button>
+      </div>
       <div class="ats-controls">
         <div><label for="ats-target">Target ATS score</label>
           <div class="ats-target-row"><input id="ats-target" type="range" min="50" max="100" step="1" value="85">
@@ -93,16 +116,6 @@ __PLATFORM_MENU__
           </div>
         </div>
         <label class="ats-option"><input id="ats-headline" type="checkbox" checked>Allow the optimizer to use the job title as my headline</label>
-      </div>
-      <div id="ats-score" class="ats-score" aria-live="polite"></div>
-      <div class="toolbar">
-        <button id="ats-optimize" type="button">Optimize to my target</button>
-        <button id="ats-undo" type="button" class="ghost" hidden>Undo last change</button>
-      </div>
-      <p id="ats-status" class="status" role="status"></p>
-      <div id="ats-applied" hidden>
-        <details class="review-fold"><summary id="ats-applied-count">Résumé changes</summary><div id="ats-applied-fields"></div></details>
-        <button id="ats-view-resume" type="button" class="ghost">View updated résumé</button>
       </div>
       <div id="ats-breakdown"></div><p id="ats-terms" style="white-space:pre-line"></p>
       <div id="ats-fixes"></div><details class="cv-review"><summary>Evidence for job keywords</summary><div id="match-evidence"></div></details>
@@ -124,7 +137,6 @@ __PLATFORM_MENU__
         <div id="numbers-list" class="ai-review"></div>
       </section>
       <div id="match" class="hint"></div>
-      <div id="missing" class="toolbar"></div>
     </details>
 
     <details id="manual" class="pane-section">
@@ -184,7 +196,7 @@ __PLATFORM_MENU__
     </details>
   </aside>
 
-  <section class="preview-pane" aria-label="Resume preview">
+  <section class="preview-pane" aria-label="Resume preview"><label class="resume-zoom">Preview size <select id="resume-zoom"><option value="fit">Fit width</option><option value="read">Actual size</option></select></label>
     <details id="resume-example" class="pane-section no-print" hidden>
       <summary>Sample résumé</summary>
       <input type="hidden" id="example-layout" value="centred">
@@ -220,15 +232,15 @@ __PLATFORM_MENU__
       <p id="project-status" role="status"></p>
     </details>
     <div class="toolbar no-print">
-      <button id="arrange" type="button" class="ghost">Arrange or remove blocks</button>
+      <details class="action-menu"><summary>Adjust résumé</summary><button id="arrange" type="button" class="ghost">Arrange or remove blocks</button>
       <button id="expand-content" type="button" class="ghost">Add detail from CV</button>
       <button id="reduce-content" type="button" class="ghost">Reduce detail</button>
       <button id="undo-detail" type="button" class="ghost" hidden>Undo detail change</button>
-      <button id="preview-pages" type="button" class="ghost">Preview PDF pages</button>
+      </details><button id="preview-pages" type="button" class="ghost">Preview PDF pages</button>
       <button id="prep-from-resume" type="button" class="ghost no-print">Interview prep</button>
-      <button id="download-pdf" type="button">Download PDF</button><button id="print" type="button">Print or save as PDF</button>
-      <button id="download-docx" type="button" class="ghost">Download Word (.docx)</button>
-      <span id="save-status" class="status" role="status"></span>
+      <details class="action-menu"><summary>Download</summary><button id="download-pdf" type="button">Download PDF</button><button id="print" type="button">Print or save as PDF</button>
+      <button id="europass-docx" type="button" class="ghost">Download A4 Word CV</button><a class="ghost" href="https://europass.europa.eu/en/create-europass-cv" target="_blank" rel="noopener noreferrer">Create official Europass CV</a><button id="download-docx" type="button" class="ghost">Download Word (.docx)</button>
+      </details><span id="save-status" class="status" role="status"></span>
     </div>
     <dialog id="page-dialog" class="no-print"><div class="toolbar"><strong>PDF page preview</strong><span id="preview-count" role="status"></span><button id="preview-print" disabled>Print or save PDF</button><button id="preview-close" class="ghost">Close</button></div><iframe id="preview-frame" title="Paginated résumé"></iframe></dialog>
     <p id="page-meta" class="page-meta no-print"></p>

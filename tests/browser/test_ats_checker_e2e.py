@@ -26,12 +26,13 @@ with worker() as (url, db), sync_playwright() as pw:
     page.locator("#jd").fill(JOB)
     page.locator("#run").click()
     score_only(page)
-    expect(page.locator("#scores .tile")).to_have_count(10)
+    expect(page.locator("#scores .tile")).to_have_count(0)
+    expect(page.locator("#au-ats-note")).to_be_hidden()
     expect(page.locator("#balance")).to_have_text("2 of 3 free checks remaining")
     page.locator(".op-menu-toggle").click()
     page.locator('#op-main-menu a[href="/enhance-cv"]').click()
     page.wait_for_url(url + "/enhance-cv")
-    expect(page.get_by_role("heading",name="One pass for all four tools")).to_be_visible()
+    expect(page.get_by_role("heading",name="One pass for all Pro tools")).to_be_visible()
     assert not page.locator("#cv-text").count()
     assert page.evaluate("Object.keys(sessionStorage).filter(k=>k.startsWith('ats-enhance:')).length") == 1
 
@@ -53,7 +54,7 @@ with worker() as (url, db), sync_playwright() as pw:
     upload(page)
     page.locator("#run").click()
     score_only(page)
-    expect(page.locator("#board tr")).to_have_count(10)
+    expect(page.locator("#board tr")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
     page.locator("#job").fill(JOB)
     expect(page.locator("#results")).to_be_hidden()
@@ -72,5 +73,13 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(page.locator("#build")).to_be_visible()
     assert page.url == url + "/enhance-cv"
     assert not errors, errors
+
+    sign_in(page.context, url, db, "au-trial", "au")
+    page.goto(url + "/ats-checker")
+    upload(page)
+    page.locator("#run").click()
+    score_only(page)
+    expect(page.locator("#au-ats-note")).to_contain_text("PageUp and JobAdder")
+    expect(page.locator("#au-ats-note")).to_be_visible()
     browser.close()
 print("ATS SCORE AND ENHANCE CV HANDOFF PASSED")

@@ -41,7 +41,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(200)
     check("target slider updates the label", page.locator("#ats-target-value").inner_text() == "95%")
     verdict = page.locator(".ats-verdict").inner_text()
-    check("gap to target is explained", "below your 95% target" in verdict, verdict)
+    check("the score is labelled as measured", "Measured match for this posting" in verdict, verdict)
     manual = page.locator(".ats-fix.manual").all_inner_texts()
     check("unsupported keywords are left to the user", any("kubernetes" in m for m in manual), manual[0][:90] if manual else "none")
 

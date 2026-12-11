@@ -187,7 +187,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 </div></div>
 
 <div class="wrap layout">
-  <nav class="index" aria-label="Profile sections">
+  <nav class="index" aria-label="Profile sections"><a href="#settings">Pass and payments</a>
     <label class="profile-jump">Profile section <select id="profile-jump"></select></label>
     <ol id="index"></ol>
     <p class="saved" id="saved" role="status" aria-live="polite"></p>
@@ -281,7 +281,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     <button class="btn quiet" type="button" id="add-language" style="margin-top:6px">+ Add a language</button>
   </section>
 
-  <section id="answers" data-title="Saved answers">
+  <section id="answers" hidden>
     <header><h2>Saved answers</h2><span class="pill num" id="answers-count"></span></header>
     <p class="lede">Your own answers to the open questions employers ask. Keep examples here for later applications.</p>
     <div class="suggest" id="suggest" aria-label="Common questions"></div>
@@ -289,7 +289,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     <button class="btn" type="button" id="add-qa" style="margin-top:12px">+ Write a new answer</button>
   </section>
 
-  <section id="voluntary" data-title="Voluntary questions">
+  <section id="voluntary" hidden>
     <header><h2>Voluntary questions</h2></header>
     <p class="lede">Some employers, mostly in the US, ask about gender, ethnicity, veteran status and disability for equal-opportunity reporting. Answering is always optional. One Platform never uses these answers for matching or ranking.</p>
     <label class="switch"><input type="checkbox" id="eeo-share" data-p="eeo.share"><div><b>I explicitly consent to storing my voluntary answers</b><span>Optional, including ethnicity or disability if entered. Switch off and save to erase these answers.</span></div></label>
@@ -309,7 +309,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     <h3>Saved résumés</h3>
     <ul class="plain" id="projects"></ul>
     <p style="margin:10px 0 0"><a href="/resume-builder">Open the résumé builder</a></p>
-    <h3>Payment details</h3>
+    <h3 id="payment-details">Pass and payment details</h3>
     <p id="billing-status" role="status" style="margin:0 0 10px;color:var(--soft)">Loading…</p>
     <button class="btn" id="billing-action" hidden type="button"></button>
     <div id="invoices" hidden><h3>Invoices</h3><ul class="plain" id="invoice-list"></ul></div>
@@ -698,8 +698,9 @@ async function loadBilling(){
     status.textContent=data.message;
     if(!data.action)return;
     button.hidden=false;
-    button.textContent=data.action==="portal"?"Manage payment details":"Choose a plan";
+    button.textContent=data.action==="portal"?"Manage payment details":data.action==="extend"?"Extend pass":"Choose a plan";
     button.onclick=async()=>{
+      if(data.action==="extend"){location.assign("/plans?extend=1");return;}
       if(data.action==="checkout"){location.assign("/plans");return;}
       button.disabled=true;
       try{

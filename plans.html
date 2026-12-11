@@ -18,20 +18,21 @@ a{color:#175443}#offers article.selected{outline:2px solid #277758;outline-offse
 </section><p role="status" id="status">Checking your account…</p>
 <p id="invoice" hidden></p>
 <p id="return-links" hidden><a href="/home">Open your workspace</a> <a id="retry-payment" href="/plans" hidden>Return to plans</a></p>
-<section id="pricing" hidden><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically. Savings are compared with buying one-month passes for the same period.</p>
+<section id="pricing" hidden><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically.</p><p id="savings-copy" hidden>Savings are compared with buying one-month passes for the same period.</p>
 <p><strong id="market"></strong></p>
 <p id="upi-info" hidden><strong>Pay by card or, when available, UPI.</strong> If UPI appears at checkout, use PhonePe or another UPI app on your phone. On a computer, scan the QR code with your app.</p>
-<p id="international-methods" hidden>Checkout shows the payment methods available for your device and country, including eligible wallets and Klarna. To use a Wise debit card, choose card payment.</p>
+<p id="international-methods" hidden>Checkout shows the payment methods available for your device and country, including eligible wallets and local payment methods. To use a Wise debit card, choose card payment.</p>
 <div id="offers" class="guide-prices"></div><a href="/ats-checker">Open ATS checker</a>
-<footer class="pricing-footnote">The displayed total includes any applicable tax. <a href="/terms?lang=en">Prepaid terms and withdrawal rights</a> · <a href="/impressum">Impressum</a></footer>
+<footer class="pricing-footnote"><span id="tax-copy"></span> <a href="/terms?lang=en">Prepaid terms and withdrawal rights</a> · <a href="/impressum">Impressum</a></footer>
 </section></main>
 <script type="module">
 import {notifyPurchase} from "/cv-assets/pricing-access.js";
-import {priceCard} from "/cv-assets/pricing-card.mjs";
+import {priceCard,formatMarketMoney} from "/cv-assets/pricing-card.mjs";
 const market=document.querySelector("#market"),status=document.querySelector("#status"),offers=document.querySelector("#offers");
 const arg=new URLSearchParams(location.search).get("order");
 async function load(){
- const response=await fetch("/api/offers"+(arg?"?order="+encodeURIComponent(arg):""));
+ const extend=new URLSearchParams(location.search).has("extend");
+ const response=await fetch("/api/offers"+(arg?"?order="+encodeURIComponent(arg):extend?"?extend=1":""));
  if(!response.ok)throw Error();
  const data=await response.json();
  if(arg && data.receipt?.invoiceExpected){
@@ -42,10 +43,11 @@ async function load(){
  status.textContent="";
  if(arg && data.receipt && data.active && data.until>Date.now()){
    const receipt=data.receipt;
-   const amount=new Intl.NumberFormat(undefined,{style:"currency",currency:receipt.currency}).format(receipt.amount/100);
+   const money=value=>formatMarketMoney(receipt.market,receipt.currency,value);
+   const amount=receipt.market==="US"?money(receipt.subtotal)+" + "+money(receipt.amount-receipt.subtotal)+" sales tax = "+money(receipt.amount):money(receipt.amount);
    document.querySelector("#welcome-title").textContent=receipt.name?"Welcome to Pro, "+receipt.name:"Welcome to One Platform Pro";
    document.querySelector("#receipt-total").textContent=amount+" upfront for "+receipt.months+" month"+(receipt.months===1?"":"s")+(receipt.sandbox?" · Sandbox payment":"");
-   document.querySelector("#receipt-expiry").textContent="Access through "+new Date(data.until).toLocaleDateString(undefined,{dateStyle:"long"})+". No automatic renewal.";
+   document.querySelector("#receipt-expiry").textContent="Access through "+new Date(data.until).toLocaleDateString(receipt.market==="US"?"en-US":undefined,{dateStyle:"long",timeZone:"UTC"})+". No automatic renewal.";
    document.querySelector("#receipt-email").textContent=({sent:"Confirmation email sent to your account email.",preview:"Local email preview only. Your payment confirmation is shown here.",pending:"Email confirmation is pending. Your access is active.",unconfigured:"Email delivery is unavailable. Your payment confirmation is shown here."})[receipt.emailStatus];
    document.querySelector("#welcome").hidden=false;
    document.title="Welcome to Pro · One Platform";
@@ -62,9 +64,12 @@ async function load(){
    document.querySelector("#return-links").hidden=false;
    return;
  }
- if(data.active){location.replace("/home");return;}
+ if(data.active && !extend){location.replace("/home");return;}
  if(new URLSearchParams(location.search).has("cancelled"))status.textContent="Checkout was cancelled. You can choose a plan again.";
  document.querySelector("#pricing").hidden=false;
+ document.querySelector("#tax-copy").textContent=data.market==="US"?"Prices shown are plus applicable sales tax.":"Displayed prices include any applicable tax.";
+ document.querySelector("#savings-copy").hidden=!data.offers.some(p=>p.months>1);
+ if(data.active && extend)status.textContent="Your current pass ends "+new Date(data.until).toLocaleDateString(undefined,{dateStyle:"long"})+". This purchase extends your remaining time.";
  const selection=new URLSearchParams(location.search);
  const selectedMarket=selection.get("market"), selectedTerm=Number(selection.get("months"));
  const requested=data.offers.find(p=>p.market===selectedMarket && p.months===selectedTerm);
@@ -82,7 +87,7 @@ async function load(){
  card.insertAdjacentHTML("beforeend",details);
  const btn=document.createElement("button");btn.className="guide-action";btn.textContent=plan.available?"Pay "+total:"Checkout unavailable";btn.disabled=!plan.available;
  let attempt=crypto.randomUUID();
- btn.onclick=async()=>{btn.disabled=true;try{const r=await fetch("/api/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({market:plan.market,months:plan.months,id:attempt})});const result=await r.json();if(!r.ok)throw Error(result.error);location.assign(result.url);}catch(e){status.textContent=e.message;btn.disabled=false;}};
+ btn.onclick=async()=>{btn.disabled=true;try{const r=await fetch("/api/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({market:plan.market,months:plan.months,id:attempt,extend})});const result=await r.json();if(!r.ok)throw Error(result.error);location.assign(result.url);}catch(e){status.textContent=e.message;btn.disabled=false;}};
  card.append(btn);offers.append(card);}
 }
 load().catch(()=>{status.textContent="Unable to check your account. Refresh to try again.";});

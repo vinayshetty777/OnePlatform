@@ -1,8 +1,9 @@
 import { maintenance as privacyMaintenance } from "./privacy-mail.mjs";
 import { localAccounts } from "./local-accounts.mjs";
+import {sourceEnvNames} from "./job-sources.mjs";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import worker from "./dist/server/index.js";
+import worker,{refreshLocalJobFeeds} from "./dist/server/index.js";
 
 const port = 8766;
 const origin = `http://127.0.0.1:${port}`;
@@ -15,12 +16,49 @@ try {
     if (match && !process.env[match[1]]) process.env[match[1]] = match[2].replace(/^["']|["']$/g, "");
   }
 } catch { /* No .env.local: keys come from the environment only. */ }
+let localAtsTokens;
+if(process.env.ATS_TENANT_CREDENTIALS){
+  localAtsTokens=JSON.parse(process.env.ATS_TENANT_CREDENTIALS);
+}
 const env = {
-  DRAFT_PROVIDER:"openai",MODEL_API_MODEL:"gpt-6.1-terra",
-  ...Object.fromEntries(["USAJOBS_EMAIL","USAJOBS_API_KEY","ADZUNA_APP_ID","ADZUNA_APP_KEY","JSEARCH_API_KEY","JSEARCH_MAX_PAGES","OPENWEBNINJA_JOBS_PRODUCT","THEIRSTACK_API_KEY",
-    "SEARCHAPI_API_KEY","SEARCHAPI_DAILY_LIMIT","SEARCHAPI_MAX_PAGES","NAUKRI_MAX_PAGES","JOOBLE_DE_KEY","JOOBLE_US_KEY","JOOBLE_IN_KEY","STRIPE_SECRET_KEY","STRIPE_PRICE_ID","STRIPE_WEBHOOK_SECRET","STRIPE_INDIA_UPI_CONFIGURATION","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET",
+  ATS_TENANT_CREDENTIALS:localAtsTokens,
+  JOB_SOURCES_LOCAL_EXPANSION:"1",
+  AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_MODEL:"gpt-6.1-terra",AI_REVIEW_MODEL:"gpt-5.4-nano",
+  AI_MODEL_FAST:"",AI_MODEL_STANDARD:"gpt-6-luna",AI_MODEL_PREMIUM:"",AI_MODEL_COVER_LETTER:"",AI_MODEL_COVER_REVIEW:"gpt-5.4-mini",AI_MODEL_RESUME_EDIT_EVIDENCE:"",
+  AI_FALLBACK_FAST:"",AI_FALLBACK_STANDARD:"",AI_FALLBACK_PREMIUM:"gpt-5.4-mini",
+  AI_CONCURRENCY_FAST:"8",AI_CONCURRENCY_STANDARD:"8",AI_CONCURRENCY_PREMIUM:"8",
+  AI_DAILY_LIMIT_FAST:"4000",AI_DAILY_LIMIT_STANDARD:"4000",AI_DAILY_LIMIT_PREMIUM:"4000",
+  AI_TIER_FAST_ENABLED:"1",AI_TIER_STANDARD_ENABLED:"1",AI_TIER_PREMIUM_ENABLED:"1",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-nano#pricing. Account rate unverified.
+  AI_PRICE_GPT_5_4_NANO_IN:"0.20",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-nano#pricing. Account rate unverified.
+  AI_PRICE_GPT_5_4_NANO_OUT:"1.25",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-nano#pricing. Account rate unverified.
+  AI_PRICE_GPT_5_4_NANO_CACHED:"0.02",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-mini#pricing. Account rate unverified.
+  AI_PRICE_GPT_5_4_MINI_IN:"0.75",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-mini#pricing. Account rate unverified.
+  AI_PRICE_GPT_5_4_MINI_OUT:"4.50",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-mini#pricing. Account rate unverified.
+  AI_PRICE_GPT_5_4_MINI_CACHED:"0.075",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-6.1-terra#pricing. Account rate unverified.
+  AI_PRICE_GPT_6_1_TERRA_IN:"1.00",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-6.1-terra#pricing. Account rate unverified.
+  AI_PRICE_GPT_6_1_TERRA_OUT:"5.00",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-6.1-terra#pricing. Account rate unverified.
+  AI_PRICE_GPT_6_1_TERRA_CACHED:"0.05",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-6-luna#pricing. Account rate unverified.
+  AI_PRICE_GPT_6_LUNA_IN:"0.10",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-6-luna#pricing. Account rate unverified.
+  AI_PRICE_GPT_6_LUNA_OUT:"0.50",
+  // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-6-luna#pricing. Account rate unverified.
+  AI_PRICE_GPT_6_LUNA_CACHED:"0.01",
+  ...Object.fromEntries([...sourceEnvNames.filter(key=>key!=="JOB_SOURCES_LOCAL_EXPANSION"),"JOB_API_DAILY_CALL_LIMIT",
+    "STRIPE_SECRET_KEY","STRIPE_PRICE_ID","STRIPE_WEBHOOK_SECRET","STRIPE_INDIA_UPI_CONFIGURATION","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET",
     "SUPPORT_INBOX","PRIVACY_CONTROLLER_NAME","PRIVACY_CONTROLLER_ADDRESS","RESEND_API_KEY","APPLY_FROM_EMAIL","APPLY_DAILY_LIMIT","FREE_AUTO_APPLY_LIMIT","FREE_PROJECT_LIMIT",
-    "OPENAI_API_KEY","DRAFT_PROVIDER","MODEL_API_BASE_URL","MODEL_API_KEY","MODEL_API_MODEL","COPILOT_CHROME_URL","COPILOT_EDGE_URL"].filter(key => process.env[key]).map(key => [key,process.env[key]])),
+    "OPENAI_API_KEY","DRAFT_PROVIDER","MODEL_API_BASE_URL","MODEL_API_KEY","MODEL_API_MODEL","AI_REVIEW_MODEL","COPILOT_CHROME_URL","COPILOT_EDGE_URL",
+    "ANTHROPIC_API_KEY","ANTHROPIC_MODEL","INTERVIEW_PROVIDER","OPS_MONITORING"].filter(key => process.env[key]).map(key => [key,process.env[key]])),
+  ...Object.fromEntries(Object.entries(process.env).filter(([name])=>/^AI_(?:MODEL_|FALLBACK_|CONCURRENCY_|DAILY_(?:CALL_)?LIMIT|USER_DAILY_CALL_LIMIT|TIER_|PRICE_|EDIT_)/.test(name))),
   ...localAccounts(),
   ...(cv ? {
   LOCAL_CV_PREVIEW:true, OLLAMA_BASE_URL:"http://127.0.0.1:11434",
@@ -34,6 +72,17 @@ const env = {
   OLLAMA_MODEL:process.env.OLLAMA_MODEL,
 } : {}),
 };
+if(env.DRAFT_PROVIDER!=="openai"){
+  if(!process.env.AI_REVIEW_MODEL)delete env.AI_REVIEW_MODEL;
+  if(!process.env.AI_MODEL_STANDARD)delete env.AI_MODEL_STANDARD;
+  if(!process.env.AI_MODEL_COVER_REVIEW)delete env.AI_MODEL_COVER_REVIEW;
+  if(!process.env.AI_FALLBACK_PREMIUM)delete env.AI_FALLBACK_PREMIUM;
+}
+if(env.NAV_JOB_FEED_TOKEN){
+  const syncNav=()=>refreshLocalJobFeeds(env).catch(()=>console.warn("Could not synchronize the local NAV job feed"));
+  setInterval(syncNav,30000).unref();
+  syncNav();
+}
 setInterval(()=>{
   env.localAuth.clearExpiredSignups();
   privacyMaintenance(env).catch(()=>console.error("Privacy queue maintenance failed"));

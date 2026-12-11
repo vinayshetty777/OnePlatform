@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import {fileURLToPath} from "node:url";
 import { createHash } from "node:crypto";
 import {POSTING_LIMIT} from "./posting-context.mjs";
 
@@ -8,19 +9,24 @@ const root = new URL("./", import.meta.url);
 const geography = await readFile(new URL("job-geo.mjs",root),"utf8");
 const contract = await readFile(new URL("interview-contract.mjs",root),"utf8");
 const workerSource = (await readFile(new URL("worker.mjs", root), "utf8"))
+  .replace('import {detectLanguage,styleGuidance} from "./global-language.mjs";',"")
   .replace('import * as InterviewContract from "./interview-contract.mjs";', () => "const InterviewContract = (() => {" + contract.replace(/^export /gm,"") + ";return {questionList, validGuide};})();")
   .replace(/^import .* from "\.\/job-geo\.mjs";/m, () => geography.replace(/^export \{.*\};$/m,""));
 // The shared résumé code also runs in the Worker (for the daily auto-apply run), wrapped so its names stay private.
+const {build:bundle}=await import("esbuild");
+const {outputFiles:[globalLanguages]}=await bundle({entryPoints:[fileURLToPath(new URL("global-language.mjs",root))],bundle:true,format:"esm",minify:true,write:false});
+
 const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8"))
+  .replace(/^import .* from "\.\/global-language\.mjs";/m,"")
   .replace(/^import .* from "\.\/generated-text\.mjs";/m,"")
   .replace(/^import .* from "\.\/document-language\.mjs";/m,"")
   .replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
 const coreExports = ["SECTION_TYPES","RESUME_TEMPLATES","coverReference","jobStrengths","postingCompany","postingTitle","translateDoc","emptyResume","atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
 // Stop the build if the Worker calls a shared function that is not in the list above (it would fail at run time).
-coreExports.push("buildResume","emptyCover","coverBlocks","postingAddress");
+coreExports.push("cleanCoverTitle","buildResume","cvContactLocation","previousApplicationTargets","emptyCover","coverBlocks","postingAddress","jobKeywords","withinJobSearchWindow");
 const notBundled = [...new Set([...workerSource.matchAll(/StudioCore\.([A-Za-z_$][\w$]*)/g)].map(m => m[1]))].filter(name => !coreExports.includes(name));
 if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions missing from coreExports in build.mjs: " + notBundled.join(", "));
-const source = ["const StudioCore = (() => {", coreSource, "return {" + coreExports.join(", ") + "};", "})();", workerSource].join(String.fromCharCode(10));
+const source = ['import {detectLanguage,baseLanguage,stopWordsFor,keywordSegments,keywordNoise,localizedHeading,dateRange,singleDate,currentRole,marketDocumentDefaults,formatCvDate,cvDateParts,localizedSection,languageRule,normalizeExperienceSummary,removeSummaryPronoun,regionalEnglish,styleGuidance} from "./global-language.mjs";',"const StudioCore = (() => {", coreSource, "return {" + coreExports.join(", ") + "};", "})();", workerSource].join(String.fromCharCode(10));
 const auth = await readFile(new URL("email-auth.mjs", root), "utf8");
 const brandMark = await readFile(new URL("brand-mark.svg", root), "utf8");
 const menu = (await readFile(new URL("platform-menu.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
@@ -55,7 +61,10 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "pricing-card.mjs":"pricing-card.mjs",
   "cv-review.js": "cv-review.mjs",
   "cv-pages.js": "cv-pages.mjs",
+  "document-download.mjs":"document-download.mjs",
   "preview-build.js":"preview-build.mjs",
+
+  "pdf-lib.js":"node_modules/pdf-lib/dist/pdf-lib.min.js",
   "jspdf.js":"node_modules/jspdf/dist/jspdf.umd.min.js",
   "html2canvas.js":"node_modules/html2canvas/dist/html2canvas.min.js",
   "paged.js": "node_modules/pagedjs/dist/paged.min.js",
@@ -99,6 +108,11 @@ cvAssets["city-picker.js"]=cvAssets["city-picker.js"].replace('from "./job-geo.m
 cvAssets["interview-answers.mjs"] = cvAssets["interview-answers.mjs"].replace('from "./studio-core.mjs"', 'from "./studio-core.js"');
 cvAssets["studio-ui.js"] = cvAssets["studio-ui.js"].replace('from "./studio-core.mjs"', 'from "./studio-core.js"');
 cvAssets["cv.js"] = "const CV_PRESETS = " + JSON.stringify(cvPresets) + ";\n" + cvAssets["cv.js"];
+cvAssets["global-language.mjs"]=globalLanguages.text;
+const {outputFiles:[unicodePdf]}=await bundle({entryPoints:["unicode-pdf.mjs"],absWorkingDir:fileURLToPath(root),bundle:true,format:"esm",minify:true,write:false});
+cvAssets["unicode-pdf.mjs"]=unicodePdf.text;
+await mkdir(new URL("dist/server/",root),{recursive:true});
+await writeFile(new URL("dist/server/global-language.mjs",root),globalLanguages.text);
 const assetTags = Object.fromEntries(Object.entries(cvAssets).map(([name,content]) =>
   [name, '"' + createHash("sha256").update(content).digest("hex") + '"']));
 await mkdir(new URL("dist/server/", root), { recursive: true });
@@ -118,13 +132,16 @@ await writeFile(new URL("dist/server/countries.mjs",root),cvAssets["countries.mj
 await writeFile(new URL("dist/server/posting-context.mjs",root),cvAssets["posting-context.mjs"]);
 await writeFile(new URL("dist/server/generated-text.mjs",root),cvAssets["generated-text.mjs"]);
 await writeFile(new URL("dist/server/regional-search.mjs",root),await readFile(new URL("regional-search.mjs",root)));
+await writeFile(new URL("dist/server/job-sources.mjs",root),await readFile(new URL("job-sources.mjs",root)));
+await writeFile(new URL("dist/server/job-source-connectors.mjs",root),await readFile(new URL("job-source-connectors.mjs",root)));
+await writeFile(new URL("dist/server/job-ats-registry.mjs",root),await readFile(new URL("job-ats-registry.mjs",root)));
 await writeFile(new URL("dist/server/ats-rules.mjs",root),await readFile(new URL("ats-rules.mjs",root)));
 await writeFile(new URL("dist/server/section-agent.mjs",root),await readFile(new URL("section-agent.mjs",root)));
 await writeFile(new URL("dist/server/certificate-images.mjs",root),cvAssets["certificate-images.mjs"]);
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
 await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
-for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
+for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));
 await writeFile(new URL("dist/server/pricing-card.mjs",root),cvAssets["pricing-card.mjs"]);

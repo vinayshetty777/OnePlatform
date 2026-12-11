@@ -140,7 +140,7 @@ export function systemReport(system, checks, facts) {
 }
 
 export function freeDisplayScore(score) {
-  return Math.max(0, score - 10);
+  return score;
 }
 
 export function scoreLabel(score) {

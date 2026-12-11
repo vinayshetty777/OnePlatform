@@ -33,6 +33,16 @@ label{display:block;margin:10px 0 3px;font-weight:650}
 @media(max-width:650px){main{padding:16px 14px 35px}.markets{grid-template-columns:1fr}.job-top,.controls{align-items:flex-start;flex-wrap:wrap}}
 .desk-tabs{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:#e7ebe1;margin:0 0 12px}.desk-tabs a{font-weight:600;color:#185c47;padding:8px 15px;text-decoration:none;font-size:.9rem;border-radius:9px}.desk-tabs a[aria-current]{background:white;box-shadow:0 1px 5px #1c3e251d}
 #listing-trends{padding:16px 18px;margin:12px 0;background:#edf2e8;border:1px solid #d5decc;border-radius:12px}#listing-trends p{margin:4px 0 9px}#listing-trends h3{margin:0}#activity-roles{display:flex;flex-wrap:wrap;gap:6px}#activity-roles a,.job .prep-link{display:inline-block;text-decoration:none;border:1px solid #9db8a8;background:#eff6ee;color:#194734;border-radius:8px;padding:6px 10px;font-weight:600}
+.filters{background:#fffdf8;padding:clamp(14px,3vw,26px);border:1px solid #cbd6cc;border-radius:14px;margin:16px 0}.filter-row select,.filter-text{min-height:44px}.job-top{align-items:flex-start}@media(max-width:600px){main{padding:14px 14px 48px}.filter-row>*{min-width:0}.filter-foot{align-items:flex-start;flex-wrap:wrap}}
+.account a,.op-user a,.op-profile{min-height:40px;display:inline-flex;align-items:center;text-underline-offset:.2em}
+.search-panel{background:#fffdf8;border:1px solid #cbd6cc;border-radius:16px;padding:clamp(16px,3vw,30px)}
+.search-panel .country-row{margin-top:0}.search-panel .country-row label{margin-top:0}
+.search-panel #job-search .controls{justify-content:flex-start;flex-wrap:wrap;margin-top:16px}
+.search-panel #job-search .controls button{min-height:44px}
+#board-links{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+#board-links:empty{display:none}
+#board-links a{padding:7px 12px;border:1px solid #b9c9bd;border-radius:7px;background:#f0f5eb;color:#174e3c;text-decoration:none}
+#board-links a:hover{background:#e2efd9;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -40,7 +50,7 @@ __PLATFORM_MENU__
 <main>
 <nav class="desk-tabs" aria-label="Job search workspace"><a href="/jobs" aria-current="page">Find jobs</a><a href="/jobs/prep">Interview studio</a></nav>
 <section class="hero"><h1>Job search</h1><p>Choose a country and search employer career boards by job title, city, or region.</p></section>
-<section aria-label="Job search">
+<section class="search-panel" aria-label="Job search">
   <div class="country-row">
     <label for="country-pick">Country</label>
     <select id="country-pick" class="role-field">
@@ -57,7 +67,7 @@ __PLATFORM_MENU__
   <div class="area-row"><label for="area">Area</label><select id="area"><option value="city">This city only</option><option value="metro">City and surroundings</option><option value="state">Whole state / region</option></select>
   <label class="recent"><input id="remote-wide" type="checkbox"> Include remote jobs open to this country</label></div>
   <label class="recent" for="days">Posted within
-    <select id="days"><option value="">Any time</option><option value="1">the last 24 hours</option><option value="3">the last 3 days</option><option value="7">the last 7 days</option><option value="30">the last 30 days</option></select></label>
+    <select id="days"><option value="">Any time</option><option value="1">the last 24 hours</option><option value="3">the last 3 days</option><option value="7">the last 7 days</option><option value="14">the last 14 days</option><option value="30">the last 30 days</option></select></label>
   <input id="recent" type="checkbox" hidden>
   <label id="entry-field" hidden>Experience to search for<select id="entry-scope"><option value="">All levels</option><option value="entry">Entry level (0 to 2 years)</option><option value="unknown">Entry level or experience not stated</option></select></label>
   <div class="controls"><button id="search" type="submit" class="primary">Search employer boards</button><button id="saved" type="button" class="secondary">My applications</button></div>
@@ -69,6 +79,7 @@ __PLATFORM_MENU__
   </div>
   <p id="status" role="status" class="muted">Enter a job title to search the selected country.</p>
   <nav id="board-links" aria-label="Search regional job boards"></nav>
+  <div id="variants"></div><button id="widen" type="button" hidden></button>
   <p id="coverage" class="muted"></p>
   <details id="source-detail" hidden><summary>Search coverage by source</summary><ul id="source-counts"></ul></details>
   <div id="filters" class="filters" role="group" aria-label="Filter job results" hidden>
@@ -83,7 +94,7 @@ __PLATFORM_MENU__
       <label>Visa or relocation<select id="visa"><option value="">Any</option></select></label>
     </div>
     <div class="filter-row">
-      <label>Date posted<select id="posted"><option value="">Any time</option><option value="1">Last 24 hours</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+      <label>Date posted<select id="posted"><option value="">Any time</option><option value="1">Last 24 hours</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select></label>
       <label>Minimum yearly salary<select id="salary"><option value="">Any salary</option></select></label>
       <label>Must mention<input id="include" type="text" placeholder="e.g. Python, remote" class="filter-text"></label>
       <label>Leave out<input id="exclude" type="text" placeholder="e.g. senior, German C1" class="filter-text"></label>
@@ -100,7 +111,7 @@ __PLATFORM_MENU__
 </main>
 <script type="module">
 import {listingActivity} from "/cv-assets/prep-library.js";
-import {withinPostingWindow,listingSkillEvidence,migrateResume} from "/cv-assets/studio-core.js";
+import {withinJobSearchWindow,listingSkillEvidence,migrateResume} from "/cv-assets/studio-core.js";
 import {POSTING_LIMIT} from "/cv-assets/posting-context.mjs";
 import {readLocal} from "/cv-assets/studio-ui.js";
 import {attachCityPicker} from "/cv-assets/city-picker.js";
@@ -110,7 +121,7 @@ const country = location.pathname.slice(1);
 // the worldwide sources with a region and a city field.
 const isWorld = !["germany", "us", "india"].includes(country);
 const regional=country==="india" || country==="germany";
-let lastQuery, nextPage=null, searchVersion=0, loading=false, totals={}, pageProviders=new Set();
+let lastQuery, nextPage=null, searchVersion=0, loading=false, totals={}, sourceTotals={}, pageProviders=new Set();
 let sourceWarnings=new Set();
 let jobs = [], showingSaved = false, searchedRole = "", searchedLocation = "";
 const labels = {germany:"Germany", us:"United States", india:"India"};
@@ -124,7 +135,7 @@ const cityPicker=attachCityPicker($("location"));
 cityPicker.setCountry(country,current.get("placeChoice") || "restore");
 $("location").placeholder = examples[country] || "Search the whole country";
 $("region").value = current.get("region")?.slice(0,100) || "";
-$("days").value = ["1","3","7","30"].includes(current.get("days")) ? current.get("days") : current.get("recent") === "1" ? "3" : "";
+$("days").value = ["1","3","7","14","30"].includes(current.get("days")) ? current.get("days") : current.get("recent") === "1" ? "3" : current.has("days")?"":"30";
 $("entry-field").hidden=!regional;
 if(regional){
   $("entry-scope").value=current.get("entry")==="1"?(current.get("unknown")==="1"?"unknown":"entry"):"";
@@ -150,7 +161,7 @@ import("/cv-assets/job-geo.js").then(geo => {
 $("country-pick").addEventListener("change", () => {
   const params = new URLSearchParams();
   if ($("role").value.trim()) params.set("role", $("role").value.trim());
-  if ($("days").value) params.set("days", $("days").value);
+  params.set("days", $("days").value);
   if(regional && ["india","germany"].includes($("country-pick").value) && $("entry-scope").value){
     params.set("entry","1");
     if($("entry-scope").value==="unknown")params.set("unknown","1");
@@ -223,7 +234,7 @@ function passes(job, skip = "") {
   if (!$("related").checked && job.match === "Related role") return false;
   if (!Object.keys(facets).every(key => key === skip || !$(key).value || facetValues(job,key).includes($(key).value))) return false;
   const days = Number(regional && !showingSaved ? lastQuery?.get("days") : $("posted").value);
-  if (!withinPostingWindow(job,days)) return false;
+  if (skip!=="date" && !withinJobSearchWindow(job,days)) return false;
   const [currency, minimum] = $("salary").value.split(":");
   if (minimum && !(job.salaryCurrency === currency && job.salaryMin >= Number(minimum))) return false;
   if ($("with-salary").checked && !job.salaryMin && !job.salary) return false;
@@ -280,6 +291,7 @@ function fitOf(job) {
 function filteredJobs() {
   const results = jobs.filter(job => passes(job));
   const by = $("sort").value;
+  if(by==="relevance")results.sort((a,b)=>b.score-a.score || (fitOf(b)||0)-(fitOf(a)||0) || (Date.parse(b.posted)||0)-(Date.parse(a.posted)||0));
   if (by === "newest") results.sort((a,b) => (Date.parse(b.posted)||0) - (Date.parse(a.posted)||0));
   if (by === "salary") results.sort((a,b) => (b.salaryMin||0) - (a.salaryMin||0));
   if (by === "fit") results.sort((a,b) => (fitOf(b)||0) - (fitOf(a)||0));
@@ -362,8 +374,19 @@ function render() {
   showActivity(available);
   $("results").replaceChildren(...available.map(job => {
     const card = node("article", "", "job"), top = node("div", "", "job-top");
-    top.append(node("h3", job.title), node("span", [job.source,job.match].filter(Boolean).join(" · "), "muted"));
-    card.append(top, node("p",[job.company,job.location,job.posted && new Date(job.posted).toLocaleDateString()].filter(Boolean).join(" · "),"muted"));
+    top.append(node("h3",job.title));
+    if(job.eligibility)top.append(node("span",job.eligibility,"muted"));
+    if(job.attribution?.label && /^https:\/\//.test(job.attribution.url || "")){
+      const link=node("a",(job.attribution.label==="Pegel"?"Source: ":"via ")+job.attribution.label,"muted");
+      link.href=job.attribution.url;link.target="_blank";link.rel="noopener noreferrer";
+      if(job.attribution.mark==="adzuna"){link.style.minWidth="116px";link.style.minHeight="23px";link.style.display="inline-block";}
+      top.append(link,node("span",job.match || "","muted"));
+    }else top.append(node("span",[job.source,job.match].filter(Boolean).join(" · "),"muted"));
+    const selectedDays=Number($("days").value || $("posted").value);
+    const date=job.posted?new Date(job.posted).toLocaleDateString():
+      job.updated?"Updated "+new Date(job.updated).toLocaleDateString():
+        selectedDays && !(job.providerWindowDays>0 && job.providerWindowDays<=selectedDays)?"Date unavailable":"";
+    card.append(top,node("p",[job.company,job.location,date].filter(Boolean).join(" · "),"muted"));
     const tags = [job.workMode,job.employmentType,job.seniority,job.language && job.language !== "Unspecified" && job.language + " posting",
       job.visa === "Offered" && "Visa or relocation support", job.applyEmail && "Apply by email"].filter(value => value && value !== "Unspecified");
     const fit = fitOf(job);
@@ -380,7 +403,7 @@ function render() {
     const actions = node("div", "", "buttons");
     actions.append(prepLink(job));
     if(job.url){
-      const link = node("a","View employer posting","action");
+      const link = node("a",job.attribution?"View source posting":"View employer posting","action");
       link.href = job.url; link.target = "_blank"; link.rel = "noopener noreferrer"; actions.append(link);
     }
     if (job.alternates?.length) {
@@ -445,7 +468,7 @@ let filterTimer;
 for (const id of ["include","exclude","hide-companies"]) $(id).addEventListener("input",() => { clearTimeout(filterTimer); filterTimer = setTimeout(refilter, 200); });
 $("sort").addEventListener("change", async () => { if ($("sort").value === "fit") { await loadResumeWords(); for (const job of jobs) delete job.fit; } refilter(); });
 restoreFiltersFromUrl();
-if ($("sort").value === "fit") loadResumeWords().then(render);
+if (["relevance","fit"].includes($("sort").value)) loadResumeWords().then(render);
 $("clear-filters").onclick = () => { clearFilters(); refilter(); };
 function updateBoardLinks() {
   const role = $("role").value.trim();
@@ -462,6 +485,15 @@ function updateBoardLinks() {
     ["Foundit","https://www.foundit.in/search/"+slug(role||"all")+"-jobs"+(city?"-in-"+slug(city):"")],
     ["Shine","https://www.shine.com/job-search/"+slug(role||"all")+"-jobs"+(city?"-in-"+slug(city):"")],
     ["Internshala","https://internshala.com/jobs/"+(role?slug(role)+"-":"")+"jobs"+(city?"-in-"+slug(city):"")+"/"],
+  ] : country==="us"?[
+    ["LinkedIn","https://www.linkedin.com/jobs/search/?"+new URLSearchParams({keywords:role,location:city})],
+    ["Indeed","https://www.indeed.com/jobs?"+new URLSearchParams({q:role,l:city})],
+    ["Glassdoor","https://www.glassdoor.com/Job/jobs.htm?"+new URLSearchParams({"sc.keyword":role})]
+  ] : country==="au"?[
+    ["SEEK","https://www.seek.com.au/jobs?"+new URLSearchParams({keywords:role,where:city})]
+  ] : country==="gb"?[
+    ["Reed","https://www.reed.co.uk/jobs?"+new URLSearchParams({keywords:role,location:city})],
+    ["Totaljobs","https://www.totaljobs.com/jobs/"+(slug(role)||"all")+"?"+new URLSearchParams({location:city})]
   ] : [];
   const nav = $("board-links");
   nav.replaceChildren();
@@ -499,6 +531,8 @@ $("saved").onclick=()=>showApplications(showingSaved?"":applicationView);
 $("draft-applications").onclick=()=>showApplications("in-progress");
 $("submitted-applications").onclick=()=>showApplications("submitted");
 window.addEventListener("pageshow",event=>{if(event.persisted && accountKey)loadApplications();});
+let variantRole=$("role").value, variantSelection=current.has("variants")?current.get("variants").split("|").filter(Boolean):undefined;
+const widerMatches=new Map();
 $("job-search").onsubmit = async ev => {
   ev.preventDefault();
   const role = $("role").value.trim();
@@ -507,12 +541,14 @@ $("job-search").onsubmit = async ev => {
   const searchLocation = [city, isWorld ? $("region").value.trim() : ""].filter(Boolean).join(", ");
   showingSaved = false; jobs = []; searchedRole = role; searchedLocation = searchLocation; render();
   const params = new URLSearchParams({role});
+  if(variantRole===role && variantSelection!==undefined)params.set("variants",variantSelection.join("|"));
+  widerMatches.clear();$("widen").hidden=true;
   if (city){
     params.set("location",city);
     const choice=ev.currentTarget.elements.namedItem("placeChoice");
     if(!choice.disabled)params.set("placeChoice",choice.value);
   }
-  if ($("days").value) params.set("days",$("days").value);
+  params.set("days",$("days").value);
   if (isWorld && $("region").value.trim()) params.set("region",$("region").value.trim());
   if (!isWorld && city && $("area").value !== "city") params.set("area",$("area").value);
   if ($("remote-wide").checked) params.set("remote","1");
@@ -522,12 +558,17 @@ $("job-search").onsubmit = async ev => {
   if(regional){params.delete("f_posted");$("posted").value="";}
   history.replaceState(null,"","/" + country + "?" + params);
   params.set("country",country);
-  lastQuery=params;nextPage=null;totals={};pageProviders=new Set();sourceWarnings=new Set();$("source-detail").hidden=true;
+  lastQuery=params;nextPage=null;totals={};sourceTotals={};pageProviders=new Set();sourceWarnings=new Set();$("source-detail").hidden=true;
   await readResults(++searchVersion,false);
 };
-async function readResults(version,more){
+async function readResults(version,more,requestedMore=false){
   const params=new URLSearchParams(lastQuery);
   if(more)params.set("after",nextPage);
+  if(requestedMore)params.set("more","1");
+  if(params.get("remote")==="1"){
+    const offset=-new Date().getTimezoneOffset();
+    params.set("timezone",(offset<0?"-":"+")+Math.floor(Math.abs(offset)/60)+":"+String(Math.abs(offset)%60).padStart(2,"0"));
+  }
   loading=true;$("load-more").disabled=true;$("load-more").hidden=!more;
   $("search").disabled = !more; $("status").textContent = more?"Checking the next provider pages…":"Checking job sources…"; $("status").className = "muted";
   $("coverage").textContent = "";
@@ -535,7 +576,20 @@ async function readResults(version,more){
     const data = await api("/api/jobs?" + params);
     if(version!==searchVersion)return;
     if (data.redirect) { location.replace(data.redirect); return; }
-    jobs = more?jobs.concat(data.jobs):data.jobs;
+    const already=new Set(more?jobs.map(listingKey):[]);
+    jobs = (more?jobs:[]).concat(data.jobs.filter(job=>{
+      const key=listingKey(job);
+      if(already.has(key))return false;
+      already.add(key);return true;
+    }));
+    variantRole=lastQuery.get("role");
+    variantSelection=data.variants;
+    $("variants").replaceChildren(...(data.variants || []).map(title=>{
+      const chip=node("button",title+" ×","secondary");chip.type="button";chip.setAttribute("aria-label","Remove "+title);
+      chip.onclick=()=>{variantSelection=variantSelection.filter(term=>term!==title);$("job-search").requestSubmit();};
+      return chip;
+    }));
+    for(const job of data.widerJobs || [])widerMatches.set(listingKey(job),job);
     nextPage=data.next || null;
     for(const name of data.providers||[])pageProviders.add(name);
     for(const warning of data.warnings||[])sourceWarnings.add(warning);
@@ -543,27 +597,59 @@ async function readResults(version,more){
       const running=totals[name]??={};
       for(const [field,n] of Object.entries(counts))running[field]=(running[field]||0)+n;
     }
-    const names={regionalBoards:"Google Jobs",naukri:"Naukri",jsearch:"JSearch",realtimeJobs:"Real-Time Jobs Data",bundesagentur:"Federal Employment Agency"};
-    $("source-counts").replaceChildren(...Object.entries(totals).map(([name,s])=>node("li",
-      (names[name]||name)+": "+s.fetched+" fetched, "+s.matched+" unique matches. Excluded by location "+s.location+
-      ", date "+s.date+", experience "+s.level+", role "+s.role+", missing link "+s.invalid+", duplicates "+s.duplicates+"."
-      +(s.failed?" Failed requests: "+s.failed+".":""))));
-    $("source-detail").hidden=!Object.keys(totals).length || showingSaved;
+    for(const [name,counts] of Object.entries(data.sourceMetrics||{})){
+      const running=sourceTotals[name]??={calls:0,results:0,unique:0,cacheHits:0};
+      for(const field of ["calls","results","unique","cacheHits"])running[field]+=counts[field] || 0;
+      running.failed=(running.failed || 0)+(counts.failed || 0);
+      running.remaining=counts.remaining || running.remaining;
+      running.skipped=counts.skipped || "";
+    }
+    const names={regionalBoards:"Google Jobs",googleJobs:"Google Jobs",naukri:"Naukri",jsearch:"JSearch",realtimeJobs:"Real-Time Jobs Data",
+      bundesagentur:"Federal Employment Agency",federalJobs:"USAJOBS",franceTravail:"France Travail",theirStack:"TheirStack",adzuna:"Adzuna",jooble:"Jooble",reed:"Reed"};
+    $("source-counts").replaceChildren(...[...new Set([...Object.keys(totals),...Object.keys(sourceTotals)])].map(name=>{
+      const s=totals[name], m=sourceTotals[name];
+      return node("li",(names[name]||name)+": "+
+        (m?m.calls+" calls, "+m.results+" fetched, "+m.unique+" unique matches, "+m.cacheHits+" cache hits.":
+          s?s.fetched+" fetched, "+s.matched+" unique matches.":"")+
+        (m?.skipped?" "+m.skipped+".":"")+
+        (s?" Excluded by location "+s.location+", date "+s.date+", experience "+s.level+", role "+s.role+
+          ", missing link "+s.invalid+", duplicates "+s.duplicates+"."+(s.failed?" Failed requests: "+s.failed+".":""):""));
+    }));
+    $("source-detail").hidden=!Object.keys(sourceTotals).length && !Object.keys(totals).length || showingSaved;
     setFilterChoices();
     saveFiltersToUrl();
     const visible=filteredJobs().length;
     const summary = visible ? "Showing matches from the pages checked." : "No matches on the pages checked for these filters.";
     const notes = [data.failed && `${data.failed} source(s) unavailable.`, data.partial && `${data.partial} source(s) returned partial results.`].filter(Boolean);
-    $("status").textContent = [summary,...notes,...sourceWarnings,nextPage?"More provider pages are available.":""].filter(Boolean).join(" ");
-    $("coverage").textContent = "Sources checked: "+[...pageProviders].join(", ")+".";
+    $("status").textContent = [summary,...notes,nextPage?"More provider results are available.":""].filter(Boolean).join(" ");
+
+    const counts=Object.entries(sourceTotals).map(([name,value])=>{
+      const status=value.skipped?.startsWith("missing")?"not configured":value.skipped==="free results met the target"?"skipped to save cost":value.skipped;
+      const n=totals[name]?.matched ?? value.unique;
+      return (names[name] || name)+" "+(status || (!n && value.failed?"temporarily unavailable":n+(n===1?" job":" jobs")))+(value.remaining?" ("+value.remaining.day+" daily / "+value.remaining.month+" monthly calls left)":"");
+    });
+    $("coverage").textContent=[jobs.length+" relevant jobs.",counts.join(" · "),...sourceWarnings].join(" ");
+    function offerWiderWindow(){
+      const days=Number(lastQuery.get("days")),target=days<30?30:0;
+      const candidates=[...new Map([...jobs,...widerMatches.values()].map(job=>[listingKey(job),job])).values()].filter(job=>withinJobSearchWindow(job,target));
+      const count=filteredJobs().length;
+      const available=candidates.filter(job=>passes(job,"date")).length;
+      $("widen").hidden=!(days && count<5 && available>count);
+      $("widen").textContent=(count || "No")+" jobs in the last "+days+" days. "+available+(target?" in the last 30 days":" at any time")+" from checked pages. Show them";
+      $("widen").onclick=()=>{
+        jobs=candidates;lastQuery.set("days",String(target || ""));$("days").value=String(target || "");$("posted").value="";
+        nextPage=null;setFilterChoices();render();offerWiderWindow();
+      };
+    }
+    offerWiderWindow();
     render();
     // A strict city, date and experience query often has its first match on page two.
     // Bound automatic pagination to one extra round. Further pages are user initiated.
-    if(regional && !more && !visible && nextPage && !showingSaved)await readResults(version,true);
+    if(regional && !more && !visible && nextPage && !data.paidDeferred && !showingSaved)await readResults(version,true);
   } catch (e) { if(version===searchVersion){$("status").textContent = e.message; $("status").className = "error";} }
   finally { if(version===searchVersion){loading=false;$("search").disabled=false;render();} }
 }
-$("load-more").onclick=()=>{if(nextPage && !loading)readResults(searchVersion,true);};
+$("load-more").onclick=()=>{if(nextPage && !loading)readResults(searchVersion,true,true);};
 $("job-search").addEventListener("input",()=>{
   if(!lastQuery)return;
   searchVersion++;
@@ -572,8 +658,8 @@ $("job-search").addEventListener("input",()=>{
   $("status").textContent="Search again to apply your changes.";
   render();
 });
-function saveListing({title,company,url,description,descriptionTruncated,location,source,workMode,seniority,skills},extra={}){
-  return api("/api/application",{title,company,url,description,descriptionTruncated,location,source,workMode,seniority,skills,...extra});
+function saveListing({title,company,url,description,descriptionTruncated,location,source,attribution,workMode,seniority,skills},extra={}){
+  return api("/api/application",{title,company,url,description,descriptionTruncated,location,source,attribution,workMode,seniority,skills,...extra});
 }
 async function loadApplications(){
   const requestId=++activityRequest;

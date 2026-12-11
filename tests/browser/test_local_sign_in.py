@@ -6,11 +6,11 @@ import re
 import sqlite3
 
 
-def check_password_minimum(page, password):
+def check_password_minimum(page, password, hint="Add 1 more character."):
     field = page.locator("#password")
     field.fill(password[:-1])
     assert not field.evaluate("el => el.checkValidity()")
-    expect(page.locator("#password-hint")).to_have_text("Add 1 more character.")
+    expect(page.locator("#password-hint")).to_have_text(hint)
     with page.expect_response(lambda response: response.request.method == "POST") as submitted:
         page.locator("form").evaluate("form => form.submit()")
     assert submitted.value.status == 400
@@ -88,7 +88,7 @@ with worker(capture_mail=True) as (base, db), sync_playwright() as pw:
     page.locator("#password").fill("Incorrect-example!")
     page.locator("form button[type=submit]").click()
     expect(page.get_by_role("alert")).to_contain_text("Login failed")
-    check_password_minimum(page, password)
+    check_password_minimum(page, password, hint="Enter your account password.")
     page.locator("form button[type=submit]").click()
     page.wait_for_url("**/home")
     signed_in = page.evaluate("async () => (await fetch('/api/account')).json()")

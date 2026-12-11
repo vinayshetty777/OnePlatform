@@ -50,6 +50,30 @@ test("the score reflects keywords, title, sections, contact, content and length"
   assert.ok(full.score > report.score, "the untrimmed CV scores higher than the trimmed one");
 });
 
+test("ATS matches plurals and identifies related qualifications without claiming the posted credential", () => {
+  const cv = "Alex Morgan\nFinance Analyst\nExperience\nBuilt dashboards and earned ACA.";
+  const posting = "Finance Analyst\nExperience with dashboard reporting and an ACCA qualification.";
+  const keywordsFor = () => [{term:"dashboard",weight:1},{term:"acca",weight:1}];
+  const report = atsReport(parseCv(cv),posting,{sourceCv:cv,keywordsFor});
+  assert.equal(report.keywords.find(k=>k.term==="dashboard").inResume,true);
+  const qualification=report.keywords.find(k=>k.term==="acca");
+  assert.equal(qualification.inResume,true);
+  assert.equal(qualification.related,"aca");
+  assert.equal(qualification.inSource,false);
+});
+
+test("British qualification qualifiers and Dutch posting verbs stay out of ATS keywords",()=>{
+  const british="Finance Analyst\nWe are looking for a finance analyst with experience in budgets. You must be CIMA qualified and have experience with monthly reporting.";
+  const dutch="Data-analist\nJe werkt in het financiële team. Je modelleert en analyseert gegevens in SQL en adviseert de organisatie over de resultaten. Ervaring met Python is nodig.";
+  const cv=parseCv("Alex Morgan\nFinance Analyst\nSkills\nCIMA qualified, SQL");
+  const britishTerms=jobKeywords(british,cv).map(k=>k.term);
+  assert.ok(britishTerms.includes("cima"));
+  assert.ok(!britishTerms.some(term=>term.includes("qualified")));
+  const dutchTerms=jobKeywords(dutch).map(k=>k.term);
+  assert.ok(dutchTerms.includes("sql"));
+  assert.ok(!dutchTerms.some(term=>/modelleert|analyseert|adviseert/.test(term)));
+});
+
 test("German ATS feedback scores role requirements and excludes employer, client, city and recruiting copy",()=>{
   const posting=["Cloud Engineer","Unternehmen: BWI","Standort: Bonn","Über uns","BWI unterstützt die Bundeswehr in Bonn. Werde Teil von uns.",
     "Dein Profil","Erfahrung mit Terraform und OpenShift.","Kenntnisse in Kubernetes und SQL.","Was wir bieten","Bei uns in Bonn gibt es Yoga."].join("\n");
@@ -86,7 +110,7 @@ test("automatic fixes never add a keyword that is not in the resume or the origi
     assert.ok(!after.includes(term), term + " must not be added: it is not in the CV");
   }
   for (const word of after.match(/[a-z][a-z+#.]{3,}/g)) {
-    assert.ok(allowed.includes(word) || /^(experience|education|skills|summary|owned|supported|built|contributed|managed|delivered|engineer)$/.test(word),
+    assert.ok(allowed.includes(word) || /^(experience|education|skills|summary|tasked|owned|supported|built|contributed|managed|delivered|engineer)$/.test(word),
       "unexpected word added: " + word);
   }
   const before = atsReport(trimmed(), job, {sourceCv}).score;
@@ -98,7 +122,7 @@ test("the headline fix uses the posting's exact title, and the sidebar switches 
   doc.personal.headline = "";
   const fixes = atsFixes(doc, job, {sourceCv});
   const headline = fixes.find(f => f.id === "headline").apply(doc);
-  assert.equal(headline.personal.headline, "Data Engineer (m/f/d)");
+  assert.equal(headline.personal.headline, "Data Engineer");
   assert.equal(fixes.find(f => f.id === "single-column").apply(doc).template, "centred");
   assert.ok(!atsFixes(doc, job, {sourceCv, allowHeadline: false}).some(f => f.id === "headline"));
 });
@@ -133,7 +157,12 @@ test("the full title is detected from the posting, including wrapped titles", as
   for (const [text, expected] of cases) assert.equal(postingTitle(text), expected);
   assert.equal(postingTitle("Some text", "Senior Data Engineer (m/f/d) | Careers at Acme"), "Senior Data Engineer (m/f/d)");
   const {doc} = buildResume({cvText: sourceCv, jobText: cases[1][0], pages: 1});
-  assert.equal(doc.personal.headline, "Senior Data Engineer – Streaming Platform (m/f/d)");
+  assert.equal(doc.personal.headline, cases[1][1]);
+  assert.match(doc.summary,/^Data Engineer\b/);
+  const input={cvText:sourceCv,jobText:cases[1][0],pages:1};
+  assert.equal(buildResume({...input,jobTitle:"Imported Job Title"}).doc.personal.headline,"Imported Job Title");
+  assert.equal(buildResume({...input,targetTitle:"My custom headline"}).doc.personal.headline,"My custom headline");
+  assert.equal(buildResume({...input,jobText:"We are a fast growing company in Berlin."}).doc.personal.headline,"Data Engineer");
 });
 
 test("details under a title are not joined into it", async () => {
@@ -156,7 +185,7 @@ We need Power BI dashboards, SQL reporting and stakeholder communication for our
   const bullets = tailored.sections.find(s => s.type === "experience").items[0].bullets.split("\n");
   assert.match(bullets[0], /Power BI/, "the most relevant bullet for the new job comes first");
   assert.ok(bullets.includes("My own edit: mentored two juniors"), "the user's edits are kept");
-  assert.match(tailored.summary.split("\n")[0], /^I am Jane Doe, a Product Data Analyst/);
+  assert.match(tailored.summary.split("\n")[0], /^Data Engineer/);
   assert.equal(tailored.atsJob, analytics);
   const words = new Set(text(original).toLowerCase().match(/[a-z]{4,}/g));
   for (const word of text(tailored).toLowerCase().match(/[a-z]{4,}/g)) {
@@ -178,8 +207,7 @@ test("a new job without a title does not keep the previous job's title", async (
   const {doc} = buildResume({cvText: sourceCv, jobText: job, pages: 1});
   doc.atsJob = job;
   const tailored = retargetResume(doc, "We are a fast growing company. You will work on Power BI dashboards and SQL reporting every day.", {sourceCv});
-  assert.notEqual(tailored.personal.headline, doc.personal.headline);
-  assert.ok(tailored.personal.headline.length > 0);
+  assert.equal(tailored.personal.headline, "Data Engineer");
 });
 
 test("bullets without numbers get a fitting question, and answers join naturally", async () => {

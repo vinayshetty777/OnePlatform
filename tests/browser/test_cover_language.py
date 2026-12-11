@@ -53,7 +53,7 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
         page.locator("#letter-language").select_option(selected)
         page.locator("#letter-length").select_option(length)
         page.locator("#generate").click()
-        expect(page.locator("#draft-status")).to_contain_text("ready",timeout=240000 if live else 15000)
+        expect(page.locator("#draft-status")).to_contain_text("ready" if live or short_model else "retry",timeout=240000 if live else 15000)
         expect(page.locator("#generate")).to_be_enabled()
         result = responses[-1]
         language = "de" if selected == "de" else "en"
@@ -61,8 +61,9 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
         if live or short_model:
             assert result["validated"] and result["source"] == "model", "Live provider returned a starter"
         else:
-            assert result["validated"] is False and result["source"] == "starter"
-            expect(page.locator("#draft-status")).to_contain_text("Starter")
+            assert result["validated"] is False and result["source"] == "retry" and "cover_letter" not in result
+            expect(page.locator("#generate")).to_have_text("Retry AI draft")
+            continue
         sheet = page.locator("#sheet")
         expect(sheet.locator(".letter-blocks p")).to_have_count({"half":2,"three-quarter":3,"full":4}[length])
         expect(sheet.locator(".closing")).to_contain_text("Mit freundlichen Grüßen" if language=="de" else "Kind regards")
@@ -90,8 +91,27 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
         assert target-.035<=signature<=target+.012,(selected,length,signature,page.locator("#page-meta").inner_text())
         expect(page.locator("#page-meta")).to_contain_text("Fits the")
         print("Verified",selected,length,result["source"],"PDF signature at",round(signature*100,1),"%")
+
+    if not live and not short_model:
+        verified = "I reconciled ledger totals with SQL."
+        unverified = "I managed an unverified overseas office."
+        page.route("**/api/draft", lambda route: route.fulfill(json={
+            "language": "en", "source": "retry", "validated": False,
+            "greeting": "Dear Hiring Manager,", "warnings": ["One sentence did not pass verification."],
+            "verifiedParagraphs": [verified], "cover_letter": unverified,
+        }))
+        page.locator("#letter-language").select_option("en")
+        page.locator("#generate").click()
+        expect(page.locator("#draft-status")).to_contain_text("could not verify a complete letter")
+        page.locator("#verified-letter-paragraphs summary").click()
+        expect(page.locator("#verified-letter-paragraphs")).to_contain_text(verified)
+        expect(page.locator("#verified-letter-paragraphs")).not_to_contain_text(unverified)
+        expect(page.locator("#sheet")).not_to_contain_text(unverified)
+        expect(page.locator("#generate")).to_have_text("Retry AI draft")
+        page.unroute("**/api/draft")
+        page.locator("#letter-language").select_option(cases[-1][0])
     expect(page.locator("#save-status")).to_contain_text("Saved")
     page.reload()
     expect(page.locator("#letter-language")).to_have_value(cases[-1][0])
-    expect(page.locator("#sheet .letter-blocks")).to_contain_text("Northbridge")
+    if live or short_model:expect(page.locator("#sheet .letter-blocks")).to_contain_text("Northbridge")
     browser.close()

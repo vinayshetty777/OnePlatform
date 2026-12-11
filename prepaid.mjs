@@ -2,18 +2,22 @@ import {deliveryMode,sendServiceMail,serviceMessage} from "./service-mail.mjs";
 
 import {alertOperator} from "./service-ops.mjs";
 import {archiveOrder,queueInvoice,archiveInvoices,recordAdjustment,cleanArchive} from "./billing-archive.mjs";
+import {formatMarketMoney} from "./pricing-card.mjs";
 import {countryNames} from "./countries.mjs";
 
-const euroRates={1:200,3:1499,6:1299};
+const euroRates={1:1799,3:1499,6:1299};
 export const markets = {
   IN:{country:"india",name:"India",currency:"INR", rates:{1:39900,3:34900,6:31900}},
   DE:{country:"germany",name:"Germany",currency:"EUR",rates:euroRates},
+  US:{country:"us",name:"United States",currency:"USD",rates:{1:1999}},
+  GB:{country:"gb",name:"United Kingdom",currency:"GBP",rates:{1:1699}},
+  AU:{country:"au",name:"Australia",currency:"AUD",rates:{1:2999}},
   INTL:{name:"International",currency:"EUR",rates:euroRates}
 };
 export function marketForCountry(country){
   if (!Object.hasOwn(countryNames,country) || ["cu","ir","kp","sy"].includes(country))return null;
   if(country==="india")return "IN";
-  return country==="germany"?"DE":"INTL";
+  return ({germany:"DE",us:"US",gb:"GB",au:"AU"})[country] || "INTL";
 }
 export function offersForMarket(code){
   if(!Object.hasOwn(markets,code))return [];
@@ -69,6 +73,8 @@ async function provider(env,processor,path,body,id){
 export async function checkout(env,key,o,id,origin,email,userId){
   const db=env.DB;
   if(!enabled(env,o.market,origin))throw Error("Checkout is unavailable");
+  const candidateConfig=env["STRIPE_PAYMENT_CONFIGURATION_"+o.market];
+  const regionalConfig=typeof candidateConfig==="string" && /^pmc_[A-Za-z0-9]+$/.test(candidateConfig)?candidateConfig:null;
   const invoice=env.STRIPE_INVOICE_PDFS==="1" && paymentMode(env)==="live";
   if(invoice && !env.FINANCE_DB)throw Error("Billing archive unavailable");
   await db.prepare(`INSERT OR IGNORE INTO prepaid_orders(id,account_key,market,months,amount,currency,created,payment_mode,invoice_expected)
@@ -92,17 +98,17 @@ export async function checkout(env,key,o,id,origin,email,userId){
       options:{checkout:{method:{upi:true,card:true,netbanking:true,emi:false,paylater:false}}}});
   }else{
     const recipient=await db.prepare("SELECT email FROM payment_confirmations WHERE order_id=?").bind(id).first();
-    const upiConfig=indiaUpiConfiguration(env,row.market);
+    const methodConfig=indiaUpiConfiguration(env,row.market) || regionalConfig;
     session=await provider(env,"stripe","checkout/sessions",{mode:"payment",client_reference_id:id,"metadata[oneplatform_order_id]":id,integration_identifier:"oneplatform_prepaid_kqvbmzpx",
-      ...(upiConfig?{payment_method_configuration:upiConfig}:o.market==="IN"?{"allowed_payment_method_types[0]":"card"}:{}),
+      ...(methodConfig?{payment_method_configuration:methodConfig}:o.market==="IN"?{"allowed_payment_method_types[0]":"card"}:{}),
       ...(recipient?.email?{customer_email:recipient.email}:{}),
       ...(row.invoice_expected && recipient?.email?{"payment_intent_data[receipt_email]":recipient.email}:{}),
       ...(row.invoice_expected?{"invoice_creation[enabled]":"true","invoice_creation[invoice_data][metadata][oneplatform_order_id]":id}:{}),
-      ...(row.invoice_expected && env.DE_KLEINUNTERNEHMER==="1"?{
+      ...(row.invoice_expected && row.market==="DE" && env.DE_KLEINUNTERNEHMER==="1"?{
         "invoice_creation[invoice_data][footer]":"Für in Deutschland nach § 19 UStG steuerfreie Leistungen gilt die Steuerbefreiung für Kleinunternehmer."
       }:{}),
       ...(o.market==="INTL" || env.STRIPE_AUTOMATIC_TAX==="1"?{billing_address_collection:"required"}:{}),
-      ...(env.STRIPE_AUTOMATIC_TAX==="1"?{"automatic_tax[enabled]":"true","line_items[0][price_data][tax_behavior]":"inclusive","line_items[0][price_data][product_data][tax_code]":env.STRIPE_PRODUCT_TAX_CODE||"txcd_10103000"}:{}),
+      ...(env.STRIPE_AUTOMATIC_TAX==="1"?{"automatic_tax[enabled]":"true","line_items[0][price_data][tax_behavior]":o.market==="US"?"exclusive":"inclusive","line_items[0][price_data][product_data][tax_code]":env.STRIPE_PRODUCT_TAX_CODE||"txcd_10103000"}:{}),
       "payment_intent_data[metadata][oneplatform_order_id]":id,"adaptive_pricing[enabled]":"false",
       "managed_payments[enabled]":"false","line_items[0][price_data][currency]":o.currency.toLowerCase(),
       "line_items[0][price_data][unit_amount]":String(o.amount),"line_items[0][price_data][product_data][name]":name,
@@ -124,19 +130,21 @@ export async function confirmation(env,row){
   if(!receipt)return "unconfigured";
   if(receipt.state==="sent" || (receipt.state==="preview" && deliveryMode(env)!=="live"))return receipt.state;
   const german=row.market==="DE";
-  const price=new Intl.NumberFormat(german?"de-DE":row.market==="IN"?"en-IN":"en-IE",{style:"currency",currency:row.currency}).format(row.amount/100);
+  const money=amount=>row.market==="IN"?new Intl.NumberFormat("en-IN",{style:"currency",currency:row.currency}).format(amount/100):formatMarketMoney(row.market,row.currency,amount);
+  const charged=row.charged_amount ?? row.amount,price=money(charged);
+  const receiptTotal=row.market==="US"?"Price "+money(row.amount)+" + sales tax "+money(charged-row.amount)+" = total "+price:"One-time total: "+price;
   const term=row.months+(german?(row.months===1?" Monat":" Monate"):(row.months===1?" month":" months"));
   const sandbox=row.payment_mode==="test";
   const until=await paidThrough(env,row.account_key);
-  const expiry=new Intl.DateTimeFormat(german?"de-DE":"en-GB",{dateStyle:"long",timeZone:"UTC"}).format(until);
+  const expiry=new Intl.DateTimeFormat(german?"de-DE":row.market==="US"?"en-US":"en-GB",{dateStyle:"long",timeZone:"UTC"}).format(until);
   const message=serviceMessage({language:german?"de":"en",subject:german?"Ihr One Platform Pro-Zugang ist aktiv":"Your One Platform Pro pass is active",
     action:row.invoice_expected?{label:german?"Bestellung und Rechnung ansehen":"View order and invoice",url:(env.STRIPE_LIVE_ORIGIN || "https://app.oneplatformcareers.com")+"/plans?order="+encodeURIComponent(row.id)}:undefined,
     paragraphs:german?["Ihr Pro-Zugang ist freigeschaltet. Sie können jetzt Ihren Lebenslauf an eine Stelle anpassen und das passende Anschreiben erstellen.",
       "Laufzeit: "+term+". Einmaliger Gesamtbetrag: "+price+". Ihr Zugang verlängert sich nicht automatisch.",
       "Zugang bis "+expiry+" (UTC).",sandbox?"Testzahlung bestätigt. Es wurde kein Geld abgebucht.":"","Bestellreferenz: "+row.id,"Als Verbraucher in der EU können Sie den Vertrag binnen 14 Tagen ab Vertragsschluss durch eine eindeutige Erklärung widerrufen. Sie erreichen uns per E-Mail unter support@oneplatformcareers.com."]:
       ["Your Pro workspace is ready. Open Enhance CV to tailor your résumé to a posting, or start a cover letter for that role.",
-      "Pass length: "+term+". One-time total: "+price+". Your pass does not renew automatically.",
-      "Access through "+expiry+" (UTC).",sandbox?"This was a test payment. No money was charged.":"","Order reference: "+row.id,"EU consumers can withdraw within 14 days of concluding the contract by sending a clear statement to support@oneplatformcareers.com."]});
+      "Pass length: "+term+". "+receiptTotal+". Your pass does not renew automatically.",
+      "Access through "+expiry+" (UTC).",sandbox?"This was a test payment. No money was charged.":"","Order reference: "+row.id,(row.market==="GB"?"For cancellation or refund questions, see the prepaid terms and contact support@oneplatformcareers.com.":row.market==="AU"?"For refund enquiries, including questions about Australian consumer guarantees, contact support@oneplatformcareers.com.":"For billing or refund questions, contact support@oneplatformcareers.com.")]});
   const delivery=await sendServiceMail(env,{to:receipt.email,id:"pro-confirmation-"+row.id,message});
   if(delivery!=="preview" && delivery!=="accepted")return delivery;
   const state=delivery==="accepted"?"sent":"preview";
@@ -144,6 +152,12 @@ export async function confirmation(env,row){
   return state;
 }
 
+function checkoutTotalMatches(row,session){
+  if(session.amount_total===row.amount)return true;
+  return row.market==="US" && session.automatic_tax?.enabled===true && session.automatic_tax.status==="complete" &&
+    session.amount_subtotal===row.amount && Number.isSafeInteger(session.total_details?.amount_tax) &&
+    session.total_details.amount_tax>0 && session.amount_total===row.amount+session.total_details.amount_tax;
+}
 export async function confirmOrder(env,row){
   if(row.payment_mode!==paymentMode(env) || row.refunded)return false;
   if(row.paid || !row.provider_id){
@@ -153,14 +167,17 @@ export async function confirmOrder(env,row){
   const razorpay=row.payment_provider==="razorpay";
   const p=await provider(env,row.payment_provider,(razorpay?"payment_links/":"checkout/sessions/")+encodeURIComponent(row.provider_id));
   const ok=razorpay ? p.id===row.provider_id && p.status==="paid" && p.reference_id===row.id && p.amount_paid===row.amount :
-    p.id===row.provider_id && p.livemode===(row.payment_mode==="live") && p.mode==="payment" && p.payment_status==="paid" && p.client_reference_id===row.id && p.amount_total===row.amount;
+    p.id===row.provider_id && p.livemode===(row.payment_mode==="live") && p.mode==="payment" && p.payment_status==="paid" && p.client_reference_id===row.id && checkoutTotalMatches(row,p);
   if(!ok || p.currency?.toUpperCase()!==row.currency || (p.automatic_tax?.enabled && p.automatic_tax.status!=="complete")){
     if(p.payment_status==="paid")await alertOperator(env,"paid_order_verification_failed");
     return false;
   }
-  await env.DB.prepare("UPDATE prepaid_orders SET paid=?,stripe_intent=? WHERE id=? AND paid IS NULL AND refunded IS NULL").bind(Date.now(),razorpay?null:p.payment_intent || null,row.id).run();
+  await env.DB.prepare("UPDATE prepaid_orders SET paid=?,stripe_intent=?,charged_amount=? WHERE id=? AND paid IS NULL AND refunded IS NULL").bind(Date.now(),razorpay?null:p.payment_intent || null,razorpay?row.amount:p.amount_total,row.id).run();
   const paid=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE id=? AND paid IS NOT NULL AND refunded IS NULL").bind(row.id).first();
-  if(paid && env.FINANCE_DB)await archiveOrder(env,paid);
+  if(paid){
+    Object.assign(row,paid);
+    if(env.FINANCE_DB)await archiveOrder(env,paid);
+  }
   return Boolean(paid);
 }
 
@@ -247,7 +264,7 @@ export async function webhook(req,env,razorpay,ctx){
       if(!order && env.FINANCE_DB && !await env.FINANCE_DB.prepare("SELECT 1 FROM billing_evidence WHERE intent=?").bind(obj.payment_intent).first()){
         await alertOperator(env,"unmatched_payment_dispute");return new Response("Payment reconciliation pending",{status:503});
       }
-      if(order && obj.amount<=order.amount && obj.currency?.toUpperCase()===order.currency && typeof obj.status==="string"){
+      if(order && obj.amount<=(order.charged_amount ?? order.amount) && obj.currency?.toUpperCase()===order.currency && typeof obj.status==="string"){
         await env.DB.prepare("UPDATE prepaid_orders SET dispute_status=? WHERE id=? AND COALESCE(dispute_status,'') NOT IN ('won','lost')").bind(obj.status,order.id).run();
       }
     }
@@ -256,15 +273,17 @@ export async function webhook(req,env,razorpay,ctx){
   if(!razorpay && event.type==="charge.refunded" && obj?.refunded===true && obj.amount_refunded===obj.amount && typeof obj.payment_intent==="string"){
     const row=await env.DB.prepare("SELECT * FROM prepaid_orders WHERE payment_provider='stripe' AND payment_mode=? AND (stripe_intent=? OR id=?) LIMIT 1")
       .bind(mode,obj.payment_intent,obj.metadata?.oneplatform_order_id || "").first();
-    if(row && !row.refunded && obj.currency?.toUpperCase()===row.currency && obj.amount===row.amount){
+    if(row && !row.refunded && obj.currency?.toUpperCase()===row.currency && (obj.amount===(row.charged_amount ?? row.amount) || (row.market==="US" && !row.charged_amount))){
       // Refund delivery can precede the successful Checkout event. Verify the intent through its session.
       if(!row.provider_id)return new Response("Session pending",{status:503});
-      const intent=row.stripe_intent || (await provider(env,"stripe","checkout/sessions/"+encodeURIComponent(row.provider_id))).payment_intent;
+      const session=row.stripe_intent && !(row.market==="US" && row.charged_amount==null)?null:await provider(env,"stripe","checkout/sessions/"+encodeURIComponent(row.provider_id));
+      if(session && (session.id!==row.provider_id || session.payment_intent!==obj.payment_intent || session.client_reference_id!==row.id || session.livemode!==(mode==="live") || session.currency?.toUpperCase()!==row.currency || !checkoutTotalMatches(row,session) || session.amount_total!==obj.amount))return new Response("Payment pending",{status:503});
+      const intent=row.stripe_intent || session?.payment_intent;
       if(!intent)return new Response("Intent pending",{status:503});
       if(intent===obj.payment_intent){
         const stamp=Date.now();
-        await env.DB.prepare("UPDATE prepaid_orders SET refunded=?,stripe_intent=? WHERE id=? AND refunded IS NULL").bind(stamp,intent,row.id).run();
-        if(env.FINANCE_DB)await recordAdjustment(env,event,intent,{...row,refunded:stamp,stripe_intent:intent});
+        await env.DB.prepare("UPDATE prepaid_orders SET refunded=?,stripe_intent=?,charged_amount=COALESCE(charged_amount,?) WHERE id=? AND refunded IS NULL").bind(stamp,intent,obj.amount,row.id).run();
+        if(env.FINANCE_DB)await recordAdjustment(env,event,intent,{...row,refunded:stamp,stripe_intent:intent,charged_amount:obj.amount});
       }
     }
   }

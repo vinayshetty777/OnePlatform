@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 import subprocess
 import tempfile
+from threading import Thread
 import time
 from common import PROJECT
 
@@ -48,7 +49,49 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_con
         if (process.argv.includes("live-openai")) {
           try { process.loadEnvFile(".env.local"); } catch (error) { if (error.code !== "ENOENT") throw error; }
           env.DRAFT_PROVIDER = "openai";
+          env.AI_EDIT_EVIDENCE = "1";
+          env.AI_REVIEW_MODEL = process.env.AI_REVIEW_MODEL || "gpt-5.4-nano";
           env.MODEL_API_MODEL = process.env.MODEL_API_MODEL || "gpt-6.1-terra";
+          Object.assign(env,Object.fromEntries(Object.entries(process.env).filter(([name])=>/^AI_(?:MODEL_|FALLBACK_|CONCURRENCY_|DAILY_LIMIT_|TIER_|PRICE_)/.test(name))));
+          if(process.env.AI_TEST_MODEL_METRICS==="1" || process.env.AI_TEST_MATCH_PRODUCTION==="1"){
+            const {readFileSync}=await import("node:fs");
+            const production=JSON.parse(readFileSync("wrangler.production.jsonc","utf8").replace(/^\\s*\\/\\/[^\\r\\n]*/gm,"")).vars;
+            const matchProduction=process.env.AI_TEST_MATCH_PRODUCTION==="1";
+            for(const [name,value] of Object.entries(production)){
+              if(name.startsWith("AI_PRICE_") || (matchProduction && (name.startsWith("AI_") || name==="MODEL_API_MODEL")))
+                env[name]=value;
+            }
+          }
+          if(process.env.TEST_LIVE_SECTION_MODEL)env.AI_MODEL_SECTION_EDITS=process.env.TEST_LIVE_SECTION_MODEL;
+          if(process.env.TEST_LIVE_SECTION_TIER)env.AI_TIER_SECTION_EDITS=process.env.TEST_LIVE_SECTION_TIER;
+          if(process.env.AI_TEST_MODEL_METRICS==="1"){
+            env.OPS_MONITORING="1";
+            const print=console.log;
+            console.log=(message,...rest)=>{if(typeof message!=="string" || !message.startsWith("{"))print(message,...rest);};
+          }
+          if(process.env.AI_TEST_ALL_PREMIUM==="1"){
+            env.AI_TIER_FAST_ENABLED="0";
+            env.AI_TIER_STANDARD_ENABLED="0";
+          }
+          let remaining=Number(process.env.AI_TEST_TOKEN_BUDGET);
+          if(Number.isSafeInteger(remaining) && remaining>0){
+            const upstream=globalThis.fetch;
+            globalThis.fetch=async (url,options)=>{
+              if(!String(url).startsWith("https://api.openai.com/"))return upstream(url,options);
+              const body=JSON.parse(options.body);
+              if(process.env.TEST_LIVE_PREMIUM_429==="1" && body.model===(env.AI_MODEL_PREMIUM || env.MODEL_API_MODEL))
+                return new Response(null,{status:429,headers:{"Retry-After":"0"}});
+              const allowance=Buffer.byteLength(options.body,"utf8") + 256 + Number(body.max_completion_tokens || body.max_tokens || 0);
+              if(allowance>remaining){console.error("The live AI test token budget was exhausted.");throw Error("Live AI test token budget exhausted");}
+              remaining-=allowance;
+              const response=await upstream(url,options);
+              if(response.ok){
+                const usage=(await response.clone().json()).usage?.total_tokens;
+                if(Number.isSafeInteger(usage))remaining+=allowance-usage;
+              }
+              return response;
+            };
+          }
           env.MODEL_API_KEY = process.env.MODEL_API_KEY || process.env.OPENAI_API_KEY;
           if (!env.MODEL_API_KEY) throw Error("The local OpenAI drafting credential is unavailable.");
         }
@@ -70,11 +113,19 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_con
                                 env={**os.environ, "LOCALAPPDATA": tmp}, stdout=subprocess.PIPE, text=True)
         try:
             url = "http://127.0.0.1:" + str(int(proc.stdout.readline()))
+            # Keep the Worker pipe flowing during multi-run tests on Windows.
+            def drain_worker_logs():
+                for _ in proc.stdout:
+                    pass
+            drain = Thread(target=drain_worker_logs,daemon=True)
+            drain.start()
             db = Path(tmp, "DataRoleDesk", "preview", "accounts.sqlite")
             yield url, db
         finally:
             proc.terminate()
             proc.wait(timeout=10)
+            if "drain" in locals():
+                drain.join(timeout=5)
             proc.stdout.close()
 
 
@@ -98,3 +149,16 @@ def subscribe(db, user):
         conn.execute("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) "
                      "VALUES(?,?,'DE',1,2299,'EUR',?,?)", (order_id, key, now, now))
     return order_id
+GERMAN_ANALYST = (
+    "Datenanalyst mit Erfahrung in der Erstellung von Finanzberichten mit SQL und Tableau.",
+    "Wöchentliche Berichte für das Finanzteam mit Unterstützung von SQL erstellt.",
+    "Dashboards für die monatlichen Besprechungen des Finanzteams mit Tableau entwickelt.",
+    "Zahlungsdaten mithilfe von Excel mit den Angaben im monatlichen Hauptbuch abgeglichen.",
+    "Den Ablauf zur Prüfung von Abweichungen für die Kolleginnen und Kollegen im Finanzteam dokumentiert.",
+    "Die Datenqualität mit SQL vor der Weitergabe der wöchentlichen Berichte geprüft.",
+    "Unvollständige Rechnungen vor dem Monatsabschluss mit den Kolleginnen und Kollegen geprüft.",
+    "In Excel Anleitungen zur Kontenabstimmung für neue Mitarbeitende erstellt.",
+    "Monatliche Rechnungsdateien vor der Weitergabe an das Team in SQL verglichen.",
+    "Tableau-Dashboards zur Nachverfolgung offener Zahlungsabweichungen für das Finanzteam gepflegt.",
+    "Zahlungskorrekturen für das Finanzteam während des Monatsabschlusses schriftlich festgehalten.",
+)

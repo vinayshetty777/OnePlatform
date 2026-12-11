@@ -2,6 +2,35 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {postingDetails, parseSalary} from "../worker.mjs";
 
+test("Berlin data-engineering titles match across case, seniority, tags, punctuation and translations",async()=>{
+  const {searchMatcher}=await import("../dist/server/index.js");
+  const score=searchMatcher(["data","engineer"]);
+  for(const title of ["Data engineer","DATA ENGINEER","Junior Data Engineer","Senior Data Engineer","Lead Data Engineer",
+    "Staff Data Engineer","Principal Data Engineer","Data Engineer (m/w/d)","Data Engineer (f/m/x)",
+    "Data Engineer (w/m/d)","Data Engineer - Remote","Data Engineer (Berlin)","Engineer, Data","Data-Engineer",
+    "Dateningenieur","Daten-Ingenieur","Daten–Ingenieurin","Data Engineer Big Data","Analytics Engineer",
+    "Junior Analytics Engineer","Data & Analytics Engineer","Senior Software/Data Engineer"]){
+    assert.ok(score({title})>0,title);
+  }
+  for(const title of ["Sales Engineer","Data Entry Clerk","Sales Engineer - Data Analytics","Marketing Manager (DE)",
+    "NTT DATA GmbH: Operational Support Engineer","Asset Data Manager / EPCI Project Engineer"]){
+    assert.equal(score({title,description:"Work with the data engineer.",boardMatch:true}),0,title);
+  }
+  assert.ok(searchMatcher(["quality","assurance","engineer"])({title:"Sr. Test Automation Engineer - Python"})>0);
+});
+
+test("search uses the known publication date, then the update date, and shows undated jobs",async()=>{
+  const {withinJobSearchWindow,withinPostingWindow}=await import("../studio-core.mjs");
+  const now=Date.parse("2026-12-10T12:00:00Z");
+  assert.ok(withinJobSearchWindow({posted:"2026-11-28"},14,now));
+  assert.ok(!withinJobSearchWindow({posted:"2026-11-28"},7,now));
+  assert.ok(withinJobSearchWindow({updated:"2026-11-28"},14,now));
+  assert.ok(!withinJobSearchWindow({posted:"2026-11-01",updated:"2026-12-03"},14,now));
+  assert.ok(withinJobSearchWindow({},14,now));
+  assert.ok(withinJobSearchWindow({providerWindowDays:30},14,now));
+  assert.ok(!withinPostingWindow({},14,now));
+});
+
 test("salaries are read as the lowest yearly figure with their currency", () => {
   assert.deepEqual(parseSalary("€55,000 – €70,000 per year"), {min: 55000, currency: "EUR"});
   assert.deepEqual(parseSalary("55k-70k EUR"), {min: 55000, currency: "EUR"});
@@ -121,4 +150,42 @@ test("date evidence cannot override an invalid, stale or future posting date", a
   }
   assert.equal(withinPostingWindow({posted:"2026-11-29T12:00:00Z"},7,now),true);
   assert.equal(withinPostingWindow({providerWindowDays:7},2,now),false);
+});
+
+test("Bundesagentur fetches 300 listings before Load more, delegates details and trusts the search window",async()=>{
+  const {bundesagentur}=await import("../dist/server/index.js");
+  const {withinJobSearchWindow}=await import("../studio-core.mjs");
+  const pages=[];
+  const http=async raw=>{
+    const url=new URL(raw),page=Number(url.searchParams.get("page"));
+    assert.equal(url.pathname.endsWith("/jobs"),true);
+    assert.equal(url.searchParams.get("size"),"100");
+    assert.equal(url.searchParams.get("umkreis"),"25");
+    assert.equal(url.searchParams.get("veroeffentlichtseit"),"30");
+    pages.push(page);
+    return {maxErgebnisse:315,ergebnisliste:Array.from({length:page===4?15:100},(_,i)=>({
+      referenznummer:page+"-"+i,stellenangebotsTitel:"Data Engineer",firma:"Employer",
+      datumErsteVeroeffentlichung:"2020-03-04",aenderungsdatum:"2020-04-04",
+      stellenlokationen:[{adresse:{land:"Deutschland",ort:"Berlin"}}]}))};
+  };
+  const first=await bundesagentur("Data Engineer","Berlin","city",30,{},http);
+  assert.deepEqual(pages,[1,2,3]);assert.equal(first.jobs.length,300);
+  assert.equal(first.jobs[0].posted,"2020-04-04");assert.ok(first.jobs[0].detailId);
+  assert.ok(withinJobSearchWindow(first.jobs[0],30));assert.ok(!withinJobSearchWindow(first.jobs[0],7));
+  const next=await bundesagentur("Data Engineer","Berlin","city",30,{cursor:first.next},http);
+  assert.equal(next.jobs.length,15);assert.equal(next.next,null);assert.deepEqual(pages,[1,2,3,4]);
+});
+test("selected market title variants can be removed and unrelated titles stay out",async()=>{
+  const {variantsFor,searchMatcher}=await import("../dist/server/index.js");
+  const variants=await variantsFor("Quality Assurance Engineer","DE",{});
+  assert.equal(await variantsFor("Quality Assurance Engineer","DE",{}),variants);
+  assert.ok(variants.includes("Software Tester"));
+  const score=terms=>searchMatcher(["Quality","Assurance","Engineer"],terms);
+  assert.ok(score(variants)({title:"Senior Software Tester (m/w/d)"})>0);
+  assert.equal(score([])({title:"Software Tester"}),0);
+  assert.equal(score(variants)({title:"Field and Flight Test Engineer"}),0);
+  assert.equal(searchMatcher(["data","analyst"],["Reporting Analyst"])({title:"Analytics & Reporting Engineer"}),0);
+  for(const title of ["Data Migration Architect","Operational Support Engineer","Data Center Operations Engineer"]){
+    assert.equal(searchMatcher(["Data","Engineer"],[])({title,description:"Data engineer",boardMatch:true}),0);
+  }
 });

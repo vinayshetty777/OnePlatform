@@ -17,8 +17,8 @@ if(!(location.pathname==="/plans" && new URLSearchParams(location.search).get("o
           const link=document.querySelector(".upgrade a");
           if(link){link.href="/enhance-cv";link.textContent="Open Enhance CV";}
           document.querySelector("#balance")?.setAttribute("hidden","");
-        }else if(location.pathname==="/plans")location.replace("/home");
-        else location.reload();
+        }else if(location.pathname==="/plans" && !location.search.includes("extend"))location.replace("/home");
+        else if(location.pathname!=="/plans")location.reload();
       }
     }catch{ /* The next visit checks access again. */ }
     finally{checking=false;}

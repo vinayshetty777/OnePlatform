@@ -1,8 +1,55 @@
 // Shared browser helpers for the Resume builder and Cover letter editor:
 // local cache with timestamps, account sync, and drag-to-reorder.
 // Served as /cv-assets/studio-ui.js.
-import {cleanCvText} from "./studio-core.mjs";
+import {cleanCvText,cvLinkLabel,privateCvLink,resumeHeaderLinks,sectionHeadingKey,setResumeHeaderLinks} from "./studio-core.mjs";
 
+// The editor uses the same canonical ordered list as the sheet and exports.
+export function headerLinksEditor(personal,{h,button,input,onChange}){
+  const panel=h("fieldset",{class:"header-links"},h("legend",{},"Header links"));
+  const body=h("div",{}),status=h("p",{class:"hint",role:"status"});
+  const label=input("",()=>{},{placeholder:"Portfolio"});
+  const url=input("",()=>{},{placeholder:"https://"});
+  const add=button("Add header link",()=>{
+    const value=url.value.trim();
+    if(!cvLinkLabel(value) || privateCvLink(value)){status.textContent="Enter a public website address.";return;}
+    const links=resumeHeaderLinks(personal);
+    if(links.some(link=>link.href===resumeHeaderLinks({links:value})[0]?.href)){
+      status.textContent="This link is already in the header.";return;
+    }
+    const items=[...links,{url:value,label:label.value}];
+    save(items);url.value="";label.value="";
+  });
+  const save=(items,redraw=true)=>{
+    setResumeHeaderLinks(personal,items);
+    status.textContent="";
+    if(redraw)draw();
+    onChange();
+  };
+  function draw(){
+    const links=resumeHeaderLinks(personal);
+    add.disabled=links.length>=4;
+    url.disabled=label.disabled=add.disabled;
+    body.replaceChildren(...links.map((link,index)=>h("div",{class:"header-link-row"},
+      h("a",{href:link.href,rel:"noopener noreferrer",target:"_blank"},link.label),
+      h("label",{},"Label",input(link.label,value=>{
+        const current=resumeHeaderLinks(personal);
+        current[index].label=value;save(current,false);
+      },{maxlength:80,onchange:()=>draw()})),
+      moveButton(links,index,-1),moveButton(links,index,1),
+      button("Remove link "+(index+1),()=>save(links.filter((_,i)=>i!==index))))));
+  }
+  function moveButton(links,index,delta){
+    const target=index+delta;
+    const move=button("Move link "+(index+1)+(delta<0?" up":" down"),()=>{
+      const next=[...links];[next[index],next[target]]=[next[target],next[index]];save(next);
+    });
+    move.disabled=target<0 || target>=links.length;
+    return move;
+  }
+  panel.append(body,h("label",{},"New link URL",url),h("label",{},"New link label",label),add,status);
+  draw();
+  return panel;
+}
 // ---------- Local cache ----------
 
 export function readLocal(key) {
@@ -190,8 +237,9 @@ export const CONTENT_PX = {
 };
 
 // Candidate font sizes and line heights, from the user's settings downwards.
-function fitLadder(size, leading) {
-  const sizes = [size, 10.5, 10, 9.5, 9].filter((s, i, all) => s <= size && all.indexOf(s) === i);
+function fitLadder(size, leading,minimum) {
+  size=Math.max(size,minimum);
+  const sizes = [size, 10.5, 10, 9.5, 9].filter((s, i, all) => s >= minimum && s <= size && all.indexOf(s) === i);
   const leadings = [leading, 1.3, 1.25, 1.2].filter((l, i, all) => l <= leading + 1e-9 && all.indexOf(l) === i);
   const ladder = [];
   for (const l of leadings) for (const s of sizes) ladder.push({size: s, leading: l});
@@ -221,7 +269,7 @@ export function fitToPages({sheet, render, settings, target, paper, minPages = 0
   };
   const base = {size: Number(settings.size), leading: Number(settings.leading)};
   let result = null;
-  for (const candidate of fitLadder(base.size, base.leading)) {
+  for (const candidate of fitLadder(base.size,base.leading,Number(settings.minSize)||0)) {
     result = measure(candidate);
     if (result.fits) break;
   }
@@ -266,9 +314,20 @@ export function applyPrintSize(paper) {
 // no text crosses, with real text on both sides. If there is one, the page is read as the lines that cross it (the
 // header with the name), then the left column, then the right column, each from top to bottom. One-column pages are
 // read as before.
+const knownPdfHeading=value=>!sectionHeadingKey(value).startsWith("custom:");
 export function columnOrderedText(items, width) {
   const words = items.filter(it => (it.str || "").trim());
-  if (words.length < 20 || !width) return joinPdfItems(items);
+  if(!width)return joinPdfItems(items);
+  for(const row of pdfRows(words)){
+    const headings=row.items.filter(item=>knownPdfHeading(item.str));
+    if(headings.length<2)continue;
+    const x=headings[1].transform[4], prior=headings[0].transform[4]+headings[0].width;
+    if(x-prior<width*0.2)continue;
+    const cut=x-Math.min(16,(x-prior)/2);
+    const columns=[words.filter(item=>item.transform[4]<cut),words.filter(item=>item.transform[4]>=cut)];
+    return columns.map(joinPdfItems).join("\n\n");
+  }
+  if(words.length<20)return joinPdfItems(items);
   const bins = 100, cover = new Array(bins).fill(0);
   const span = it => [Math.max(0, Math.floor(it.transform[4] / width * bins)), Math.min(bins - 1, Math.floor((it.transform[4] + (it.width || 0)) / width * bins))];
   for (const it of words) { const [a, b] = span(it); for (let k = a; k <= b; k++) cover[k]++; }
@@ -323,7 +382,7 @@ function pdfRows(items) {
       const gap = item.transform[4] - end;
       if (end !== null && gap > row.size * 0.9) line += "   ";
       else if (end !== null && gap > row.size * 0.16 && !/\s$/.test(line)) line += " ";
-      line += item.str;
+      line += item.str+(item.cvLinks?.length?"   "+item.cvLinks.join("   "):"");
       end = item.transform[4] + item.width;
     }
     row.text=line.trim();
@@ -335,18 +394,100 @@ function joinPdfItems(items) {
     (i && rows[i-1].y-row.y > row.size*1.9 ? "\n" : "") + row.text).join("\n");
 }
 
-export function pdfPageText(items, view, contacts) {
+function positionedLinks(items,annotations){
+  const words=items.map(item=>({...item}));
+  let omitted=false;
+  for(const annotation of annotations){
+    const target=annotation.unsafeUrl || annotation.url;
+    if(annotation.subtype!=="Link" || !/^https?:\/\/\S+$/i.test(target || ""))continue;
+    const rect=annotation.rect;
+    const hits=Array.isArray(rect)?words.filter(item=>{
+      if(!item.transform || !item.str?.trim())return false;
+      const [, , , , x,y]=item.transform;
+      return x<rect[2]+1 && x+(item.width || 0)>rect[0]-1 && y<=rect[3]+2 && y+(item.height || 8)>=rect[1]-1;
+    }):[];
+    const anchor=hits.sort((a,b)=>a.transform[4]-b.transform[4])[0];
+    for(const item of hits){
+      if(/^(?:in|\p{L}|[\p{P}\p{S}]+)$/iu.test(item.str.trim()))item.str="";
+    }
+    if(privateCvLink(target)){omitted=true;continue;}
+    if(!anchor){
+      if(Array.isArray(rect) && rect.length===4 && rect.every(Number.isFinite)){
+        const height=Math.min(13,Math.max(7,rect[3]-rect[1]));
+        words.push({str:target,transform:[height,0,0,height,rect[0],rect[1]+2],width:rect[2]-rect[0],height});
+      }
+      continue;
+    }
+    if(hits.some(item=>item.str.includes(target.replace(/^https?:\/\//i,""))))continue;
+    if(!anchor.str.trim())anchor.str=" ";
+    anchor.cvLinks=[...(anchor.cvLinks || []),target];
+  }
+  return {words:words.map(item=>!item.str?.trim() && item.cvLinks?.length?{...item,str:item.cvLinks.join("   "),cvLinks:[]}:item),omitted};
+}
+
+const printedLanguageLevel=/^(?:(?:CEFR\s*)?[ABC]\s*[12]\b|native\b|mother tongue\b|muttersprache\b|fluent\b|professional\b|basic\b|intermediate\b|advanced\b|proficient\b|IELTS\b|TOEFL\b|Goethe\b|TestDaF\b|DELF\b)/iu;
+function pairPdfLanguageRows(items){
+  const baselines=pdfRows(items);
+  const omit=new Set();
+  for(const [index,row] of baselines.entries()){
+    const heading=row.items.find(item=>/^(?:l\s*)?anguages?$|^sprachen$|^sprachkenntnisse$/i.test(item.str?.trim()));
+    if(!heading && !/^(?:l\s*)?anguages?$|^sprachen$|^sprachkenntnisse$/i.test(row.text))continue;
+    const x=(heading || row.items[0]).transform[4];
+    // Pull level runs back into the corresponding language row before a layout
+    // gutter can split the cells into separate document columns.
+    for(const below of baselines.slice(index+1,index+13)){
+      const near=below.items.filter(item=>item.transform[4]>=x-6 && item.transform[4]<x+190);
+      if(!near.length)continue;
+      const first=near[0];
+      if(knownPdfHeading(first.str.trim()) || row.y-below.y>155)break;
+      if(first.transform[4]>x+24 || !/^[\p{L}\p{M}][\p{L}\p{M} ,/&-]{1,60}$/u.test(first.str.trim()))continue;
+      const at=near.findIndex((item,i)=>i>0 && printedLanguageLevel.test(
+        item.str.trim()+((near[i+1]?.str || "").trim().match(/^[12]$/)?.[0] || "")));
+      if(at<1)continue;
+      const level=[];
+      let end=near[at].transform[4];
+      for(const token of near.slice(at)){
+        if(level.length && token.transform[4]-end>18)break;
+        level.push(token);end=token.transform[4]+token.width;
+      }
+      const label=joinPdfItems(near.slice(0,at)).replace(/\s{2,}/g," ");
+      const proficiency=joinPdfItems(level).replace(/\b([ABC])\s+([12])\b/gi,"$1$2").replace(/\s{2,}/g," ");
+      first.str=label+" – "+proficiency;
+      for(const item of [...near.slice(1,at),...level])omit.add(item);
+    }
+  }
+  return items.filter(item=>!omit.has(item));
+}
+
+export function pdfPageText(items, view, contacts, annotations=[], firstPage=true) {
   const [left,bottom,right,top]=view;
+  const {words,omitted}=positionedLinks(items,annotations);
   const margin=bottom+Math.min(54,(top-bottom)*0.075);
-  const footer=items.filter(it=>it.transform && it.transform[5]<=margin);
   const moved=new Set();
-  for (const row of pdfRows(footer)) {
+  for (const row of pdfRows(words.filter(it=>it.transform && it.transform[5]<=margin))) {
     if (row.text.length>220 || /powered by|enhancv\.com\/resume|references?|referenzen/i.test(row.text)) continue;
-    if (!/[\w.+-]+@[\w-]+\.[\w.-]+|\b(?:linkedin|github)\.com\/|^\s*(?:(?:tel|phone|mobil)\.?\s*:\s*)?\+\d[\d ().-]{7,}\d\s*$/i.test(row.text)) continue;
+    if (!/[\w.+-]+@[\w-]+\.[\w.-]+|^\s*(?:(?:tel|phone|mobil)\.?\s*:\s*)?\+\d[\d ().-]{7,}\d\s*$/i.test(row.text)) continue;
     contacts.add(row.text);
     for (const item of row.items) moved.add(item);
   }
-  return columnOrderedText(items.filter(it=>!moved.has(it)),right-left);
+  const header=[];
+  const baselines=pdfRows(words.filter(it=>!moved.has(it)));
+  const section=baselines.findIndex(row=>row.items.some(item=>knownPdfHeading(item.str)) ||
+    knownPdfHeading(row.text) || /^(?:l\s*)?anguages?$/i.test(row.text));
+  if(firstPage && section>0){
+    for(const row of baselines.slice(0,section)){
+      const lead=row.items[0], rest=row.items.slice(1);
+      const headline=rest.map(item=>item.str.trim()).join(" ").replace(/\s+/g," ").trim();
+      const larger=lead.height>(rest.find(item=>item.str.trim())?.height || lead.height)*1.18;
+      if(larger && /^[\p{L}\p{M} ’'-]{3,70}$/u.test(lead.str.trim()) &&
+         /\b(?:engineer|tester|developer|analyst|manager|designer|specialist|consultant)\b/i.test(headline)){
+        header.push(lead.str.trim(),headline.replace(/\s+[-–—]\s+/g," "));
+      }else header.push(row.text);
+      row.items.forEach(item=>moved.add(item));
+    }
+  }
+  const body=pairPdfLanguageRows(words.filter(it=>!moved.has(it)));
+  return [...header,columnOrderedText(body,right-left),...(omitted?["[Private document link omitted]"]:[])].filter(Boolean).join("\n");
 }
 // Recognize five equally spaced dots with a dark prefix and a pale suffix. Preserve
 // the source's numeric scale. A graphic does not establish a CEFR level.
@@ -407,10 +548,6 @@ async function readLanguageScales(page, items) {
   } finally { canvas.width=canvas.height=0; }
 }
 // Reads text from a PDF, DOCX or TXT CV in the browser. The file never leaves the device.
-function withLinkTargets(text,targets) {
-  const links = [...new Set(targets.filter(url => typeof url === "string" && /^https?:\/\/[^\s]+$/i.test(url)))];
-  return cleanCvText([text,...links.map(url => "Link target: " + url)].join("\n"));
-}
 
 // Keep source photos in the browser. A missing or ambiguous header image never blocks text import.
 export function showPortraitThumbnail(image,portrait){
@@ -497,26 +634,26 @@ export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
     if (!data) throw Error("This DOCX has no readable document text.");
     const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     const relNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-    const lines=[],links=[],seenMargin=new Set();
+    const lines=[],seenMargin=new Set();
     const parts=Object.keys(archive).filter(name=>/^word\/(?:header\d*|footer\d*)\.xml$/.test(name));
     for(const name of [...parts.filter(n=>n.includes("/header")),"word/document.xml",...parts.filter(n=>n.includes("/footer"))]){
       const xml=new DOMParser().parseFromString(strFromU8(archive[name]),"application/xml");
+      const rel=archive[name.replace("word/","word/_rels/")+".rels"];
+      const relationships=rel?new DOMParser().parseFromString(strFromU8(rel),"application/xml"):null;
+      const targets=new Map(Array.from(relationships?.getElementsByTagNameNS("*","Relationship") || [])
+        .filter(r=>r.getAttribute("Type")?.endsWith("/hyperlink") && r.getAttribute("TargetMode")==="External")
+        .map(r=>[r.getAttribute("Id"),r.getAttribute("Target")]));
       for(const p of xml.getElementsByTagNameNS(ns,"p")){
         const line=Array.from(p.getElementsByTagNameNS(ns,"t"),n=>n.textContent).join("");
         if(name!=="word/document.xml"){
           if(!line.trim() || /^(?:(?:page|seite)\s*)?\d+(?:\s*(?:of|von|\/)\s*\d+)?$/i.test(line.trim()) || seenMargin.has(line.trim()))continue;
           seenMargin.add(line.trim());
         }
-        lines.push(line);
+        const linked=Array.from(p.getElementsByTagNameNS(ns,"hyperlink"),link=>targets.get(link.getAttributeNS(relNs,"id")))
+          .filter(target=>/^https?:\/\/\S+$/i.test(target || "") && !line.includes(target));
+        lines.push([line,...linked].filter(Boolean).join("   "));
       }
-      const rel=archive[name.replace("word/","word/_rels/")+".rels"];
-      if(!rel)continue;
-      const relationships=new DOMParser().parseFromString(strFromU8(rel),"application/xml");
-      if(onPortrait && !name.includes("/footer"))photos.push(...docxPortraitCandidates(xml,relationships,name.includes("/header")));
-      const targets=new Map(Array.from(relationships.getElementsByTagNameNS("*","Relationship"))
-        .filter(r=>r.getAttribute("Type")?.endsWith("/hyperlink") && r.getAttribute("TargetMode")==="External")
-        .map(r=>[r.getAttribute("Id"),r.getAttribute("Target")]));
-      for(const link of xml.getElementsByTagNameNS(ns,"hyperlink"))links.push(targets.get(link.getAttributeNS(relNs,"id")));
+      if(onPortrait && relationships && !name.includes("/footer"))photos.push(...docxPortraitCandidates(xml,relationships,name.includes("/header")));
     }
     if(onPortrait && photos.length){
       const choices=photos.some(c=>c.named)?photos.filter(c=>c.named):photos;
@@ -529,7 +666,7 @@ export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
         }
       }catch{ /* Keep the résumé text when the browser cannot decode an embedded image. */ }
     }
-    return withLinkTargets(lines.join("\n"),links);
+    return cleanCvText(lines.join("\n"));
   }
   if (/\.pdf$/i.test(file.name)) {
     const pdfjs = await import("/cv-assets/pdf.js");
@@ -538,7 +675,7 @@ export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
     try {
       const pdf = await task.promise;
       if (pdf.numPages > 4) throw Error("Choose a PDF with up to 4 pages.");
-      const pages = [], links = [], contacts = new Set();
+      const pages = [], contacts = new Set();
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const {items} = await page.getTextContent();
@@ -548,14 +685,12 @@ export async function extractCvText(file,{allowScan=false,onPortrait}={}) {
           if(ops.fnArray.some(fn=>fn===pdfjs.OPS.paintImageXObject || fn===pdfjs.OPS.paintInlineImageXObject))
             throw Error("Page "+i+" contains an image without readable text. Upload a searchable PDF or paste the full résumé.");
         }
-        for (const note of await page.getAnnotations()) {
-          if (note.subtype === "Link" && note.url) links.push(note.unsafeUrl || note.url);
-        }
+        const annotations=await page.getAnnotations();
         // Rendering a graphic is optional when the PDF's text layer is readable.
         const rated=await readLanguageScales(page,items).catch(()=>items);
-        pages.push(pdfPageText(rated, page.view, contacts));
+        pages.push(pdfPageText(rated,page.view,contacts,annotations,i===1));
       }
-      return withLinkTargets([...contacts,...pages].join("\n"),links);
+      return cleanCvText([...contacts,...pages].join("\n"));
     } finally {
       await task.destroy();
     }
@@ -570,6 +705,10 @@ function scaleSheet(wrap) {
   const sheet = wrap.querySelector(".sheet");
   if (!sheet || !sheet.offsetWidth || !wrap.clientWidth) return;
   let scale = Math.min(1, wrap.clientWidth / sheet.offsetWidth);
+  const picker=wrap.closest(".preview-pane")?.querySelector("#resume-zoom");
+  if(picker && matchMedia("(max-width:640px)").matches && picker.value==="read"){
+    scale=1;wrap.style.overflow="auto";
+  }
   const pane = wrap.closest("[data-page-preview]");
   if (pane) {
     const zoom = pane.querySelector("#preview-size").value;
@@ -587,12 +726,13 @@ function scaleSheet(wrap) {
     }
     wrap.style.setProperty("--sheet-offset", Math.max(0,(wrap.clientWidth - sheet.offsetWidth * scale) / 2) + "px");
   }
-  sheet.style.transformOrigin = "top left";
+  sheet.style.transformOrigin = wrap.getBoundingClientRect().width < sheet.offsetWidth ? "top left" : "";
   sheet.style.transform = scale < 1 ? "scale(" + scale.toFixed(4) + ")" : "";
   wrap.style.height = scale < 1 ? Math.ceil(sheet.offsetHeight * scale) + "px" : "";
-  wrap.style.overflow = scale < 1 ? "hidden" : "";
+  wrap.style.overflow = scale < 1 ? "hidden" : picker?"auto":"";
 }
 if (typeof ResizeObserver === "function" && typeof document !== "undefined") {
+  document.querySelector("#resume-zoom")?.addEventListener("change",()=>document.querySelectorAll(".sheet-wrap").forEach(scaleSheet));
   const pendingWraps = new Set();
   let resizeFrame = 0;
   const observer = new ResizeObserver(entries => {

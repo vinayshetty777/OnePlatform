@@ -1,12 +1,12 @@
 import {isAgentTuned,displayedAtsScore,parseCv,postingTitle,atsReport,resumeText,estimatePages,migrateResume} from "/cv-assets/studio-core.js";
 import {connectAtsHandoff} from "/cv-assets/ats-handoff.js";
 import {readFile} from "/cv-assets/ats-upload.js";
-import {ATS_SYSTEMS, cvChecks, systemReport, scoreLabel} from "/cv-assets/ats-rules.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const tagClass = score => score >= 85 ? "g" : score >= 50 ? "y" : "r";
-const storageKey = (await document.querySelector(".op-header")?.accountReady)?.storageKey || "";
+const account=await document.querySelector(".op-header")?.accountReady;
+const storageKey=account?.storageKey || "";
+$("au-ats-note").hidden=account?.country!=="au";
 const historyKey = "ats-checker:history:" + storageKey;
 
 // ---------- Reading the file ----------
@@ -112,19 +112,9 @@ $("start").addEventListener("submit",async event=>{
   if (source !== checkedSource) return;
   const job=$("job").value.trim(),resume=source.doc || parseCv(source.text);
   const report=atsReport(resume,job,{sourceCv:source.text,targetTitle:postingTitle(job)});
-  const checks=cvChecks({facts:source.facts,text:source.text,resume,report});
-  const tuned=isAgentTuned(resume,job);
-  const systems=ATS_SYSTEMS.map(system=>{
-    const result=systemReport(system,checks,source.facts);
-    return {...result,score:displayedAtsScore(result.score,tuned)};
-  });
-  current={systems,report,job};
-  $("overall").textContent=displayedAtsScore(report.score,tuned);
-  $("score-basis").textContent=tuned?"Agent-tuned for this posting · full calculated estimates.":"Before agent tuning, estimates display 10 points below the calculated score, down to zero.";
-  $("board").querySelector("tbody").replaceChildren(...systems.map(s=>el("tr",{},el("td",{},
-    el("div",{className:"score-row"},el("b",{textContent:s.name}),el("strong",{className:"score",textContent:s.score}),
-      el("span",{className:"bar"},Object.assign(el("i"),{style:"width:"+s.score+"%"})),
-      el("span",{className:"tag "+tagClass(s.score),textContent:scoreLabel(s.score)}))))));
+  current={report,job};
+  $("overall").textContent=displayedAtsScore(report.score,isAgentTuned(resume,job));
+  $("score-basis").textContent="Calculated for this résumé and posting.";
   remember();
   $("results").hidden=false;
   $("results").focus();
@@ -140,8 +130,7 @@ function remember() {
   if (!storageKey) return;
   try {
     const list = JSON.parse(localStorage.getItem(historyKey) || "[]");
-    const scores = Object.fromEntries(current.systems.map(s => [s.id, s.score]));
-    list.unshift({displayVersion:2,at: Date.now(), name: source.name, scores, job: current.report.jobTitle || ""});
+    list.unshift({at:Date.now(),name:source.name,score:current.report.score,job:current.report.jobTitle || ""});
     localStorage.setItem(historyKey, JSON.stringify(list.slice(0, 6)));
   } catch { /* storage full or blocked */ }
   showHistory();
@@ -152,9 +141,10 @@ function showHistory() {
   try { list = JSON.parse(localStorage.getItem(historyKey) || "[]"); } catch {}
   $("history").hidden = !list.length;
   $("history-list").replaceChildren(...list.map(h => {
-    const values = Object.values(h.scores).map(score=>h.displayVersion===2?score:displayedAtsScore(score));
+    const values=Object.values(h.scores || {});
+    const score=h.score ?? (values.length?Math.min(...values)+"–"+Math.max(...values):"");
     return el("li", {}, el("div", {}, h.name + (h.job ? " · " + h.job : ""), el("br"), el("span", {textContent: new Date(h.at).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})})),
-      el("b", {className: "num", textContent: Math.min(...values) + "–" + Math.max(...values)}));
+      el("b", {className: "num", textContent:score}));
   }));
 }
 showHistory();

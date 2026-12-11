@@ -33,7 +33,7 @@ __PLATFORM_MENU__
       <label>Job description<textarea data-posting-history autocomplete="off" id="job" rows="5" maxlength="__POSTING_LIMIT__" placeholder="Paste the description here, or read it from a job link above"></textarea></label>
       <button type="button" id="choose-letter">Compare letter templates</button><label>Letter length<select id="letter-length"><option value="full">100% · Full page</option><option value="three-quarter">75% · Three-quarter page</option><option value="half">50% · Half page</option></select></label>
       <label>Letter language<select id="letter-language"><option value="en">English</option><option value="de">Deutsch</option><option value="original">Match my résumé</option>__DOCUMENT_LANGUAGES__</select></label>
-      <button id="generate" type="button">Generate letter</button>
+      <details class="review-fold"><summary>Role and company</summary><label>Application role<input id="draft-role" maxlength="160" placeholder="Use the posting title"></label><label>Hiring company<input id="draft-company" maxlength="160" placeholder="Use the posting company"></label></details><button id="generate" type="button">Generate letter</button>
       <button id="edit-letter" class="ghost" type="button" hidden>Edit paragraphs</button>
       <p id="draft-status" class="status" role="status"></p>
     </details>
@@ -84,7 +84,7 @@ __PLATFORM_MENU__
       <div class="sheet-wrap"><article id="sample-letter" class="sheet" aria-label="Example letter in your selected format"></article></div>
     </details>
     <div class="toolbar no-print">
-      <button id="print" type="button">Print or save as PDF</button>
+      <button id="download-pdf" type="button">Download PDF</button><button id="download-docx" type="button" class="ghost">Download Word (.docx)</button><button id="print" type="button" class="ghost">Print</button>
       <label>Preview size <select id="preview-size"><option value="actual">100% · Actual size</option><option value="page">Full page</option><option value="width">Fit width</option></select></label>
       <span id="save-status" class="status" role="status"></span>
       <button id="retry-save" type="button" class="ghost" hidden>Retry save</button>

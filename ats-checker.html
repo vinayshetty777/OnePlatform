@@ -66,12 +66,13 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--green);outline-o
 #run{min-height:48px;padding-inline:24px;border-radius:12px;background:#154c40;color:#fff;box-shadow:0 3px 8px #18453925}
 #run:not(:disabled)::after{content:"\2192";display:inline-grid;place-items:center;margin-left:12px;border-radius:50%;width:26px;height:26px;background:#c9eb96;color:#183d30}
 #run:enabled:hover{background:#0b382e}@media(max-width:600px){#run{width:100%}}
-</style><script type="module" src="/cv-assets/posting-history.js"></script>
+@media(max-width:680px){main,.wrap,.start>*{min-width:0;max-width:100%}.board{table-layout:fixed;width:100%}.board td,.board th,.drop,.status,.score-row{overflow-wrap:anywhere;min-width:0}input,textarea,select{min-width:0;max-width:100%}.start{grid-template-columns:minmax(0,1fr)}.board .score-row{grid-template-columns:minmax(0,1fr) auto}.wrap .toolbar{flex-wrap:wrap}}
+.parser-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.45rem 1rem;padding:.65rem 1rem}</style><script type="module" src="/cv-assets/posting-history.js"></script>
 </head><body>__PLATFORM_MENU__
 <div class="mast"><div class="wrap">
   <p class="kicker">ATS checker</p>
   <h1>See your CV the way hiring software reads it</h1>
-  <p class="sub">Upload your résumé to see estimated scores across ten hiring platforms. Add a posting to include job-title and keyword matching.</p>
+  <p class="sub">Upload your résumé for an ATS score. Add a posting to include job-title and keyword matching.</p>
 </div></div>
 
 <div class="wrap">
@@ -99,9 +100,9 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--green);outline-o
     <h2>Your ATS score</h2>
     <p><strong class="overall" id="overall"></strong> / 100</p>
     <p id="score-basis"></p>
-    <table class="board num" id="board" aria-label="Estimated ATS scores by platform"><tbody></tbody></table>
 
-    <p class="disclaimer">Scores are estimates based on how each system parses and searches CVs. Employers configure these systems differently, and a person usually makes the final decision, so a clear, honest CV matters more than any score.</p>
+
+    <p class="disclaimer">This is a general estimate based on your document and the posting. Employer systems and settings vary.</p><p id="au-ats-note" hidden>For PageUp and JobAdder, review the profile fields after uploading your file.</p>
   </div>
 </div>
 <script type="module" src="/cv-assets/ats-checker.js"></script>

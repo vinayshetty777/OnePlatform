@@ -69,8 +69,8 @@ export function renderPricing(country,{signedIn=false}={}){
         <a class="guide-action" href="/plans?market=${market}&amp;months=${plan.months}" aria-label="Review ${plan.months}-month plan in ${name}">Review plan <span aria-hidden="true">↗</span></a></article>`;
     }).join("")}</div>`;
   }
-  return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all four tools</h2>
-    <p>Enhance CV, Cover Letter, Fresh Resume Builder and Job Search are included. Savings are compared with buying one-month passes for the same period.</p></div>
+  return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all Pro tools</h2>
+    <p>Enhance CV, Cover Letter, Fresh Resume Builder, Job Search and Interview Studio are included. ${listing.some(plan=>plan.months>1)?"Savings are compared with buying one-month passes for the same period.":""}</p></div>
     ${selector}</div>${cards}</section>`;
 }
 

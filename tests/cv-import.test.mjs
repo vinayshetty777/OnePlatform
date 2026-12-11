@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {buildResume, centredBlocks, cleanCvText, compactResume, migrateResume, parseCv, renderResumeHtml, resumeDocxXml} from "../studio-core.mjs";
+import {buildResume, centredBlocks, cleanCvText, compactResume, migrateResume, parseCv, renderResumeHtml, resumeDocxXml, resumeText, emptyCover, renderCoverHtml, coverLetterFor} from "../studio-core.mjs";
 import {enhanceDocument, validSection} from "../section-agent.mjs";
 
+test("a model import cannot move explicit work evidence into the summary",()=>{
+  const source=["Alex Morgan","Data Analyst","alex@example.com","Summary","Reporting analyst in finance.",
+    "Experience","Data Analyst | Jun 2021 – Dec 2024","Northbridge Finance","• Built weekly SQL reports for the finance team.",
+    "• Reconciled monthly payments against ledger entries."].join("\n");
+  const parsed=parseCv(source,{blocks:[{line:8,type:"summary",heading:false},{line:9,type:"summary",heading:false}]});
+  const evidence=parsed.sections.find(section=>section.type==="experience").items.map(item=>item.bullets).join("\n");
+  assert.match(evidence,/Built weekly SQL reports/);
+  assert.match(evidence,/Reconciled monthly payments/);
+  assert.doesNotMatch(parsed.summary,/weekly SQL reports|Reconciled monthly payments/);
+});
+
 const cv = [
-  ":", "·", "Alex Sample", "Associate Engineer", "+49 111 22222222   alex@example.org   Berlin , Germany",
+  ":", "·", "Alex Sample", "Associate Engineer", "+49 111 22222222   alex@example.org   Berlin , Germany", "https://github.com/example-profile/",
   "Summary","I build pipelines..I test data.",
   "Experience","Riverside Ltd   London, UK","Data Engineer   2021",
   "Project 1: Archive migration","• Moved SQL records and improved run time by 22%.",
@@ -162,4 +173,139 @@ test("language dot scales require exactly five evenly spaced, consistently shade
   assert.equal(read([0,0,0,225,225]),"3/5");
   assert.equal(read([0,0,0,0,0]),"5/5");
   for (const marks of [[0,0,225,225],[0,0,225,0,225],[0,0,0,170,170],[0,0,0,0,0,225]]) assert.equal(read(marks),"");
+});
+test("decodes HTML CV text and preserves consecutive roles against a merged model map",()=>{
+  const cv=["Riley Example","QA Engineer","riley@example.invalid","Experience","Senior QA Engineer",
+    "Example &amp; Labs, Seattle | Mar 2023 - Present","• Tested the application&#39;s &quot;smoke test&quot;.",
+    "QA Tester","Earlier Systems, Portland | Jan 2021 - Feb 2023","• Tested &lt;beta&gt;&nbsp;builds &#x26; staging &#241;."].join("\n");
+  const plan={blocks:[{line:7,type:"experience",heading:false}],entries:[{type:"experience",fields:[
+    {key:"title",first:4,last:4,quote:""},{key:"bullets",first:5,last:9,quote:""}
+  ]}]};
+  for(const doc of [parseCv(cv),parseCv(cv,plan)]){
+    const roles=doc.sections.find(section=>section.type==="experience").items;
+    assert.deepEqual(roles.map(({title,company,location,start,end,bullets})=>({title,company,location,start,end,bullets})),[
+      {title:"Senior QA Engineer",company:"Example & Labs",location:"Seattle",start:"Mar 2023",end:"Present",bullets:"Tested the application's \"smoke test\"."},
+      {title:"QA Tester",company:"Earlier Systems",location:"Portland",start:"Jan 2021",end:"Feb 2023",bullets:"Tested <beta> builds & staging ñ."}
+    ]);
+  }
+});
+
+test("positioned links honor the header and private destinations never reach mapped lines",async()=>{
+  const {pdfPageText}=await import("../studio-ui.mjs");
+  const {importLines,resumeHeaderLinks}=await import("../studio-core.mjs");
+  const item=(str,x,y,width=30,height=10)=>({str,transform:[height,0,0,height,x,y],width,height});
+  const rect=(url,x,y)=>({subtype:"Link",url,rect:[x,y-2,x+18,y+11]});
+  const input=pdfPageText([
+    item("Mohan Kumar Rajanna",30,780,180,21),item("Software QA - Engineer",225,780,110,11),
+    item("alex@example.org",30,755,100),item("in",150,755,8),item("Benglore",185,755,44),
+    item("Experience",30,715),item("QA Engineer",30,697,90),
+    item("Example, Bangalore | Mar 2020 - Apr 2021",30,685,195),
+    item("• Tested release changes.",30,670,150),item("X",205,670,7),
+    item("Languages",370,715,48),item("English",370,698,38),item("C",450,698,5),item("1",455,698,4),item("(IELTS)",465,698,28),
+    item("German",370,681,41),item("A2",450,681,10),
+    item("Kannada, Tamil",370,664,65),item("Native",450,664,32),
+  ],[0,0,610,820],new Set(),[
+    rect("https://www.linkedin.com/in/example",150,755),
+    rect("https://employer.example/report",205,670),
+    {subtype:"Link",url:"https://drive.google.com/private",rect:[40,700,44,703]},
+  ]);
+  const source=parseCv(input);
+  assert.equal(source.personal.name,"Mohan Kumar Rajanna");
+  assert.equal(source.personal.headline,"Software QA Engineer");
+  assert.deepEqual(resumeHeaderLinks(source.personal).map(link=>link.label),["linkedin.com/in/example"]);
+  assert.ok(source.importWarnings.includes("A private document link was found and left out"));
+  assert.doesNotMatch(importLines(input).join("\n"),/private|employer\.example/i);
+  assert.doesNotMatch(renderResumeHtml(source),/drive\.google\.com|employer\.example/);
+  const languages=source.sections.find(section=>section.type==="languages");
+  assert.deepEqual(languages?.items.map(({name,level})=>[name,level]),[["English","C1 (IELTS)"],["German","A2"],["Kannada","Native"],["Tamil","Native"]],input);
+});
+
+test("profile links are bounded, ordered and editable labels survive both export routes",async()=>{
+  const {resumeHeaderLinks,setResumeHeaderLinks}=await import("../studio-core.mjs");
+  const doc=parseCv(["Mohan Kumar Rajanna Software QA - Engineer","alex@example.org","Portfolio: https://portfolio.example/",
+    "https://github.com/alex","https://linkedin.com/in/alex","https://gitlab.com/alex","https://employer.example/",
+    "Experience","QA Engineer | Jan 2020 - Feb 2022","• Reviewed deployments.",
+    "Projects","Test dashboard   https://repo.example/dashboard","• Built a dashboard.",
+    "Languages","English | German","Native","Tamil – Basic"].join("\n"));
+  assert.equal(doc.personal.headline,"Software QA Engineer");
+  assert.deepEqual(resumeHeaderLinks(doc.personal).map(link=>link.label),["linkedin.com/in/alex","portfolio.example","github.com/alex"]);
+  assert.ok(doc.importWarnings.includes("Check language levels"));
+  const projects=doc.sections.find(section=>section.type==="projects");
+  assert.equal(projects.items[0].link,"https://repo.example/dashboard");
+  const ordered=[{url:"https://my-site.example/",label:"My portfolio"},...resumeHeaderLinks(doc.personal).reverse()];
+  setResumeHeaderLinks(doc.personal,[...ordered,{url:"https://extra.example",label:"Too many"}]);
+  assert.equal(resumeHeaderLinks(doc.personal).length,4);
+  for(const body of [renderResumeHtml(doc),resumeDocxXml(doc),JSON.stringify(centredBlocks(doc))]){
+    assert.match(body,/My portfolio/);
+    assert.ok(body.indexOf("My portfolio")<body.indexOf("linkedin.com/in/alex"));
+    assert.doesNotMatch(body,/Too many|Native\s*[–-]\s*Native/);
+  }
+  assert.equal(migrateResume(doc).personal.linkLabels["https://my-site.example/"],"My portfolio");
+});
+test("private pasted URLs are removed before mapping and pipe-like list artifacts become separators",async()=>{
+  const {importLines}=await import("../studio-core.mjs");
+  const source="Alex Sample\nQA Engineer\nalex@example.org\nSummary\nQA engineer.\nSkills\nSoftware optimization l Machine learning I Test design\n"+
+    ["docs.google.com/a","https://drive.google.com/b","https://www.dropbox.com/c","https://1drv.ms/d","https://firm.sharepoint.com/e","box.com/f"].join("\n");
+  const doc=parseCv(source);
+  assert.deepEqual(doc.importWarnings,["A private document link was found and left out"]);
+  assert.doesNotMatch(importLines(source).join("\n"),/google|dropbox|1drv|sharepoint|box\.com/);
+  const skills=doc.sections.find(section=>section.type==="skills").text;
+  assert.ok(skills.includes("Software optimization\nMachine learning\nTest design"),skills);
+});
+
+const previousApplication="Siemens Graduate Program Germany, Digital Industries Automation - Services";
+const oldCv=["Vinay Shetty",previousApplication,"vinay@example.com | +49 151 2345678 | Munich, Germany",
+  "Summary","Data engineer building pipelines.","Experience","Data Engineer, Acme, Munich","2021 - 2024",
+  "- Built SQL pipelines","Skills","SQL, Python"].join("\n");
+const newPosting="Data Engineer - Digital Health Excellence Center\nCompany: EY Consulting GmbH\nBuild SQL and Python data pipelines for digital health services.";
+
+test("CV contact locations take priority and previous application headings are set aside",()=>{
+  const parsed=parseCv(oldCv);
+  assert.equal(parsed.personal.location,"Munich, Germany");
+  assert.equal(parsed.personal.headline,"");
+  assert.deepEqual(parsed.previousApplicationLines,[previousApplication]);
+  assert.doesNotMatch(resumeText(parsed),/Siemens Graduate Program/);
+  const noPlace=oldCv.replace(" | Munich, Germany","");
+  assert.equal(parseCv(noPlace).personal.location,"");
+  assert.equal(parseCv(noPlace,{headline:{line:1,text:previousApplication}}).personal.headline,"");
+  for(const place of ["80331 München","Berlin","Bengaluru, India","Location: Pune"]){
+    const cv=noPlace.replace(previousApplication,place+"\n"+previousApplication);
+    assert.equal(parseCv(cv).personal.location,place.replace("Location: ",""));
+  }
+  assert.equal(parseCv(oldCv.replace("Munich, Germany","Acme, Munich")).personal.location,"");
+  assert.equal(parseCv(oldCv.replace("Munich, Germany","Riverside, Berlin, North District")).personal.location,"");
+  assert.equal(parseCv(oldCv.replace("Munich, Germany","Winnipeg")).personal.location,"Winnipeg");
+});
+
+test("a tailored résumé and starter cover letter carry the current job and a verified sender location",()=>{
+  for(const cvText of [oldCv,oldCv.replace(" | Munich, Germany","")]){
+    const {doc}=buildResume({cvText,jobText:newPosting,preserveAll:true});
+    assert.equal(doc.personal.headline,"Data Engineer - Digital Health Excellence Center");
+    assert.doesNotMatch(resumeText(doc),/Siemens Graduate Program/);
+    const cover=emptyCover();
+    cover.sender={...doc.personal};
+    cover.language="en-GB";
+    cover.date="2026-12-11";
+    assert.doesNotMatch(renderCoverHtml(cover),/Siemens/);
+    assert.ok(renderCoverHtml(cover).includes(doc.personal.location?"Munich, Germany, 11 December 2026":"11 December 2026"));
+    const starter=coverLetterFor(doc,{title:doc.personal.headline,company:"EY Consulting GmbH",description:newPosting});
+    assert.match(starter,/EY Consulting GmbH/);
+    assert.doesNotMatch(starter,/Siemens/);
+  }
+  const input=parseCv(oldCv);
+  delete input.previousApplicationLines;
+  input.personal.location=previousApplication;
+  input.personal.headline=previousApplication;
+  const reopened=migrateResume(input);
+  assert.equal(reopened.personal.location,"");
+  assert.equal(reopened.personal.headline,"");
+});
+
+test("experience summaries use a neutral duration on build and when reopening a saved résumé",()=>{
+  const text="Has overall Four years of diverse experience in ensuring the excellence of digital products. Skills cover software testing across several platforms.";
+  const cv=["Sam Example","QA Engineer","Summary",text,"Experience","QA Engineer, Example Co, Berlin","2020 - 2024","• Tested web applications."].join("\n");
+  const {doc}=buildResume({cvText:cv,jobText:"QA Engineer\nTest web applications and check software quality across platforms.",preserveAll:true});
+  assert.match(doc.summary,/^Four years of diverse experience/);
+  const reopened=migrateResume({...doc,summary:text});
+  assert.equal(reopened.summary,"Four years of diverse experience in ensuring the excellence of digital products. Skills cover software testing across several platforms.");
 });

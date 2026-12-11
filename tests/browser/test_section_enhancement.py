@@ -6,7 +6,9 @@ from ats_fixture import worker, sign_in, subscribe
 from playwright.sync_api import sync_playwright, expect
 
 
-SOURCE = "I helped to test SQL reports on a weekly basis."
+SOURCE = "Used SQL reports to reconcile ledger totals."
+ENTRY_SOURCE = "Checked data quality in SQL before sharing reports."
+ENTRY_REVISED = "Performed data validation in SQL before sharing reports."
 CV = f"""Casey Example
 Data Analyst
 casey@example.invalid
@@ -16,7 +18,7 @@ Data Analyst, Example Company, Berlin
 • {SOURCE}
 Skills
 SQL, Python"""
-JOB = "Data Analyst\nTest weekly SQL reports and collaborate with finance."
+JOB = "Data Analyst\nExperience with ledger reconciliation, data validation and SQL reporting."
 live = os.environ.get("CHECK_LIVE_SECTION_MODEL") == "1"
 with worker(live_openai=live) as (url, db), sync_playwright() as pw:
     browser = pw.chromium.launch(channel="msedge")
@@ -25,6 +27,18 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
         sign_in(context, url, db, editor)
         subscribe(db, editor)
         page = context.new_page()
+        if not live:
+            def draft(route):
+                body=route.request.post_data_json
+                if body.get("kind")!="section":
+                    route.continue_()
+                    return
+                source=body["units"][0]["source"]
+                revised,term=(ENTRY_REVISED,"data validation") if source==ENTRY_SOURCE else (
+                    "Performed ledger reconciliation using SQL reports.","ledger reconciliation")
+                route.fulfill(json={"outcome":"edited","edits":[{"id":0,"quote":source,"text":revised}],
+                                    "benefits":[{"id":0,"kind":"posting_term","evidence":term}],"localIds":[]})
+            page.route("**/api/draft",draft)
         page.goto(url + "/home")
         page.evaluate("""async ([cv,job])=>{
           const {parseCv}=await import('/cv-assets/studio-core.js');
@@ -71,6 +85,7 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
         expect(page.locator("#project-name")).to_have_value("Reports")
         expect(page.locator("#sheet")).to_contain_text(revised)
         with page.expect_download() as downloaded:
+            page.get_by_text("Download",exact=True).click()
             page.locator("#download-docx").click()
         with ZipFile(downloaded.value.path()) as archive:
             text = "".join(ElementTree.fromstring(archive.read("word/document.xml")).itertext())
@@ -94,13 +109,13 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
             section.get_by_role("button", name="Enhance section", exact=True).click()
             apply = section.get_by_role("button", name="Apply 1 change to résumé")
             expect(apply).to_be_visible()
-            bullets.fill("I maintained SQL reports on a daily basis.")
+            bullets.fill(ENTRY_SOURCE)
             apply.click()
             expect(assistant).to_contain_text("Your inputs changed")
-            expect(page.locator("#sheet")).to_contain_text("I maintained SQL reports on a daily basis.")
+            expect(page.locator("#sheet")).to_contain_text(ENTRY_SOURCE)
             entry.get_by_role("button",name="Improve with AI",exact=True).click()
-            expect(page.locator("#sheet")).to_contain_text("Maintained SQL reports daily.")
-        print(f"{editor}: verified {'model' if live else 'source-only'} change through DOCX export", flush=True)
+            expect(page.locator("#sheet")).to_contain_text(ENTRY_REVISED)
+        print(f"{editor}: verified {'live model' if live else 'fixture'} change through DOCX export", flush=True)
         context.close()
     browser.close()
 print("SECTION ENHANCEMENT PASSED")

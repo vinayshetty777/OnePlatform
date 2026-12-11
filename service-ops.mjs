@@ -8,36 +8,61 @@ export async function alertOperator(env,event) {
   }catch{console.error("Could not queue service alert");}
 }
 
-export async function reserveCall(env,service) {
-  const raw=service==="ai"?env.AI_DAILY_CALL_LIMIT:env.JOB_API_DAILY_CALL_LIMIT;
+export async function alertSlowBuild(env){
+  if(!env.DB || !env.aiAccount)return;
+  return throttledAlert(env,"ai_resume_build_slow",env.aiAccount);
+}
+
+export async function throttledAlert(env,event,scope="all"){
+  if(!env.DB)return;
+  const service=event+":"+scope;
+  try{
+    const slot=await env.DB.prepare(`INSERT INTO service_usage(day,service,calls)
+      SELECT date('now'),?,unixepoch() WHERE NOT EXISTS (
+        SELECT 1 FROM service_usage WHERE service=? AND day>=date('now','-1 day') AND calls>unixepoch()-600)
+      ON CONFLICT(day,service) DO UPDATE SET calls=excluded.calls RETURNING calls`).bind(service,service).first();
+    if(slot)await alertOperator(env,event);
+  }catch{console.error("Could not check the alert limit");}
+}
+
+export async function reserveCall(env,service,tier) {
+  if(service==="ai")return reserveAiCall(env,tier);
+  const raw=env.JOB_API_DAILY_CALL_LIMIT;
   if(raw===undefined)return;
   const limit=Number(raw);
   if(!env.DB || !Number.isSafeInteger(limit) || limit<0)throw Error("Invalid service limit configuration");
-  let count;
-  if(service==="ai" && env.aiAccount && env.AI_USER_DAILY_CALL_LIMIT){
-    const allowance=Number(env.AI_USER_DAILY_CALL_LIMIT);
-    if(!Number.isSafeInteger(allowance) || allowance<1)throw Error("Invalid account allowance");
-    // Reserve both slots in one SQLite statement so an exhausted pool cannot consume the other allowance.
-    const rows=await env.DB.prepare(`WITH budgets(name,cap) AS (VALUES ('ai',?),(?,?))
-      INSERT INTO service_usage(day,service,calls)
-      SELECT date('now'),name,1 FROM budgets WHERE NOT EXISTS (
-        SELECT 1 FROM budgets b LEFT JOIN service_usage u ON u.day=date('now') AND u.service=b.name
-        WHERE COALESCE(u.calls,0)>=b.cap)
-      ON CONFLICT(day,service) DO UPDATE SET calls=calls+1 RETURNING service,calls`)
-      .bind(limit,"ai:"+env.aiAccount,allowance).all();
-    count=rows.results.find(row=>row.service==="ai");
-  }else{
-    count=await env.DB.prepare(`INSERT INTO service_usage(day,service,calls)
+  const count=await env.DB.prepare(`INSERT INTO service_usage(day,service,calls)
       SELECT date('now'),?,1 WHERE ?>0
       ON CONFLICT(day,service) DO UPDATE SET calls=calls+1 WHERE calls<?
       RETURNING calls`).bind(service,limit,limit).first();
-  }
   if(!count){
     if(limit===0)console.warn("Provider disabled by daily limit",service);
     throw new UsageLimitError(service);
   }
   if(count.calls===Math.ceil(limit*.8) || count.calls===limit)
     await alertOperator(env,service+(count.calls===limit?"_daily_limit":"_daily_80_percent"));
+}
+
+async function reserveAiCall(env,tier){
+  const candidates=[["ai",env.AI_DAILY_CALL_LIMIT]];
+  if(tier)candidates.push(["ai:tier:"+tier,env["AI_DAILY_LIMIT_"+tier]]);
+  if(env.aiAccount)candidates.push(["ai:"+env.aiAccount,env.AI_USER_DAILY_CALL_LIMIT]);
+  const budgets=candidates.filter(([,cap])=>cap!==undefined && cap!=="").map(([name,cap])=>[name,Number(cap)]);
+  if(!budgets.length)return;
+  if(!env.DB || budgets.some(([,cap])=>!Number.isSafeInteger(cap) || cap<0))throw Error("Invalid service limit configuration");
+  const rows=await env.DB.prepare("WITH budgets(name,cap) AS (VALUES "+budgets.map(()=>"(?,?)").join(",")+") "+
+    "INSERT INTO service_usage(day,service,calls) SELECT date('now'),name,1 FROM budgets WHERE NOT EXISTS ("+
+    "SELECT 1 FROM budgets b LEFT JOIN service_usage u ON u.day=date('now') AND u.service=b.name WHERE COALESCE(u.calls,0)>=b.cap) "+
+    "ON CONFLICT(day,service) DO UPDATE SET calls=calls+1 RETURNING service,calls").bind(...budgets.flat()).all();
+  if(!rows.results.length)throw new UsageLimitError("ai");
+  for(const [name,cap] of budgets){
+    if(name!=="ai" && name!=="ai:tier:"+tier)continue;
+    const calls=rows.results.find(row=>row.service===name)?.calls;
+    if(calls===Math.ceil(cap*.8) || calls===cap){
+      const event=name==="ai"?"ai":"ai_tier_"+tier.toLowerCase();
+      await alertOperator(env,event+(calls===cap?"_daily_limit":"_daily_80_percent"));
+    }
+  }
 }
 
 export class UsageLimitError extends Error {

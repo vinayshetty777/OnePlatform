@@ -18,18 +18,16 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         baseline = cards.first
         expect(baseline.locator("s, .guide-saving")).to_have_count(0)
         expect(baseline.locator(".guide-reference")).to_have_text("Standard monthly rate")
-        pct = ["12.5%", "20.1%"] if market == "IN" else []
-        monthly = {"IN": "₹399", "INTL": "€2.00", "DE": "2,00 €"}[market]
+        pct = ["12.5%", "20.1%"] if market == "IN" else ["16.7%", "27.8%"]
+        monthly = {"IN": "₹399", "INTL": "€17.99", "DE": "17,99 €"}[market]
         expect(baseline.locator(".guide-total")).to_have_text(monthly + " paid upfront")
-        if market != "IN":
-            expect(cards.locator("s, .guide-saving")).to_have_count(0)
         for i, discount in enumerate(pct, start=1):
             card = cards.nth(i)
-            expect(card.locator(".guide-saving")).to_have_text("Save " + discount)
+            expect(card.locator(".guide-saving")).to_have_text("Save " + (discount.replace(".",",").replace("%"," %") if market=="DE" else discount))
             expect(card.locator("s")).to_have_text(baseline.locator(".guide-rate strong").inner_text())
         best = cards.last
         expect(best.locator(".guide-total")).to_contain_text({"IN":"₹1,914", "INTL":"€77.94", "DE":"77,94"}[market])
-        expect(best.locator(".guide-difference")).to_contain_text("₹480" if market == "IN" else "No automatic renewal")
+        expect(best.locator(".guide-difference")).to_contain_text({"IN":"₹480","INTL":"€30.00","DE":"30,00"}[market])
 
     def assert_prices(market):
         expect(page.locator(".guide-prices")).to_have_count(1)
@@ -162,7 +160,11 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         expect(page.locator(selector)).to_be_visible()
         expect(page.locator("a[href^='/plans'], .guide-billing")).to_have_count(0)
     expect(page.locator("#billing-status")).to_contain_text("Pro paid upfront through")
-    expect(page.locator("#billing-action")).to_be_hidden()
+    expect(page.locator("#billing-action")).to_have_text("Extend pass")
+    page.locator("#billing-action").click()
+    expect(page.locator("#status")).to_contain_text("Your current pass ends")
+    expect(page.locator("#offers article")).to_have_count(3)
+    page.goto(base+"/profile#settings")
     expect(page.get_by_role("link", name="Download invoice (PDF)")).to_have_attribute("href", invoice)
     page.goto(base + "/profile#support")
     page.get_by_role("link", name="Contact support").click()

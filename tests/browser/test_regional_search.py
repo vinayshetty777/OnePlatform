@@ -23,6 +23,7 @@ with worker() as (base, db), sync_playwright() as pw:
     page.goto(base + "/home")
     role = page.locator('#quick-search [name="role"]')
     city_input = page.get_by_role("combobox", name="City or region")
+    page.locator("#search-country").select_option("/india")
     role.fill("data")
     city_input.fill("Mumabi")
     city_input.press("Enter")
@@ -71,6 +72,7 @@ with worker() as (base, db), sync_playwright() as pw:
     page.unroute("**/api/jobs?*",quick_result)
     for country, city in [("india", "Mumbai"), ("germany", "Munich")]:
         queries = []
+        days = "14" if country == "germany" else "7"
 
         def respond(route):
             query = parse_qs(urlparse(route.request.url).query)
@@ -79,7 +81,8 @@ with worker() as (base, db), sync_playwright() as pw:
             jobs = []
             if after:
                 jobs.append({"title": "Data Engineer " + after, "company": "Example", "location": city,
-                             "posted": datetime.now(timezone.utc).isoformat(), "match": "Title match",
+                             **({"posted": datetime.now(timezone.utc).isoformat()} if country == "india" else {}),
+                             "match": "Title match",
                              "description": "Build data pipelines.", "url": "https://example.org/" + after,
                              "source": "Employer", "seniority": "Entry / associate"})
             data = {"jobs": jobs, "next": {"": "two", "two": "three"}.get(after),
@@ -93,12 +96,14 @@ with worker() as (base, db), sync_playwright() as pw:
         page.locator("#role").fill("data")
         page.locator("#location").fill(city)
         page.locator("#entry-scope").select_option("entry")
-        page.locator("#days").select_option("7")
+        page.locator("#days").select_option(days)
         page.locator("#search").click()
         expect(page.locator("#results h3")).to_have_text("Data Engineer two")
+        if country == "germany":
+            expect(page.locator("#results")).to_contain_text("Date unavailable")
         expect(page.locator("#posted")).to_be_hidden()
         expect(page.locator("#load-more")).to_be_enabled()
-        expect(page.locator("#status")).to_contain_text("rate limit")
+        expect(page.locator("#coverage")).to_contain_text("rate limit")
         assert len(queries) == 2, queries
         page.locator("#load-more").click()
         expect(page.locator("#results h3")).to_have_count(2)
@@ -106,7 +111,8 @@ with worker() as (base, db), sync_playwright() as pw:
         page.locator("#source-detail summary").click()
         expect(page.locator("#source-counts")).to_contain_text("6 fetched, 2 unique matches")
         assert [q.get("after", [""])[0] for q in queries] == ["", "two", "three"]
-        assert all(q["days"] == ["7"] and q["entry"] == ["1"] and q["location"] == [city] and
+        assert queries[2]["more"] == ["1"] and "more" not in queries[1]
+        assert all(q["days"] == [days] and q["entry"] == ["1"] and q["location"] == [city] and
                    q["country"] == [country] and q["role"] == ["data"] for q in queries)
         page.locator("#entry-scope").select_option("unknown")
         expect(page.locator("#status")).to_contain_text("Search again")
@@ -116,6 +122,29 @@ with worker() as (base, db), sync_playwright() as pw:
         page.locator("#location").fill("Another city")
         expect(page.locator("#load-more")).to_be_hidden()
         page.unroute("**/api/jobs?*", respond)
+    history = []
+    def variant_result(route):
+        q = parse_qs(urlparse(route.request.url).query, keep_blank_values=True)
+        history.append(q)
+        variants = [] if "variants" in q else ["Software Tester"]
+        dated = datetime.now(timezone.utc).timestamp() - 15 * 86400
+        job = {"title":"Software Tester","company":"Example","location":"Berlin","match":"Title match",
+               "posted":datetime.fromtimestamp(dated, timezone.utc).isoformat(),"description":"Test software.",
+               "source":"Employer","url":"https://example.org/cached"}
+        route.fulfill(json={"jobs":[], "variants":variants, "widerJobs":[job] if variants else [], "checked":1})
+    page.route("**/api/jobs?*", variant_result)
+    page.goto(base + "/germany")
+    expect(page.locator("#days")).to_have_value("30")
+    page.locator("#role").fill("QA Engineer")
+    page.locator("#days").select_option("7")
+    page.locator("#search").click()
+    expect(page.locator("#widen")).to_contain_text("1 in the last 30 days")
+    page.locator("#widen").click()
+    expect(page.locator("#results h3")).to_have_text("Software Tester")
+    assert len(history) == 1
+    page.get_by_role("button", name="Remove Software Tester").click()
+    expect(page.locator("#variants")).to_be_empty()
+    assert history[-1]["variants"] == [""]
     assert not errors, errors
     browser.close()
 print("India and Germany search, automatic second page, manual continuation and query edits passed.")

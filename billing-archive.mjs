@@ -11,7 +11,7 @@ export async function archiveOrder(env,row){
   await db.prepare(`INSERT INTO billing_evidence(order_id,session_id,intent,market,months,currency,gross,paid_at,invoice_expected,retain_until)
     VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET intent=COALESCE(billing_evidence.intent,excluded.intent),
     session_id=COALESCE(billing_evidence.session_id,excluded.session_id)`)
-    .bind(row.id,row.provider_id,row.stripe_intent,row.market,row.months,row.currency,row.amount,when,row.invoice_expected||0,retentionEnd(when)).run();
+    .bind(row.id,row.provider_id,row.stripe_intent,row.market,row.months,row.currency,row.charged_amount ?? row.amount,when,row.invoice_expected||0,retentionEnd(when)).run();
 }
 
 const invoiceHosts=["pay.stripe.com","invoice.stripe.com","files.stripe.com","invoice.stripecdn.com"];

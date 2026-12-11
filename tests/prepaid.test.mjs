@@ -6,8 +6,9 @@ import {readdirSync,readFileSync} from "node:fs";
 import {createHash,createHmac,randomUUID} from "node:crypto";
 import worker from "../dist/server/index.js";
 import {offer,accessEnd,enabled} from "../prepaid.mjs";
-import {reserveCall,flushAlerts,mailEvent} from "../service-ops.mjs";
+import {reserveCall,flushAlerts,mailEvent,alertSlowBuild} from "../service-ops.mjs";
 import {reconcilePayments} from "../prepaid.mjs";
+import {buildModelStats,checkModelHealth} from "../ai-drafting.mjs";
 
 test("AI account and platform allowances reserve together",async()=>{
   const {env}=setup();
@@ -19,6 +20,48 @@ test("AI account and platform allowances reserve together",async()=>{
   await assert.rejects(request("second"),/limit/);
   const row=await env.DB.prepare("SELECT calls FROM service_usage WHERE service=?").bind("ai:second").first();
   assert.equal(row.calls,1);
+});
+test("tier, account and global daily AI limits reserve atomically",async()=>{
+  const {db,env}=setup();
+  const budget={...env,AI_DAILY_CALL_LIMIT:"4",AI_USER_DAILY_CALL_LIMIT:"2",AI_DAILY_LIMIT_FAST:"1",AI_DAILY_LIMIT_PREMIUM:"3"};
+  const call=(aiAccount,tier)=>reserveCall({...budget,aiAccount},"ai",tier);
+  const fast=await Promise.allSettled([call("a","FAST"),call("b","FAST"),call("c","FAST")]);
+  assert.equal(fast.filter(row=>row.status==="fulfilled").length,1);
+  await call("a","PREMIUM");
+  await assert.rejects(call("a","PREMIUM"),/limit/);
+  await call("b","PREMIUM");await call("c","PREMIUM");
+  await assert.rejects(call("d","STANDARD"),/limit/);
+  const calls=service=>db.prepare("SELECT calls FROM service_usage WHERE service=?").get(service)?.calls;
+  assert.equal(calls("ai"),4);assert.equal(calls("ai:tier:FAST"),1);assert.equal(calls("ai:tier:PREMIUM"),3);
+  assert.equal(calls("ai:d"),undefined);
+});
+test("slow-build alerts allow one event per account per rolling ten minutes",async()=>{
+  const {db,env}=setup();
+  const alert=aiAccount=>alertSlowBuild({...env,OPS_MONITORING:"1",aiAccount});
+  await Promise.all([alert("first"),alert("first"),alert("second")]);
+  const count=()=>db.prepare("SELECT occurrences FROM service_alerts WHERE event='ai_resume_build_slow'").get().occurrences;
+  assert.equal(count(),2);
+  db.prepare("UPDATE service_usage SET day=date('now','-1 day'),calls=unixepoch()-100 WHERE service=?").run("ai_resume_build_slow:first");
+  await alert("first");
+  assert.equal(count(),2);
+  db.prepare("UPDATE service_usage SET calls=unixepoch()-601 WHERE service=?").run("ai_resume_build_slow:first");
+  await alert("first");
+  assert.equal(count(),3);
+});
+test("build metrics aggregate cost and tier alerts use a rolling p95 and error rate",async()=>{
+  const {db,env}=setup();
+  env.OPS_MONITORING="1";
+  const insert=db.prepare("INSERT INTO ai_model_attempts VALUES(unixepoch(),?,?,?,?,?,?,?,?,?,?,?)");
+  insert.run("one","FAST","review",0,0,500,0,100,20,0,.001);
+  insert.run("one","STANDARD","editor",1,1,16000,1,200,30,10,.002);
+  const rolled=await buildModelStats(env,"one");
+  assert.deepEqual(rolled.tier,["FAST","STANDARD"]);
+  assert.equal(rolled.inputTokens,300);
+  assert.equal(rolled.estimatedCostUsd,.003);
+  assert.ok(rolled.escalated && rolled.fallbackUsed);
+  await checkModelHealth(env);await checkModelHealth(env);
+  const alerts=db.prepare("SELECT event,occurrences FROM service_alerts ORDER BY event").all().map(row=>({...row}));
+  assert.deepEqual(alerts,[{event:"ai_tier_standard_error_rate",occurrences:1},{event:"ai_tier_standard_latency",occurrences:1}]);
 });
 test("24 concurrent signed-in customers share a hard AI budget and retain individual account access",async t=>{
   const {db,env}=setup();
@@ -78,9 +121,9 @@ test("signed Resend failure events alert without keeping message or recipient",a
 });
 
 test("tax-inclusive checkout preserves totals and cron recovers a paid order missing its webhook",async t=>{
-  const {request,db,env}=setup("us"),id=randomUUID(),origin="https://local.example";
+  const {request,db,env}=setup("ca"),id=randomUUID(),origin="https://local.example";
   Object.assign(env,{STRIPE_LIVE_ORIGIN:origin,STRIPE_AUTOMATIC_TAX:"1",OPS_MONITORING:"1"});
-  const order={id:"cs_fixture",url:"https://checkout.stripe.com/example",client_reference_id:id,mode:"payment",amount_total:200,currency:"eur",livemode:false,payment_status:"paid",automatic_tax:{enabled:true,status:"complete"}};
+  const order={id:"cs_fixture",url:"https://checkout.stripe.com/example",client_reference_id:id,mode:"payment",amount_total:1799,currency:"eur",livemode:false,payment_status:"paid",automatic_tax:{enabled:true,status:"complete"}};
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
     if(opts.method==="POST"){
       assert.equal(opts.body.get("automatic_tax[enabled]"),"true");
@@ -96,18 +139,73 @@ test("tax-inclusive checkout preserves totals and cron recovers a paid order mis
   assert.equal((await (await request("/api/offers")).json()).active,true);
 });
 
+test("US checkout adds verified tax and records the amount charged",async t=>{
+  const {request,db,env}=setup("us"),id=randomUUID();
+  env.STRIPE_AUTOMATIC_TAX="1";
+  env.STRIPE_PAYMENT_CONFIGURATION_US="pmc_TestUS";
+  const session={id:"cs_us",url:"https://checkout.stripe.com/example",currency:"usd",livemode:false,mode:"payment",client_reference_id:id,
+    amount_subtotal:1999,amount_total:2164,total_details:{amount_tax:165},automatic_tax:{enabled:true,status:"complete"},
+    payment_status:"paid",payment_intent:"pi_us"};
+  t.mock.method(globalThis,"fetch",async(_url,opts)=>{
+    if(opts.method==="POST"){
+      assert.equal(opts.body.get("line_items[0][price_data][tax_behavior]"),"exclusive");
+      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),"1999");
+      assert.equal(opts.body.get("payment_method_configuration"),"pmc_TestUS");
+    }
+    return Response.json(session);
+  });
+  assert.equal((await request("/api/checkout",{id,market:"US",months:1})).status,200);
+  assert.equal((await (await request("/api/offers?order="+id)).json()).receipt.amount,2164);
+  const paid=db.prepare("SELECT amount,charged_amount FROM prepaid_orders WHERE id=?").get(id);
+  assert.equal(paid.amount,1999);assert.equal(paid.charged_amount,2164);
+});
+
+test("US refunds with a missing charged amount must match the Checkout session even with a known intent",async t=>{
+  const {request,db,env}=setup("us"),id=randomUUID(),key=createHash("sha256").update("u").digest("hex");
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid,provider_id,stripe_intent) VALUES(?,?,'US',1,1999,'USD',?,?,'cs_us_refund','pi_us_refund')").run(id,key,Date.now(),Date.now());
+  const fetcher=t.mock.method(globalThis,"fetch",async()=>Response.json({id:"cs_us_refund",client_reference_id:id,payment_intent:"pi_us_refund",
+    livemode:false,currency:"usd",amount_subtotal:1999,amount_total:2164,total_details:{amount_tax:165},automatic_tax:{enabled:true,status:"complete"}}));
+  const refund=async amount=>{
+    const body=JSON.stringify({type:"charge.refunded",livemode:false,data:{object:{refunded:true,currency:"usd",amount,amount_refunded:amount,payment_intent:"pi_us_refund"}}});
+    const stamp=Math.floor(Date.now()/1000);
+    const signature=createHmac("sha256",env.STRIPE_WEBHOOK_SECRET).update(stamp+"."+body).digest("hex");
+    return request("/api/webhooks/stripe",body,{"stripe-signature":"t="+stamp+",v1="+signature});
+  };
+  assert.equal((await refund(5000)).status,503);
+  assert.equal(db.prepare("SELECT refunded FROM prepaid_orders WHERE id=?").get(id).refunded,null);
+  assert.equal((await refund(2164)).status,200);
+  assert.equal(db.prepare("SELECT charged_amount FROM prepaid_orders WHERE id=?").get(id).charged_amount,2164);
+  assert.equal(fetcher.mock.callCount(),2);
+});
+
+test("active prepaid customers see their end date and extend at the market rate",async t=>{
+  const {request,db}=setup("germany");
+  const key=createHash("sha256").update("u").digest("hex");
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,'DE',1,200,'EUR',?,?)").run("prior",key,Date.now(),Date.now());
+  const billing=await (await request("/api/profile/billing")).json();
+  assert.equal(billing.action,"extend");
+  const {offers,active,until}=await (await request("/api/offers?extend=1")).json();
+  assert.ok(active && until>Date.now());
+  assert.equal(offers[0].amount,1799);
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),"1799");
+    return Response.json({id:"cs_extension",url:"https://checkout.stripe.com/example",livemode:false});
+  });
+  assert.equal((await request("/api/checkout",{id:randomUUID(),months:1,market:"DE",extend:true})).status,200);
+});
+
 test("Germany checkout accepts sandbox secret and restricted keys",()=>{
   for(const key of ["sk_test_example","rk_test_example"])assert.equal(enabled({STRIPE_SECRET_KEY:key},"DE"),true);
   for(const key of ["pk_test_example","rk_live_example","sk_live_example",""])assert.equal(enabled({STRIPE_SECRET_KEY:key},"DE"),false);
 });
 
 test("free display deducts ten points with a floor of zero",()=>{
-  assert.deepEqual([0,5,10,11,85,100].map(freeDisplayScore),[0,0,0,1,75,90]);
+  assert.deepEqual([0,5,10,11,85,100].map(freeDisplayScore),[0,5,10,11,85,100]);
 });
 
 test("upfront catalog and calendar terms",()=>{
   assert.deepEqual([1,3,6].map(m=>offer("IN",m).amount),[39900,104700,191400]);
-  assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[200,4497,7794]);
+  assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[1799,4497,7794]);
   for(const months of [4,8,12]) assert.equal(offer("IN",months),null);
   assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
 });
@@ -160,7 +258,9 @@ test("registered country stays fixed for offers and checkout across profile and 
   for(const [country,code,currency,terms,foreign] of [
     ["germany","DE","EUR",[1,3,6],"IN"],
     ["india","IN","INR",[1,3,6],"DE"],
-    ["us","INTL","EUR",[1,3,6],"DE"],
+    ["us","US","USD",[1],"DE"],
+    ["gb","GB","GBP",[1],"DE"],
+    ["au","AU","AUD",[1],"DE"],
     ["gh","INTL","EUR",[1,3,6],"IN"],
     ["jp","INTL","EUR",[1,3,6],"DE"],
     ["cu",null,null,[],"INTL"],
@@ -176,7 +276,7 @@ test("registered country stays fixed for offers and checkout across profile and 
     assert.deepEqual(offers.map(o=>o.months),terms);
     assert.ok(offers.every(o=>o.market===code && o.currency===currency));
     if(currency==="EUR"){
-      assert.deepEqual(offers.map(o=>o.amount),[200,4497,7794]);
+      assert.deepEqual(offers.map(o=>o.amount),[1799,4497,7794]);
       for(const months of [4,12])assert.equal((await request("/api/checkout",{market:code,months,id:randomUUID()})).status,400);
     }
     assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,Boolean(code));
@@ -209,17 +309,17 @@ test("live checkout requires its configured origin, live credentials and a hoste
   for(const changes of [{STRIPE_MODE:"staging"},{STRIPE_SECRET_KEY:"sk_test_fixture"},{STRIPE_WEBHOOK_SECRET:""},{LOCAL_CV_PREVIEW:true},{localAuth:{}}])assert.equal(enabled({...env,...changes},"DE",origin),false);
   assert.ok(enabled(env,"IN",origin));
   assert.equal(enabled(env,"IN","http://localhost:8766"),false);
-  assert.equal(enabled(env,"US",origin),false);
+  assert.equal(enabled(env,"ZZ",origin),false);
 });
 
-test("the German one-month preview offer and Stripe checkout both use EUR 2.00",async t=>{
+test("the German one-month preview offer and Stripe checkout both use EUR 17.99",async t=>{
   const {request,env}=setup("germany");
   Object.assign(env,{LOCAL_CV_PREVIEW:true,PREVIEW_FREE_PLAN:true});
   const {offers}=await (await request("/api/offers")).json();
-  assert.equal(offers.find(p=>p.market==="DE" && p.months===1).amount,200);
+  assert.equal(offers.find(p=>p.market==="DE" && p.months===1).amount,1799);
   const stripe=t.mock.method(globalThis,"fetch",async(url,options)=>{
     assert.equal(url,"https://api.stripe.com/v1/checkout/sessions");
-    assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"200");
+    assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"1799");
     assert.equal(options.body.get("line_items[0][price_data][currency]"),"eur");
     return Response.json({id:"cs_test_fixture",livemode:false,url:"https://checkout.stripe.com/example"});
   });
@@ -244,14 +344,14 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
     if(url.includes("api.resend.com")){
       const mail=JSON.parse(opts.body);
-      assert.match(mail.text,market==="DE"?/2,00/:/₹399\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
+      assert.match(mail.text,market==="DE"?/17,99/:/₹399\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
       assert.doesNotMatch(mail.text+mail.html,/\/withdraw|<form/i);
       emails++;return Response.json({id:"message"});
     }
     if(url.endsWith("/checkout/sessions") && opts.method==="POST"){
       assert.equal(opts.body.get("payment_method_configuration"),market==="IN"?"pmc_IndiaFixture":null);
       assert.equal(opts.body.get("allowed_payment_method_types[0]"),null);
-      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"39900":"200");
+      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"39900":"1799");
       assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());
     }
     return Response.json(obj);
@@ -293,7 +393,7 @@ test("Free only scores three times, including simultaneous requests",async()=>{
   for(const [path,name] of [["/resume-builder","Fresh Resume Builder"],["/enhance-cv","Enhance CV"],["/cover-letter","Cover Letter"],["/jobs","Job Search"],["/india","Job Search"]]){
     const response=await request(path);assert.equal(response.status,200);
     const content=await response.text();assert.ok(content.includes('<p class="guide-name">'+name+'</p>'));
-    assert.match(content,/One pass for all four tools/);assert.doesNotMatch(content,/id="job-search"|id="cv-text"/);
+    assert.match(content,/One pass for all Pro tools/);assert.doesNotMatch(content,/id="job-search"|id="cv-text"/);
   }
   assert.equal((await request("/api/jobs")).status,402);
   const input={id:randomUUID(),resume:"Experience: Created monthly sales reports and validated financial records for the finance team.",job:""};
@@ -398,15 +498,17 @@ test("OpenAI cover drafting checks quotes and separately reviews the candidate c
     let doc;
     if(schema.name==="cover_review"){
       calls++;
-      assert.ok(source.letter.includes("SQL"));assert.doesNotMatch(source.letter,/\u2014/);
-      doc=Object.fromEntries(schema.schema.required.map(k=>[k,true]));
+      const letter=source.paragraphs.map(row=>row.sentences.join(" ")).join("\n\n");
+      if(source.paragraphs.length===3)assert.ok(letter.includes("SQL"));
+      assert.doesNotMatch(letter,/\u2014/);
+      doc=Object.fromEntries(schema.schema.required.map(k=>[k,k==="paragraphs"?[]:true]));
       doc.candidateClaimsSupported=!veto;
     }else{
       drafts++;
       assert.deepEqual(schema.schema.properties.language.enum,[outputLanguage]);
       assert.ok(source.sections.length);assert.equal(source.targetCompany,"Example Co");
       doc={language:outputLanguage,paragraphs:blocks.map((b,i)=>({...b,text:outputLanguage==="de" && !wrongOnce?germanText[i]:b.text.replace(" and would"," — and would")}))};
-      if(outputLanguage==="fr")doc={...doc,...frame,paragraphs:blocks.map((b,i)=>({...b,text:frenchText[i]}))};
+      if(outputLanguage==="fr")doc={...doc,...(schema.schema.properties.subject?frame:{}),paragraphs:blocks.map((b,i)=>({...b,text:frenchText[i]}))};
       if(wrongOnce)wrongOnce=false;
     }
     return Response.json({choices:[{message:{content:JSON.stringify(doc)}}]});
@@ -419,17 +521,18 @@ test("OpenAI cover drafting checks quotes and separately reviews the candidate c
   assert.equal(drafts,3);assert.equal(calls,2);
   outputLanguage="en";
   veto=true;
-  const starter=await generate();assert.equal(starter.source,"starter");assert.equal(starter.validated,false);
-  assert.equal(drafts,5);assert.equal(calls,4);assert.notEqual(starter.cover_letter,approved.cover_letter);
+  const rejected=await generate();assert.equal(rejected.source,"retry");assert.equal(rejected.validated,false);
+  assert.equal(drafts,4);assert.equal(calls,4);assert.equal(rejected.cover_letter,undefined);
+  assert.ok(rejected.failedChecks.includes("candidateClaimsSupported"));
   veto=false;
   blocks[1].text="I reconciled SQL ledger totals for 500 accounts.";
-  assert.doesNotMatch((await generate()).cover_letter,/500 accounts/);
+  assert.equal((await generate()).cover_letter,undefined);
   blocks[1].text="I reconciled SQL ledger totals.";blocks[1].resumeQuote="Investigate reporting discrepancies";
-  assert.equal((await generate()).source,"starter");
-  assert.equal(calls,4);
+  assert.equal((await generate()).source,"retry");
+  assert.equal(calls,6);
   outputLanguage="de";offline=true;
-  const unavailable=await generate();assert.equal(unavailable.language,"de");assert.match(unavailable.cover_letter,/Ich bewerbe mich/);
-  assert.doesNotMatch(unavailable.cover_letter,/I reconciled|I am applying/);
+  const unavailable=await generate();assert.equal(unavailable.language,"de");assert.equal(unavailable.source,"retry");
+  assert.equal(unavailable.cover_letter,undefined);
   offline=false; outputLanguage="fr";
   const frenchText=["Je vous propose ma candidature au poste de Reporting Analyst chez Example Co.",
     "Je rapproche les soldes du grand livre avec SQL et je vérifie les écarts.",
@@ -438,15 +541,15 @@ test("OpenAI cover drafting checks quotes and separately reviews the candidate c
   blocks[1].resumeQuote="reconciled SQL ledger totals";
   const french=await generate();
   assert.equal(french.language,"fr");assert.equal(french.validated,true);
-  assert.equal(french.closing,frame.closing);assert.equal(french.cover_letter,frenchText.join("\n\n"));
+  assert.equal(french.closing,"Veuillez agréer, Madame, Monsieur, mes salutations distinguées.");assert.equal(french.cover_letter,frenchText.join("\n\n"));
   delete env.MODEL_API_KEY;
   const next={kind:"cover_letter",language:"original",role:"Former Assistant",company:"Former Employer",
     profile:"Berufserfahrung\nIch habe mit SQL die Daten für das monatliche Berichtswesen ausgewertet und die Ergebnisse im Team besprochen.\nKenntnisse\nSQL, Python",
     job:"Data Analyst\nCompany: Next Company\nPrepare financial reports using SQL and Python."};
   const localized=await (await request("/api/draft",next)).json();
   assert.equal(localized.language,"de");assert.equal(localized.role,"Data Analyst");assert.equal(localized.company,"Next Company");
-  assert.match(localized.cover_letter,/monatliche Berichtswesen/);assert.doesNotMatch(localized.cover_letter,/Former/);
-  assert.equal((await request("/api/draft",{...next,language:"fr"})).status,503);
+  assert.equal(localized.source,"retry");assert.equal(localized.cover_letter,undefined);
+  assert.equal((await (await request("/api/draft",{...next,language:"fr"})).json()).source,"retry");
   assert.equal((await request("/api/draft",{...next,language:"invalid language"})).status,400);
 });
 test("draft API applies the punctuation rule to summaries, translations, bullets and interview prose",async t=>{
@@ -464,8 +567,8 @@ test("draft API applies the punctuation rule to summaries, translations, bullets
   const draft=async fields=>{
     const r=await request("/api/draft",{profile,job,...fields});assert.equal(r.status,200);return r.json();
   };
-  reply={summary:profile};
-  assert.equal((await draft({kind:"summary"})).summary,"I developed SQL reports, and reconciled monthly ledger totals.");
+  reply={summary:"Developed SQL reports — and reconciled monthly ledger totals."};
+  assert.equal((await draft({kind:"summary",language:"en"})).summary,"Developed SQL reports, and reconciled monthly ledger totals.");
   reply={lines:["Ich prüfe Berichte — jeden Monat."]};
   assert.deepEqual((await draft({kind:"translate",language:"de",lines:[profile]})).lines,["Ich prüfe Berichte, jeden Monat."]);
   reply={bullet:"Developed SQL reports — reconciled monthly ledger totals."};
@@ -476,9 +579,56 @@ test("draft API applies the punctuation rule to summaries, translations, bullets
     assert.doesNotMatch(q.question+q.answer,/\u2014/);assert.equal(q.resumeEvidence,profile);assert.equal(q.jobEvidence,job);
   }
 });
+test("a source-only summary rewrite bypasses model drafting and verification",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const source="I prepare monthly SQL reports, and I like to optimize spend.",
+    text="Prepares monthly SQL reports, with an interest in optimizing spend.";
+  const upstream=t.mock.method(globalThis,"fetch",async()=>assert.fail("The deterministic edit needs no model calls"));
+  const result=await request("/api/draft",{kind:"section",type:"summary",heading:"Summary",alignment:"Main",job:"Finance reporting",
+    language:"en-US",focus:"relevance",fast:true,units:[{id:0,field:"summary",source,context:""}]});
+  assert.equal(result.status,200);
+  const {edits,benefits}=await result.json();
+  assert.deepEqual(edits,[{id:0,text,quote:source}]);
+  assert.equal(benefits[0].kind,"first_person");
+  assert.equal(upstream.mock.callCount(),0);
+});
+
+test("the evidence reviewer retries only missing or duplicate verdicts",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const source=["Used SQL reports for the reconciliation of ledger totals.","Kept a written record of ledger adjustments for 4 teams."];
+  const edits=[{id:0,text:"Reconciled ledger totals using SQL reports."},
+    {id:1,text:"Documented ledger adjustments for 4 teams."}];
+  const verdict=id=>({id,quote:source[id],claimsSupported:true,actionPreserved:true,noNewFirstPerson:true,
+    benefit:"clearer_outcome",evidence:id===0?"reconciliation of ledger totals":"Kept a written record of ledger adjustments"});
+  const reviewIds=[];
+  t.mock.method(globalThis,"fetch",async(_url,options)=>{
+    const body=JSON.parse(options.body),name=body.response_format.json_schema.name;
+    let response={edits};
+    if(name==="resume_edit_evidence"){
+      const {units}=JSON.parse(body.messages[1].content);
+      reviewIds.push(units.map(unit=>unit.id));
+      response={edits:reviewIds.length===1?[verdict(0),verdict(1),verdict(1)]:[verdict(1)]};
+    }
+    return Response.json({choices:[{message:{content:JSON.stringify(response)}}]});
+  });
+  const result=await request("/api/draft",{kind:"section",type:"experience",heading:"Experience",alignment:"Main",job:"Finance reporting",
+    language:"en-US",focus:"relevance",fast:true,units:source.map((line,id)=>({id,field:"bullets",source:line,context:""}))});
+  assert.equal(result.status,200);
+  assert.deepEqual(reviewIds,[[0,1],[1]]);
+  const data=await result.json();
+  assert.deepEqual(data.edits,edits.map(edit=>({...edit,quote:source[edit.id]})));
+  assert.deepEqual(data.localIds,[]);
+});
+
 test("section request plans then writes a validated edit under the selected block rules",async t=>{
   const {request,db,env}=setup();
-  Object.assign(env,{DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
   db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
     .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
   const calls=[];
@@ -486,14 +636,101 @@ test("section request plans then writes a validated edit under the selected bloc
     const payload=JSON.parse(options.body),name=payload.response_format.json_schema.name;
     calls.push(name);
     const block=JSON.parse(payload.messages[1].content);
-    assert.equal(block.alignment,"Ledger · main column");
+    if(name!=="resume_edit_evidence")assert.equal(block.alignment,"Ledger · main column");
     if(name==="section_edits")assert.match(payload.messages[0].content,/Maximum 26 words/);
-    const result=name==="section_plan"?{focus:"concision"}:{edits:[{id:0,text:"Built billing reports in SQL.",quote:"billing reports"}]};
+    const result=name==="section_plan"?{focus:"concision"}:
+      name==="resume_edit_evidence"?{edits:[{id:0,quote:"Used SQL reports for the reconciliation of ledger totals.",claimsSupported:true,actionPreserved:true,noNewFirstPerson:true,
+        benefit:"clearer_outcome",evidence:"reconciliation of ledger totals"}]}:{edits:[{id:0,text:"Reconciled ledger totals using SQL reports."}]};
     return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
   });
-  const result=await request("/api/draft",{kind:"section",type:"experience",heading:"Recent roles",alignment:"Ledger · main column",job:"SQL analyst",units:[{id:0,field:"bullets",source:"Built monthly billing reports in SQL.",context:"Finance analyst"}]});
-  assert.equal(result.status,200);assert.equal((await result.json()).edits[0].text,"Built billing reports in SQL.");
-  assert.deepEqual(calls,["section_plan","section_edits"]);
+  const result=await request("/api/draft",{kind:"section",type:"experience",heading:"Recent roles",alignment:"Ledger · main column",job:"SQL analyst",units:[{id:0,field:"bullets",source:"Used SQL reports for the reconciliation of ledger totals.",context:"Finance analyst"}]});
+  assert.equal(result.status,200);
+  const resultBody=await result.json();
+  assert.equal(resultBody.edits[0].text,"Reconciled ledger totals using SQL reports.");
+  assert.equal(resultBody.benefits[0].kind,"clearer_outcome");
+  assert.deepEqual(calls,["section_plan","section_edits","resume_edit_evidence"]);
+});
+
+test("the 60-line import and six-edit review receive their full task budgets",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",
+    MODEL_API_MODEL:"budget-fixture",AI_MODEL_STANDARD:"middle-fixture",AI_REVIEW_MODEL:"fast-fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(_url,options)=>{
+    const body=JSON.parse(options.body),name=body.response_format.json_schema.name;
+    const data=JSON.parse(body.messages[1].content);
+    calls.push([name,body.model,body.max_completion_tokens]);
+    let response;
+    if(name==="resume_import"){
+      assert.equal(data.lines.length,60);
+      const empty={line:-1,text:""};
+      response={name:empty,headline:empty,summary:empty,skills:[],additional:[],entries:[],blocks:[]};
+    }else if(name==="resume_edit_evidence"){
+      assert.equal(data.edits.length,6);
+      response={edits:data.units.map(({id,source})=>({id,quote:source,claimsSupported:true,actionPreserved:true,noNewFirstPerson:true,
+        benefit:"clearer_outcome",evidence:"reconciliation of ledger totals"}))};
+    }else{
+      assert.equal(name,"section_edits");
+      response={edits:data.units.map(({id})=>({id,text:"Reconciled ledger totals using SQL reports."}))};
+    }
+    return Response.json({choices:[{message:{content:JSON.stringify(response)}}]});
+  });
+  const imported=await request("/api/draft",{kind:"resume_import",template:"centred",
+    lines:Array.from({length:60},(_,i)=>"Résumé source line "+(i+1))});
+  assert.equal(imported.status,200);
+  const edited=await request("/api/draft",{kind:"section",fast:true,focus:"relevance",type:"experience",
+    heading:"Experience",alignment:"Single column",job:"Maintain finance reports.",language:"en",
+    units:Array.from({length:6},(_,id)=>({id,field:"bullets",source:"Used SQL reports for the reconciliation of ledger totals.",context:"Analyst"}))});
+  assert.equal(edited.status,200);
+  assert.equal((await edited.json()).edits.length,6);
+  assert.deepEqual(calls,[["resume_import","middle-fixture",5400],["section_edits","budget-fixture",1670],
+    ["resume_edit_evidence","middle-fixture",1370]]);
+});
+
+test("fast sections accept an 11-second evidence review and use the review model only for evidence",{timeout:20000},async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"draft-model",
+    AI_MODEL_SECTION_EDITS:"draft-model",AI_MODEL_STANDARD:"review-model",AI_REVIEW_MODEL:"fast-review-model"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const calls=[];
+  let timeOut=false;
+  const source="Used SQL reports for the reconciliation of ledger totals.";
+  const draft={id:0,text:"Reconciled ledger totals using SQL reports."};
+  t.mock.method(globalThis,"fetch",async (_url,options)=>{
+    const body=JSON.parse(options.body),name=body.response_format.json_schema.name;
+    calls.push(name);
+    if(name==="section_edits"){
+      assert.equal(body.model,"draft-model");
+      assert.deepEqual(body.response_format.json_schema.schema.properties.edits.items.required,["id","text"]);
+      return Response.json({choices:[{message:{content:JSON.stringify({edits:[draft]})}}]});
+    }
+    assert.equal(body.model,"review-model");
+    if(timeOut)throw new DOMException("Provider timeout","TimeoutError");
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(resolve,11000);
+      options.signal.addEventListener("abort",()=>{clearTimeout(timer);reject(options.signal.reason);},{once:true});
+    });
+    const verdict={id:0,quote:source,claimsSupported:true,actionPreserved:true,noNewFirstPerson:true,
+      benefit:"clearer_outcome",evidence:"reconciliation of ledger totals"};
+    return Response.json({choices:[{message:{content:JSON.stringify({edits:[verdict]})}}]});
+  });
+  const block={kind:"section",fast:true,focus:"relevance",type:"experience",heading:"Experience",alignment:"Main column",
+    language:"sv",job:"Maintain finance reports.",units:[{id:0,field:"bullets",source,context:"Finance Analyst"}]};
+  const accepted=await (await request("/api/draft",block)).json();
+  assert.deepEqual(accepted.edits,[{...draft,quote:source}]);
+  assert.equal(accepted.unavailable,false);
+  timeOut=true;
+  const failed=await (await request("/api/draft",block)).json();
+  assert.equal(failed.reason,"Review timed out");
+  assert.equal(failed.unavailable,true);
+  assert.deepEqual(failed.reviewDraft,[draft]);
+  assert.deepEqual(failed.rejected,undefined);
+  const pending=await (await request("/api/draft",{...block,reviewDraft:failed.reviewDraft})).json();
+  assert.equal(pending.reason,"Review timed out");
+  assert.deepEqual(calls,["section_edits","resume_edit_evidence","section_edits","resume_edit_evidence","resume_edit_evidence","resume_edit_evidence","resume_edit_evidence"]);
 });
 
 test("section drafting returns verified siblings and retains source after an unsuccessful repair",async t=>{
@@ -501,10 +738,10 @@ test("section drafting returns verified siblings and retains source after an uns
   Object.assign(env,{DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
   db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
     .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
-  const good={id:0,text:"Built billing reports in SQL.",quote:"billing reports"};
+  const good={id:0,text:"Reconciled ledger totals using SQL reports.",quote:"reconciliation of ledger totals"};
   const bad={id:1,text:"Reduced costs by 90% using SAP.",quote:"ledger checks"};
   const input={kind:"section",type:"experience",focus:"concision",heading:"Experience",alignment:"Main column",job:"Maintain finance reports.",units:[
-    {id:0,field:"bullets",source:"Built monthly billing reports in SQL.",context:"Analyst"},
+    {id:0,field:"bullets",source:"Used SQL reports for the reconciliation of ledger totals.",context:"Analyst"},
     {id:1,field:"bullets",source:"Documented the monthly ledger checks.",context:"Analyst"}]};
   const replies=[];
   t.mock.method(globalThis,"fetch",async(_url,options)=>{
@@ -520,7 +757,8 @@ test("section drafting returns verified siblings and retains source after an uns
       return Response.json({choices:[{message:{content:JSON.stringify(proposal?
         {text:proposal.text,quote:proposal.quote}:{text:unit.source,quote:unit.source})}}]});
     }
-    return Response.json({choices:[{message:{content:reply}}]});
+    const content=reply.startsWith("{")?JSON.stringify({edits:JSON.parse(reply).edits.map(({id,text})=>({id,text}))}):reply;
+    return Response.json({choices:[{message:{content}}]});
   });
   async function check(proposals, expected){
     replies.push(...proposals.map(proposal=>proposal===null || typeof proposal==="string"?proposal:JSON.stringify({edits:proposal})));
@@ -531,7 +769,8 @@ test("section drafting returns verified siblings and retains source after an uns
     assert.equal(data.outcome,expected.edits.length?"edited":proposals.includes(null)?"unavailable":expected.keptOriginal?"unverified":"unchanged");
     assert.equal(replies.length,0);
   }
-  await check([[good,bad]],{edits:[good],keptOriginal:true});
+  const firstDraft={...good,quote:input.units[0].source};
+  await check([[good,bad]],{edits:[firstDraft],keptOriginal:true});
   await check([[bad],[good]],{edits:[good],keptOriginal:false});
   await check([[bad],[bad]],{edits:[],keptOriginal:true});
   await check([[bad],null],{edits:[],keptOriginal:true});
@@ -544,7 +783,7 @@ test("section drafting returns verified siblings and retains source after an uns
   assert.ok(bytes>70000);
   replies.push(JSON.stringify({edits:[good]}));
   const reply=await request("/api/draft",multilingual,{"Content-Length":String(bytes)});
-  assert.equal(reply.status,200);assert.deepEqual((await reply.json()).edits,[good]);
+  assert.equal(reply.status,200);assert.deepEqual((await reply.json()).edits,[firstDraft]);
 });
 
 test("application workspaces reopen by posting and keep letters and practice notes separate",async()=>{

@@ -1,6 +1,14 @@
 // Only public job listings and provider positions enter this cache. Account and
 // résumé data stay outside it. Continuations are tied to the exact search.
 const local=new Map(), pending=new Map();
+function cachedPage(page){
+  if(!page.sourceMetrics)return page;
+  const sourceMetrics=Object.fromEntries(Object.entries(page.sourceMetrics).map(([name,value])=>[
+    name,{...value,calls:0,estimatedCostEur:0,cacheHits:value.calls || value.cacheHits?1:0},
+  ]));
+  console.log(JSON.stringify({event:"job_search_sources",resultCacheHit:true,providers:sourceMetrics}));
+  return {...page,sourceMetrics};
+}
 async function read(key){
   const hit=local.get(key);
   if(hit && hit.expires>Date.now())return hit.value;
@@ -12,25 +20,26 @@ async function write(key,value,seconds){
   if(local.size>240)local.delete(local.keys().next().value);
   try{await globalThis.caches?.default?.put(key,Response.json(value,{headers:{"Cache-Control":"public, max-age="+seconds}}));}catch{/* The isolate can still serve the cached page. */}
 }
-export async function regionalJobPage(origin,query,after,fetchPage){
+export async function regionalJobPage(origin,query,after,fetchPage,cacheResults=true){
   if(after && !/^[a-f0-9-]{36}$/.test(after))return {status:400,error:"Invalid search continuation."};
   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(query)));
-  const prefix=origin+"/regional-cache/v1/"+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")+"/";
+  const prefix=origin+"/regional-cache/v3/"+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")+"/";
   const key=prefix+"page/"+(after||"first");
-  const cached=await read(key);
-  if(cached)return cached;
-  if(pending.has(key))return pending.get(key);
+  const cached=cacheResults?await read(key):undefined;
+  if(cached)return cachedPage(cached);
+  if(cacheResults && pending.has(key))return cachedPage(await pending.get(key));
   const task=(async()=>{
     const state=after?await read(prefix+"position/"+after):null;
     if(after && !state)return {status:410,error:"This search has expired. Search again to refresh the results."};
     const {pageState,...result}=await fetchPage(state);
-    if(!result.checked)return {status:503,error:result.warnings?.[0] || "The job sources did not respond. Please retry."};
+    if(!result.checked && !result.warnings?.length)return {status:503,error:"The job sources did not respond. Please retry."};
     const next=pageState?crypto.randomUUID():null;
     if(next)await write(prefix+"position/"+next,pageState,1800);
     const page={...result,next,total:result.jobs.length};
-    await write(key,page,result.failed?60:300);
+    if(cacheResults && !Object.values(result.sourceMetrics || {}).some(source=>source.skipped?.includes("budget") || source.skipped?.includes("paid-call")))
+      await write(key,page,result.failed?60:300);
     return page;
   })();
-  pending.set(key,task);
+  if(cacheResults)pending.set(key,task);
   try{return await task;}finally{pending.delete(key);}
 }

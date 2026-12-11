@@ -13,6 +13,7 @@ export function localAccounts() {
   const dir = join(process.env.LOCALAPPDATA || homedir(),"DataRoleDesk","preview");
   mkdirSync(dir,{recursive:true});
   const db = new DatabaseSync(join(dir,"accounts.sqlite"));
+  db.exec("PRAGMA busy_timeout = 1500; PRAGMA journal_mode = WAL;");
   for (const [file,table] of [["0000_accounts","accounts"],["0002_email_sessions","email_sessions"],["0003_studio_documents","studio_documents"],["0004_account_contacts","account_contacts"],["0005_resume_projects","resume_projects"],["0006_application_sends","application_sends"],["0007_auto_apply_settings","auto_apply_settings"],["0008_resume_versions","resume_versions"],["0009_copilot_tokens","copilot_tokens"],["0010_job_profiles","job_profiles"],["0011_prepaid_orders","prepaid_orders"],["0013_application_documents","application_documents"],["0014_payment_confirmations","payment_confirmations"],["0015_privacy_consents","privacy_consents"],["0016_privacy_activity","privacy_activity"],["0017_posting_history","posting_history"],["0026_resume_previews","resume_previews"]]) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) {
       db.exec(readFileSync(new URL("./drizzle/"+file+".sql",import.meta.url),"utf8"));
@@ -32,6 +33,12 @@ export function localAccounts() {
     db.exec("BEGIN;"+readFileSync(new URL("./drizzle/0024_account_lifecycle.sql",import.meta.url),"utf8")+";COMMIT;");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('prepaid_orders') WHERE name='invoice_url'").get())
     db.exec(readFileSync(new URL("./drizzle/0025_customer_invoice.sql",import.meta.url),"utf8"));
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('prepaid_orders') WHERE name='charged_amount'").get())
+    db.exec(readFileSync(new URL("./drizzle/0027_prepaid_charged_amount.sql",import.meta.url),"utf8"));
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_model_attempts'").get())
+    db.exec(readFileSync(new URL("./drizzle/0028_ai_model_attempts.sql",import.meta.url),"utf8"));
+  db.exec(readFileSync(new URL("./drizzle/0029_job_sources.sql",import.meta.url),"utf8"));
+  db.exec(readFileSync(new URL("./drizzle/0030_job_discovery.sql",import.meta.url),"utf8"));
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");
   db.exec(`CREATE TABLE IF NOT EXISTS local_pending_signups(
     email TEXT PRIMARY KEY, ticket_hash TEXT UNIQUE NOT NULL, code_hash TEXT NOT NULL,

@@ -1,14 +1,17 @@
+import {detectLanguage,marketDocumentDefaults} from "/cv-assets/global-language.mjs";
 import {bindLanguagePicker} from "./document-language.mjs";
 import {certificateUrl,supportedIssuer,readCertificateImage} from "./certificate-images.mjs";
 import {takeAtsInput} from "/cv-assets/ats-handoff.js";
 import {projectPosting} from "./posting-context.mjs";
-import {enhanceDocument,atsTargetRewrites,sectionJobContext,sectionUnits,sectionBatches,sectionGuidance,reviewSectionEdits,rules as sectionRules} from "/cv-assets/section-agent.js";
+import {enhanceDocument,atsTargetRewrites,atsKeywordRewrite,atsKeywordRewrites,hasAtsKeyword,sectionJobContext,sectionUnits,sectionBatches,sectionGuidance,reviewSectionEdits,spellingTermsFor,rules as sectionRules} from "/cv-assets/section-agent.js";
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
+import {headerLinksEditor} from "/cv-assets/studio-ui.js";
+import {downloadDocumentPdf} from "/cv-assets/document-download.mjs";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
   SECTION_TYPES, RESUME_TEMPLATES, RESUME_FONTS, COMPETENCY_FORMATS, emptyResume, migrateResume, newItem, newSection, sectionHeadingKey, importLines, detectDomain,
-  renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms,
-  CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, planAtsTarget, atsTargetDistance, rememberAtsWording, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
+  renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, postingTerms, keywordTokens, decodeCvEntities,
+  CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, originalCase, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, planAtsTarget, atsTargetDistance, rememberAtsWording, atsMissingEvidence, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
 import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, fitToPages, applyPrintSize, extractCvDocument} from "/cv-assets/studio-ui.js";
 
@@ -88,7 +91,7 @@ function showSample(visible) {
   if (!visible) $("resume-example").open = false;
 }
 
-let imported, reviewBase, reviewResult, uploadPortrait, pendingUpload;
+let imported, reviewBase, reviewResult, uploadPortrait, pendingUpload, omittedMarketPhoto=false;
 function displayExample() {
   const own = !$("resume-example").hidden && $("cv-text").value.trim().length >= 80 && $("build-source").value === "cv" && imported;
   const source = own ? imported.get() : exampleResume;
@@ -158,7 +161,12 @@ function markEntries(doc) {
 function renderChanges() {
   $("change-review").hidden = !reviewBase && !projectExtras?.highlights?.length;
   if (!reviewBase) {
-    $("change-list").replaceChildren(...(projectExtras?.highlights || []).map(x=>h("section",{},h("h4",{},x.label),h("small",{},"Original"),h("blockquote",{},x.original),h("small",{},"Tailored"),h("blockquote",{},x.proposed),h("p",{},x.requirement),h("p",{},x.evidence))));
+    const current=resumeText(resume).replace(/\s+/gu," ");
+    $("change-list").replaceChildren(...(projectExtras?.highlights || []).map(x=>{
+      const applied=x.proposed && current.includes(x.proposed.replace(/\s+/gu," "));
+      return h("section",{},h("h4",{},x.label),h("small",{},"Original"),h("blockquote",{},x.original),
+        h("small",{},applied?"Tailored":"Previous tailored wording"),h("blockquote",applied?{"data-review":"tailored"}:{},x.proposed),h("p",{},x.requirement),h("p",{},x.evidence));
+    }));
     return;
   }
   const apply = change => {
@@ -174,11 +182,20 @@ function renderChanges() {
 }
 // ---------- Startup: local cache and account copy ----------
 
-let storageKey = "";
+let storageKey = "",accountCountry="";
 try {
   const account = await document.querySelector(".op-header")?.accountReady;
-  if (account) storageKey = account.storageKey || "";
+  if (account){storageKey=account.storageKey || "";accountCountry=account.country || "";}
 } catch {}
+const marketProfile=marketDocumentDefaults(accountCountry);
+$("build-pages").querySelector('option[value="3"]').hidden=!marketProfile.referees;
+for(const [id,flag] of [["market-referees","referees"],["market-work-rights","workRights"],["market-signature","signature"],["market-consent","consent"]]){
+  $(id).hidden=!marketProfile[flag];
+}
+$("market-extras").hidden=![marketProfile.referees,marketProfile.workRights,marketProfile.signature,marketProfile.consent].some(Boolean);
+if(["us","gb","au","nz"].includes(accountCountry)){
+  document.querySelector('label[for="cv-file"]').textContent="Upload your "+marketProfile.noun+" (PDF, DOCX or TXT, up to 5 MB)";
+}
 const localKey = storageKey && "studio:resume:" + storageKey;
 let measured = 1;
 // The saved résumé project that edits are auto-saved into: set when a build or tailoring creates a project,
@@ -276,7 +293,9 @@ function refresh({structure = false} = {}) {
 // settings until the user adds anything. Printing and Word export wait for the user's own content.
 const isBlank = doc => !(doc.summary || Object.values(doc.personal).some(Boolean) ||
   doc.sections.some(section => section.text?.trim() || section.items?.length));
+let stagedImport=null;
 function renderPreview() {
+  if(stagedImport){$("sheet").innerHTML=renderResumeHtml(stagedImport);$("sheet").classList.remove("sample-sheet");return;}
   updateLanguageAction();
   const sheet = $("sheet");
   const paper = resume.settings.paper === "letter" ? "letter" : "a4";
@@ -415,7 +434,7 @@ function bindStyle() {
   $("size").value = String(resume.settings.size);
   $("leading").value = String(resume.settings.leading);
   $("accent").oninput = e => { resume.settings.accent = e.target.value; refresh(); };
-  $("paper").onchange = e => { resume.settings.paper = e.target.value; refresh(); };
+  $("paper").onchange = e => { resume.settings.paper = e.target.value; resume.settings.paperSelected=true; refresh(); };
   $("size").onchange = e => { resume.settings.size = Number(e.target.value); refresh(); };
   $("leading").onchange = e => { resume.settings.leading = Number(e.target.value); refresh(); };
   $("pages").value = String(resume.settings.pages === 1 ? 1 : 2);
@@ -431,18 +450,19 @@ function bindStyle() {
 
 const personalFields = [
   ["name", "Full name"], ["headline", "Headline, for example Data Analyst"], ["email", "Email"],
-  ["phone", "Phone"], ["location", "Location"], ["links", "Links, for example LinkedIn or portfolio"],
+  ["phone", "Phone"], ["location", "Location"],
 ];
 
 // Keep field locations in the editor. The model can only refer to a numbered line.
 function sectionSnapshot(type,section,focus,entry,onlyField){
-  const items=entry?[entry]:type==="summary"?[resume]:type==="headline"?[resume.personal]:section.items || [section];
-  const refs=sectionUnits(type,items).filter(row=>!onlyField || row.field===onlyField);
-  const units=refs.map(({field,source,context},id)=>({id,field,source,context}));
+  const items=type==="summary"?[resume]:type==="headline"?[resume.personal]:section.items || [section];
+  const language=resume.language || resume.sourceLanguage;
+  const refs=sectionUnits(type,items,language).filter(row=>(!entry || row.item===entry) && (!onlyField || row.field===onlyField));
+  const units=refs.map(({field,source,context,experienceStyle,roleTense},id)=>({id,field,source,context,experienceStyle,roleTense}));
   const layout=RESUME_TEMPLATES.find(t=>t.id===resume.template);
   const placement=resume.template==="sidebar" && ["skills","languages","certifications"].includes(type)?"side column":"main column";
   const payload={kind:"section",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
-    alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:sectionJobContext(jobText()),focus,
+    alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:sectionJobContext(jobText()),focus,language,spellingTerms:spellingTermsFor(resume),
     documentContext:[resume.personal.headline,...resume.sections.filter(s=>s.visible!==false).map(s=>s.title)].filter(Boolean).join(" | ").slice(0,800),units};
   return {refs,payload};
 }
@@ -465,7 +485,7 @@ async function getSectionChanges(initial,stillCurrent,status){
       break;
     }
     if(!stillCurrent())throw Error("Your inputs changed. Generate a fresh suggestion.");
-    const checked=reviewSectionEdits(input,{edits:result.edits});
+    const checked=reviewSectionEdits(input,{edits:result.edits},undefined,result.benefits);
     for(const edit of checked.edits){
       if(result.localIds?.includes(edit.id))copyEdits++;
       edits.push({...edit,id:batch[edit.id].id});
@@ -474,7 +494,7 @@ async function getSectionChanges(initial,stillCurrent,status){
     unavailable ||= result.unavailable===true;
   }
   if(!edits.length){
-    const reason=unavailable?"AI was unavailable.":outcomes.has("unverified")?"The proposed rewrites could not be verified against this section.":outcomes.has("formatted")?"The entries already follow a consistent format.":rows.length?"Both phrasings matched the original.":"";
+    const reason=unavailable?"AI was unavailable.":outcomes.has("unverified")?"The proposed rewrites could not be verified against this section.":outcomes.has("formatted")?"The entries already follow a consistent format.":rows.length?"No wording changes improved this section.":"";
     const detail=initial.refs.length?reason:"Add some content first.";
     const next=rows.length && !unavailable && !outcomes.has("formatted") && !outcomes.has("unverified")
       ? "Try another editing goal, or add a detail to the line you want to expand." : sectionGuidance[type];
@@ -528,7 +548,7 @@ function sectionEditor(type,section=null){
 function renderPersonal() {
   $("personal").replaceChildren(...personalFields.map(([key, label]) => h("label", {},
     label, input(resume.personal[key], value => { resume.personal[key] = value; refresh(); },
-      {autocomplete: key === "email" ? "email" : "off"}))),sectionEditor("headline"));
+      {autocomplete: key === "email" ? "email" : "off", ...(key==="headline" && {id:"resume-headline"})}))),headerLinksEditor(resume.personal,{h,button,input,onChange:()=>refresh()}),sectionEditor("headline"));
 }
 
 function renderSummary() {
@@ -546,7 +566,8 @@ function renderSummary() {
       button("Write from my resume", writeLocal, "ghost"),
       button("Write with AI", () => runAi(status, async () => {
         const tunedDoc=resume, tunedJob=jobText(), previous=resume.summary;
-        const data = await askAi({kind: "summary", profile: resumeText(resume), job: tunedJob || "General professional role"});
+        const data = await askAi({kind: "summary", profile: resumeText(resume), summary:previous,
+          language:resume.language || resume.sourceLanguage, job: tunedJob || "General professional role"});
         if(resume!==tunedDoc || resume.summary!==previous)return;
         resume.summary = data.summary;
         if(data.summary.trim()!==previous.trim())markAgentTuned(resume,tunedJob);
@@ -897,7 +918,7 @@ function renderSections() {
 
 // ---------- Job match ----------
 
-// The user chooses where each confirmed keyword belongs, including for a résumé without a posting.
+// Show the wording that already supports job requirements.
 function renderMatch() {
   const description = jobText();
   const report = description ? atsReport(resume, description, {sourceCv: sourceCv()}) : null;
@@ -906,27 +927,11 @@ function renderMatch() {
   if (!report || !report.keywords.length) {
     $("match").textContent = description ? "No usable keywords found in this posting." : "Paste a job description to see which keywords your résumé already covers.";
   }else{
-    const found = report.keywords.filter(k => k.inResume).map(k => k.term);
+    const found = report.keywords.filter(k => k.inResume).map(k => k.related ? k.related.toUpperCase()+" (related to "+k.term.toUpperCase()+")" : k.term);
     $("match").textContent = "Job keywords in your résumé: " + found.length + " of " + report.keywords.length +
       (found.length ? " (" + found.join(", ") + ")." : ".");
   }
-  const missing = (report?.missing || []).slice(0,12).map(k=>k.term);
-  const projects=resume.sections.filter(s=>s.visible && s.type==="projects").flatMap(s=>s.items).filter(i=>i.name);
-  const destination=h("select",{"aria-label":"Keyword destination"},new Option("Summary","summary"),
-    ...projects.map((item,index)=>new Option(item.name,String(index))));
-  const entry=h("input",{maxlength:220,placeholder:"Keyword or a short sentence","aria-label":"Keyword or supporting sentence"});
-  const add=term=>{
-    term=term.trim();
-    if(!term)return;
-    const project=projects[Number(destination.value)];
-    const target=project || resume, field=project?"description":"summary";
-    if(!(target[field]||"").toLocaleLowerCase().includes(term.toLocaleLowerCase()))
-      target[field]=[target[field]?.trim(),term].filter(Boolean).join("\n");
-    refresh({structure:true});
-  };
-  $("missing").replaceChildren(h("label",{},"Add to ",destination),
-    h("span",{class:"hint"},"Choose a project only if you used the skill there. Add a sentence in your own words or select a keyword."),
-    entry,button("Add to résumé",()=>add(entry.value)),...missing.map(term=>button("+ "+term,()=>add(term))));
+
 }
 
 // ---------- Checks ----------
@@ -962,7 +967,7 @@ function measureDoc(doc) {
   const sheet=h("div",{class:"length-measure sheet"+(paper==="letter"?" letter":""),"aria-hidden":"true"});
   document.body.append(sheet);
   try{
-    return fitToPages({sheet,paper,target:doc.settings.pages===1?1:2,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)});
+    return fitToPages({sheet,paper,target:doc.settings.pages,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)});
   }finally{sheet.remove();}
 }
 
@@ -972,7 +977,7 @@ function scheduleAts() {
   atsTimer = setTimeout(renderAts, 250);
 }
 
-function renderAts() {
+function renderAts(measuredReport) {
   renderNumbers();
   clearTimeout(atsTimer);
   const target = atsTarget();
@@ -980,17 +985,15 @@ function renderAts() {
   $("ats-target").value = String(target);
   if ($("ats-exact").getAttribute("aria-invalid") !== "true") $("ats-exact").value = String(target);
   $("ats-target-value").textContent = target + "%";
-  const report = displayedAtsReport(resume, job, {sourceCv: sourceCv(), measuredPages: measured});
+  const report = measuredReport ?? displayedAtsReport(resume, job, {sourceCv: sourceCv(), measuredPages: measured});
   const reached = report.score >= target;
+  renderAtsKeywords(report,job);
   $("ats-score").replaceChildren(
     h("div", {class: "ats-number " + (reached ? "ok" : "short")}, report.score + "%"),
     h("div", {class: "ats-meter", role: "img", "aria-label": "ATS score " + report.score + " percent, target " + target + " percent"},
       h("span", {class: "ats-fill" + (reached ? " ok" : ""), style: "width:" + report.score + "%"}),
       h("span", {class: "ats-mark", style: "left:" + target + "%", title: "Your target: " + target + "%"})),
-    h("p", {class: "ats-verdict"}, isAgentTuned(resume,job) ? "Agent-tuned for this posting · full calculated estimate." : "Before agent tuning, the displayed estimate is reduced by 10 points (minimum 0)."),
-    h("p", {class: "ats-verdict"}, !report.hasJob ? "Add a job description for the full score, including job keywords and title."
-      : report.score===target ? "Your résumé matches your " + target + "% target."
-      : Math.abs(target-report.score) + " points " + (reached?"above":"below") + " your " + target + "% target."),
+    h("p", {class: "ats-verdict"}, !report.hasJob ? "Add a job description for the full score, including job keywords and title." : "Measured match for this posting"),
   );
   $("ats-breakdown").replaceChildren(h("ul", {class: "ats-cats"}, ...report.categories
     .filter(c => report.hasJob || !c.needsJob)
@@ -1007,7 +1010,7 @@ function renderAts() {
     })
     .filter(option => option && option.score > report.score).sort((a, b) => b.score - a.score);
   $("ats-terms").textContent = report.hasJob && !report.keywords.length ? "Paste the posting’s responsibilities and qualifications to compare job requirements." : report.hasJob ? [
-    "Found in résumé: " + (report.keywords.filter(k => k.inResume).map(k => k.term).join(", ") || "none"),
+    "Found in résumé: " + (report.keywords.filter(k => k.inResume).map(k => k.related ? k.related.toUpperCase()+" (related to "+k.term.toUpperCase()+")" : k.term).join(", ") || "none"),
     "Missing from résumé: " + (report.missing.map(k => k.term).join(", ") || "none")
   ].join("\n") : "";
   const manual = report.hasJob ? atsManualSuggestions(resume, job, {sourceCv: sourceCv()}).filter(item=>!item.terms) : [];
@@ -1026,11 +1029,181 @@ function renderAts() {
     isBlank(resume) ? "Build or enter your résumé first." : "Choose evidence-backed edits for this score and page length.";
 }
 
+let atsKeywordListKey="";
+function renderAtsKeywords(report,job){
+  const words=(report.hasJob ? report.missing : []).map(({term})=>term).filter(term=>term.length<=100);
+  const key=JSON.stringify([activeProject,job,words]);
+  if(key===atsKeywordListKey)return;
+  atsKeywordListKey=key;
+  const editor=$("ats-keyword-editor"), selected=new Set();
+  $("ats-keywords").hidden=!words.length;
+  editor.replaceChildren();
+  const draft=button("Draft selected rewrites",()=>openAtsKeywords([...selected],job,report.keywords.map(word=>word.term)),"primary");
+  const count=h("span",{class:"hint","aria-live":"polite"});
+  function updateSelection(){
+    editor.replaceChildren();
+    for(const [term,chip] of chips)chip.setAttribute("aria-pressed",String(selected.has(term)));
+    count.textContent=selected.size+" of "+words.length+" selected";
+    draft.disabled=!selected.size;
+    all.textContent=selected.size===words.length ? "Clear selection" : "Select all";
+  }
+  const chips=words.map(term=>[term,button(originalCase(term,job),()=>{
+    if(selected.has(term))selected.delete(term);else selected.add(term);
+    updateSelection();
+  },"ghost",{"aria-pressed":"false"})]);
+  const all=button("Select all",()=>{
+    if(selected.size===words.length)selected.clear();
+    else for(const term of words)selected.add(term);
+    updateSelection();
+  });
+  $("missing").replaceChildren(...chips.map(([,chip])=>chip));
+  $("ats-keyword-actions").replaceChildren(all,draft,count);
+  updateSelection();
+}
+
+function atsKeywordDestinations(doc){
+  const summary={item:doc,type:"summary",heading:"Summary",label:"Summary",field:"summary"};
+  return [summary,...doc.sections.filter(section=>section.visible && ["experience","projects"].includes(section.type))
+    .flatMap(section=>section.items.map((item,itemIndex)=>({item,itemIndex,sectionId:section.id,type:section.type,heading:section.title,
+      label:item.name || [item.title,item.company].filter(Boolean).join(" · ") || section.title,
+      field:section.type==="experience"?"bullets":"description"})))];
+}
+
+async function openAtsKeywords(selected,job,postingKeywords){
+  const editor=$("ats-keyword-editor"), snapshot=JSON.stringify(resume), project=activeProject, cv=sourceCv();
+  let next=structuredClone(resume);
+  const changes=new Map(), failures=new Map(), examples=new Map();
+  const status=h("p",{class:"status",role:"status"}), content=h("div");
+  const card=h("div",{class:"ats-keyword-card"},status,content);
+  editor.replaceChildren(card);
+  const stillCurrent=()=>card.isConnected && project===activeProject && job===jobText() &&
+    cv===sourceCv() && snapshot===JSON.stringify(resume);
+  const language=resume.language || resume.sourceLanguage;
+  const label=term=>originalCase(term,job);
+  const stale=()=>{content.replaceChildren();status.textContent="Your résumé or posting changed. Draft the selected rewrites again.";};
+  const covered=doc=>new Set(selected.filter(term=>hasAtsKeyword(resumeText(doc),term)));
+
+  function includeEdit(edit,row,added=false){
+    const candidate=structuredClone(next);
+    const owner=row.sectionId ? candidate.sections.find(section=>section.id===row.sectionId).items[row.itemIndex] : candidate;
+    const lines=String(owner[row.field]||"").split(/\r?\n/);
+    const index=added && !lines[0] ? 0 : added ? lines.length : row.index;
+    if(!added && lines[index]!==row.source)return false;
+    lines[index]=edit.text;
+    owner[row.field]=lines.join("\n");
+    const before=covered(next), after=covered(candidate);
+    if(after.size<=before.size || [...before].some(term=>!after.has(term)))return false;
+    const key=JSON.stringify([row.sectionId,row.itemIndex,row.field,index]);
+    changes.set(key,{label:row.label,source:changes.get(key)?.source || row.source,text:edit.text,added});
+    next=candidate;
+    return true;
+  }
+
+  function showEvidence(term,section){
+    const savedLine=evidenceLines(resume,{keywords:[{term}]},cv)[0]?.[1] || "";
+    const example=examples.get(term) || {text:savedLine.startsWith("Source CV only: ")?savedLine.slice(16):"",destination:"0"};
+    examples.set(term,example);
+    const evidence=area(example.text,value=>{example.text=value;},3,{maxlength:480,"aria-label":"Your evidence"});
+    const destinations=atsKeywordDestinations(next);
+    const destination=h("select",{"aria-label":"Keyword destination",onchange:event=>{example.destination=event.target.value;}},
+      ...destinations.map((row,index)=>new Option(row.label,String(index))));
+    destination.value=example.destination;
+    const generate=button("Draft rewrite",async()=>{
+      if(!stillCurrent()){stale();return;}
+      const source=evidence.value.trim().replace(/\s+/g," ");
+      if(source.length<18 || keywordTokens(source).length<4){
+        status.textContent="Describe what you did, where you used it, or which credential you earned.";
+        evidence.focus();
+        return;
+      }
+      const selectedDestination=destinations[Number(destination.value)];
+      const row={...selectedDestination,...sectionUnits(selectedDestination.type,
+        [{...selectedDestination.item,[selectedDestination.field]:source}],language)
+        .find(unit=>unit.field===selectedDestination.field)};
+      const value=destination.value, original=evidence.value;
+      generate.disabled=true;
+      status.textContent="Drafting a rewrite from your example…";
+      try{
+        const edit=await atsKeywordRewrite([row],job,term,language,askAi,postingKeywords);
+        if(!stillCurrent()){stale();return;}
+        if(!section.isConnected)return;
+        if(value!==destination.value || original!==evidence.value){
+          status.textContent="Your example changed. Draft a fresh rewrite.";
+          return;
+        }
+        if(edit && includeEdit(edit,row,true))showPreview();
+        else status.textContent="This example did not produce a verified rewrite. Try adding a specific task or result.";
+      }catch(error){if(section.isConnected)status.textContent=error.message || "The rewrite couldn't be generated. Try again.";}
+      finally{generate.disabled=false;}
+    });
+    section.replaceChildren(h("label",{},"Your evidence",evidence),h("label",{},"Add to",destination),generate);
+  }
+
+  function showPreview(){
+    const included=covered(next);
+    status.textContent=included.size ? included.size+" of "+selected.length+" selected keywords in the draft." :
+      "No selected keywords could be added from the current wording.";
+    const cards=[...changes.values()].map(change=>h("div",{class:"ats-revision"},
+      h("strong",{},change.label),
+      h("div",{},h("small",{},change.added?"Your evidence":"Original wording"),h("p",{},change.source)),
+      h("div",{},h("small",{},"Suggested wording"),h("p",{},change.text))));
+    const apply=included.size ? button(changes.size===1?"Apply rewrite":"Apply rewrites",()=>{
+      if(!stillCurrent()){stale();return;}
+      if(!measureDoc(next).fits){
+        status.textContent="The rewrites exceed your page limit. Select fewer keywords or shorten the résumé.";
+        return;
+      }
+      applyOptimizedResume(next);
+      editor.replaceChildren();
+      $("ats-status").textContent="Added "+[...included].map(label).join(", ")+".";
+    },"primary") : "";
+    const outstanding=selected.filter(term=>!included.has(term)).map(term=>{
+      const section=h("div",{class:"ats-keyword-evidence"});
+      section.append(failures.has(term)?failures.get(term):"Needs an example from your experience.", " ",
+        button("Add evidence",()=>showEvidence(term,section)));
+      return h("div",{class:"ats-keyword-pending"},h("strong",{},label(term)),section);
+    });
+    content.replaceChildren(...cards,apply,...outstanding);
+  }
+
+  const requirementWords=new Map(selected.map(term=>[term,new Set(postingTerms(job.split(/\n|(?<=[.!?])\s+/)
+    .filter(line=>hasAtsKeyword(line,term)).join(" ")))]));
+  for(let start=0;start<selected.length;start+=6){
+    if(!stillCurrent())return stale();
+    const already=covered(next), batch=selected.slice(start,start+6).filter(term=>!already.has(term));
+    if(!batch.length)continue;
+    status.textContent="Drafting rewrites for "+batch.map(label).join(", ")+"…";
+    const rows=atsKeywordDestinations(next).flatMap(destination=>sectionUnits(destination.type,[destination.item],language)
+      .map(row=>({...destination,...row}))).filter(row=>row.source.length<=1200);
+    const nearest=new Set();
+    for(const term of batch){
+      const contextWords=requirementWords.get(term);
+      const scored=rows.map(row=>({row,rank:keywordTokens(row.source).filter(word=>contextWords.has(word)).length+
+        (hasAtsKeyword(row.source,term)?100:0)}));
+      for(const {row} of scored.sort((a,b)=>b.rank-a.rank).slice(0,4))nearest.add(row);
+    }
+    const candidates=[...nearest];
+    try{
+      const edits=await atsKeywordRewrites(candidates,job,batch,language,askAi,postingKeywords);
+      if(!stillCurrent())return stale();
+      for(const edit of edits)includeEdit(edit,candidates[edit.id]);
+    }catch(error){
+      if(!stillCurrent())return stale();
+      for(const term of batch)failures.set(term,error.message || "Drafting is unavailable. Try again.");
+      if(error.status===429 || error.status===402){
+        for(const term of selected.slice(start+6))failures.set(term,error.message);
+        break;
+      }
+    }
+  }
+  showPreview();
+}
+
 // Show the fields users will actually read in the current revision, including individual project and job entries.
 function visibleAtsFields(doc){
   const values=new Map();
   function add(key,label,value){if(typeof value==="string" && value.trim())values.set(key,{label,value:value.trim()});}
-  for(const [key,value] of Object.entries(doc.personal))add("contact/"+key,"Contact · "+key,value);
+  for(const [key,value] of Object.entries(doc.personal).filter(([key])=>key!=="linkLabels"))add("contact/"+key,"Contact · "+key,value);
   add("summary","Summary",doc.summary);
   for(const section of doc.sections.filter(s=>s.visible)){
     const id=section.id;
@@ -1106,7 +1279,7 @@ function chooseAtsTarget(event) {
   renderAts();
 }
 $("ats-target").oninput = $("ats-exact").oninput = chooseAtsTarget;
-$("ats-headline").onchange = renderAts;
+$("ats-headline").onchange = () => renderAts();
 
 // Evaluate the actual score and page fit before committing a single undoable revision.
 $("ats-optimize").onclick = async () => {
@@ -1121,9 +1294,10 @@ $("ats-optimize").onclick = async () => {
   const headline=$("ats-headline").checked;
   const status=$("ats-status"), paper=resume.settings.paper==="letter"?"letter":"a4";
   const sheet=h("div",{class:"length-measure sheet"+(paper==="letter"?" letter":""),"aria-hidden":"true"});
-  const options={target,sourceCv:cv,allowHeadline:headline,measuredPages:measured,measure:doc=>
-    fitToPages({sheet,paper,target:doc.settings.pages,minPages:doc.settings.pages===2?1.5:0.8,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)})};
   const report=displayedAtsReport(original,job,{sourceCv:cv,measuredPages:measured});
+  const includeAll=target>report.score;
+  const options={target,sourceCv:cv,allowHeadline:headline,includeAll,measuredPages:measured,measure:doc=>
+    fitToPages({sheet,paper,target:doc.settings.pages,minPages:doc.settings.pages===2?1.5:0.8,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)})};
   if (!report.hasJob || isBlank(original)) return;
   const current=()=>resume===original && activeProject===project && validTarget($("ats-exact").value) &&
     Number($("ats-exact").value)===target && atsTarget()===target && jobText()===job &&
@@ -1133,59 +1307,72 @@ $("ats-optimize").onclick = async () => {
   $("ats-optimize").textContent="Optimizing…";
   status.textContent="Checking edits against your "+target+"% target and page length…";
   document.body.append(sheet);
+  let updated;
   try {
     await new Promise(resolve=>setTimeout(resolve,0));
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
     let result=planAtsTarget(original,job,options);
-    let aiUnavailable=false;
     status.textContent="Reviewing résumé wording in every visible section for your "+target+"% target…";
+    let fixes=[], limitMessage="";
     try {
-      const fixes=await atsTargetRewrites(result.doc,job,target,report,request=>{
+      const plannedReport=result.doc===original ? report :
+        displayedAtsReport(result.doc,job,{sourceCv:cv,measuredPages:result.pages});
+      fixes=await atsTargetRewrites(result.doc,job,target,plannedReport,request=>{
         if(!current())throw Error("Inputs changed");
         return askAi(request);
-      },{allowHeadline:headline});
-      if(fixes.length && current()){
-        const accept=(candidate,labels)=>{
-          markAgentTuned(candidate,job);
-          const fit=options.measure(candidate);
-          if(!fit.fits)return false;
-          const score=displayedAtsReport(candidate,job,{sourceCv:cv,measuredPages:fit.pages}).score;
-          const comparable=isAgentTuned(result.doc,job) ? result.score :
-            atsReport(result.doc,job,{sourceCv:cv,measuredPages:result.pages}).score;
-          if(atsTargetDistance(score,target)>atsTargetDistance(comparable,target))return false;
-          result={doc:candidate,pages:fit.pages,score,applied:[...result.applied,...labels]};
-          return true;
-        };
-        const combined=fixes.reduce((doc,fix)=>fix.apply(doc)||doc,result.doc);
-        if(combined!==result.doc && !accept(combined,fixes.map(f=>f.label))){
-          for(const fix of fixes){const doc=fix.apply(result.doc);if(doc)accept(doc,[fix.label]);}
-        }
+      },{allowHeadline:headline,includeAll});
+    } catch(error) {
+      if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
+      if(error.code==="AI_DAILY_LIMIT")limitMessage=error.message;
+      else{
+        status.replaceChildren("The AI review couldn't run this time. Nothing was changed. ",
+          button("Retry",()=>{
+            if(current()) return $("ats-optimize").onclick();
+            status.textContent="Your inputs changed. Run optimization for the current target.";
+          },"ghost"));
+        return;
       }
-    } catch { aiUnavailable=true; }
+    }
     if (!current()) {status.textContent="Your inputs changed. Run optimization for the current target.";return;}
+    if(fixes.length && (includeAll || result.score<target)){
+      const adjusted=planAtsTarget(result.doc,job,{...options,measuredPages:result.pages,agentFixes:fixes});
+      if(adjusted.applied.length && (includeAll || atsTargetDistance(adjusted.score,target)<atsTargetDistance(result.score,target)))
+        result={...adjusted,applied:[...result.applied,...adjusted.applied]};
+    }else if(fixes.length && result.score>target){
+      const accept=(candidate,labels)=>{
+        markAgentTuned(candidate,job);
+        const fit=options.measure(candidate);
+        if(!fit.fits)return false;
+        const score=displayedAtsReport(candidate,job,{sourceCv:cv,measuredPages:fit.pages}).score;
+        if(atsTargetDistance(score,target)>=atsTargetDistance(result.score,target))return false;
+        result={doc:candidate,pages:fit.pages,score,applied:[...result.applied,...labels]};
+        return true;
+      };
+      const combined=fixes.reduce((doc,fix)=>fix.apply(doc)||doc,result.doc);
+      if(combined!==result.doc && !accept(combined,fixes.map(f=>f.label))){
+        for(const fix of fixes){const doc=fix.apply(result.doc);if(doc)accept(doc,[fix.label]);}
+      }
+    }
     if (result.applied.length) {
       result.doc.settings.atsTarget=target;
       applyOptimizedResume(result.doc);
     }
-    const actual=displayedAtsReport(resume,job,{sourceCv:cv,measuredPages:measured}).score;
+    updated=displayedAtsReport(resume,job,{sourceCv:cv,measuredPages:measured});
+    const actual=updated.score;
     const gap=target-actual;
-    const before=visibleAtsFields(original),after=visibleAtsFields(resume),blocks=new Set();
-    for(const key of new Set([...before.keys(),...after.keys()])){
-      if(before.get(key)?.value===after.get(key)?.value)continue;
-      const id=key.split("/")[0];
-      blocks.add(id==="contact"?"Header":id==="summary"?"Summary":id==="layout"?"Layout":
-        (resume.sections.find(s=>s.id===id)||original.sections.find(s=>s.id===id))?.title || "Section");
-    }
-    const reviewAdjustment=!isAgentTuned(original,job) && isAgentTuned(resume,job)
-      ? atsReport(original,job,{sourceCv:cv,measuredPages:options.measuredPages}).score-report.score : 0;
-    status.textContent=(blocks.size?"Résumé tuned for your ":"Résumé checked against your ")+target+"% target. Measured ATS match: "+actual+"%."+
-      (gap===0?" Target reached exactly.":"")+
-      (blocks.size?" Modified blocks: "+[...blocks].join(", ")+".":" No blocks changed.")+
-      (reviewAdjustment ? " The score change includes removal of the "+reviewAdjustment+"-point pre-review adjustment." : "")+
-      (aiUnavailable?" The AI review was unavailable for this run.":"");
+    const missing=includeAll || gap>0 ? atsMissingEvidence(updated,job) : [];
+    const leftOut=includeAll ? updated.missing.filter(term=>term.inSource).map(term=>term.term) : [];
+    const movement=actual!==report.score ? "Before "+report.score+"% → After "+actual+"%. " : "";
+    const outcome=gap===0 ? "Target reached." : gap<0 ?
+      (actual===report.score ? "The résumé already exceeds your target." : "Target exceeded.") :
+      missing.length ? "The "+target+"% target needs more evidence from your CV." :
+        "The résumé still falls short of your "+target+"% target.";
+    status.textContent=movement+(limitMessage ? (result.applied.length?"Applied the changes supported by your CV. ":"")+limitMessage : outcome)+(missing.length ?
+      " Not in your CV: "+missing.join(", ")+". Add any that reflect your experience." : "")+
+      (leftOut.length ? " Supported terms still missing from the résumé: "+leftOut.join(", ")+".": "");
   } catch {
     status.textContent="The optimizer could not finish checking this résumé. Please try again.";
-  } finally {sheet.remove();optimizingTarget=false;renderAts();}
+  } finally {sheet.remove();optimizingTarget=false;renderAts(updated);}
 };
 
 $("ats-undo").onclick = () => {
@@ -1207,12 +1394,12 @@ $("ats-undo").onclick = () => {
 
 // ---------- AI ----------
 
-async function askAi(body) {
+async function askAi(body,signal) {
   const response = await fetch("/api/draft", {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+    method: "POST", headers: {"Content-Type": "application/json",...(storageKey?{"X-Workspace-Account":storageKey}:{})}, body: JSON.stringify(body),signal,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(Error(data.error || "The AI request failed."),{status:response.status});
+  if (!response.ok) throw Object.assign(Error(data.error || "The AI request failed."),{status:response.status,code:data.code});
   return data;
 }
 
@@ -1328,9 +1515,11 @@ $("ai-rewrite").onclick = async () => {
   for (const [n, entry] of entries.entries()) {
     status.textContent = "Rewriting " + entry.where + " (" + (n + 1) + " of " + entries.length + ")…";
     try {
-      const data = await askAi({kind: "bullets", profile: resumeText(resume), job, bullets: entry.lines, keywords: postingTerms(job)});
+      const data=await askAi({kind:"section",type:"experience",heading:entry.where.slice(0,160),alignment:"Main column",job,
+        language:resume.language || resume.sourceLanguage,units:entry.lines.map((source,id)=>({id,source,field:"bullets",context:entry.where.slice(0,300)}))});
+      const replacements=entry.lines.map((source,id)=>data.edits?.find(edit=>edit.id===id)?.text || source);
       kept += data.kept || 0;
-      data.bullets.forEach((after, index) => {
+      replacements.forEach((after, index) => {
         if (after && after.trim() !== entry.lines[index]) {
           aiProposals.push({job,si: entry.si, ii: entry.ii, where: entry.where, before: entry.lines[index], after: after.trim(), state: "pending"});
         }
@@ -1463,6 +1652,17 @@ $("reset").onclick = $("new-project").onclick = () => {
 
 // The page title becomes the suggested PDF file name, for example "Jane Doe - Resume".
 // Word download: a single-column document with real headings and bullets, for applications that ask for .docx.
+$("europass-docx").onclick=()=>{
+  if(isBlank(resume))return;
+  const cv=structuredClone(resume);
+  cv.settings.paper="a4";
+  const order=["experience","education","languages","skills","certifications","projects"];
+  const priority=type=>order.includes(type)?order.indexOf(type):order.length;
+  cv.sections.sort((a,b)=>priority(a.type)-priority(b.type));
+  const href=URL.createObjectURL(new Blob([resumeDocx(cv)],{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}));
+  const link=h("a",{href,download:(cv.personal.name || "CV")+" - A4 CV.docx"});
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
+};
 $("download-docx").onclick = () => {
   if (isBlank(resume)) { $("save-status").textContent = "Add your details first: the page shows a sample résumé until then."; return; }
   const blob = new Blob([resumeDocx(resume)], {type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
@@ -1499,79 +1699,59 @@ async function openPagePreview() {
     if(generation===previewGeneration) $("preview-count").textContent="Could not preview pages. "+error.message;
   }
 }
-const pdfLibraries=new Map();
-function loadPdfLibrary(name){
-  if(!pdfLibraries.has(name)){
-    const loaded=new Promise((resolve,reject)=>{
-      const script=document.createElement("script");
-      script.src="/cv-assets/"+name+".js";
-      script.onload=resolve;
-      script.onerror=()=>reject(Error("Could not load the PDF tools. Try again."));
-      document.head.append(script);
-    }).catch(error=>{pdfLibraries.delete(name);throw error;});
-    pdfLibraries.set(name,loaded);
-  }
-  return pdfLibraries.get(name);
-}
 $("download-pdf").onclick=()=>downloadPdf(resume,$("download-pdf"));
-async function downloadPdf(documentToExport,button){
-  if(isBlank(documentToExport)){ $("notice").textContent="Add résumé details before downloading.";return; }
+async function downloadPdf(doc,button){
+  if(isBlank(doc)){ $("notice").textContent="Add résumé details before downloading.";return; }
   button.disabled=true;
-  const frame=document.createElement("iframe");
-  frame.className="length-measure";
-  frame.setAttribute("aria-hidden","true");
-  document.body.append(frame);
   try{
     $("notice").textContent="Preparing PDF…";
-    const current=documentToExport===resume;
-    if(current)renderPreview();
-    const markup=current?$("sheet").innerHTML:renderResumeHtml(documentToExport);
-    await Promise.all([loadPdfLibrary("jspdf"),loadPdfLibrary("html2canvas"),paginate(frame,markup,documentToExport.settings.paper,"Résumé")]);
-    const pdf=new window.jspdf.jsPDF({unit:"pt",format:documentToExport.settings.paper==="letter"?"letter":"a4",compress:true});
-    const pages=[...frame.contentDocument.querySelectorAll(".pagedjs_page")];
-    const w=pdf.internal.pageSize.getWidth(),height=pdf.internal.pageSize.getHeight();
-    for(const [index,page] of pages.entries()){
-      if(index)pdf.addPage();
-      const bounds=page.getBoundingClientRect(),scale=w/bounds.width;
-      const canvas=await window.html2canvas(page,{backgroundColor:"#ffffff",scale:2,logging:false});
-      pdf.addImage(canvas,"PNG",0,0,w,height);
-      canvas.width=0;
-      const walker=frame.contentDocument.createTreeWalker(page,NodeFilter.SHOW_TEXT);
-      const range=frame.contentDocument.createRange();
-      while(walker.nextNode()){
-        const node=walker.currentNode,text=node.textContent.trim();
-        if(!text)continue;
-        range.selectNodeContents(node);
-        const box=range.getBoundingClientRect();
-        if(!box.width || !box.height)continue;
-        pdf.setFontSize(parseFloat(frame.contentWindow.getComputedStyle(node.parentElement).fontSize)*scale);
-        // ActualText carries the original Unicode into the searchable PDF layer.
-        const utf16=text.split("").map(c=>c.charCodeAt(0).toString(16).padStart(4,"0")).join("");
-        pdf.internal.write("/Span << /ActualText <FEFF"+utf16+"> >> BDC");
-        pdf.text(text,(box.left-bounds.left)*scale,(box.top-bounds.top)*scale,{baseline:"top",renderingMode:"invisible"});
-        pdf.internal.write("EMC");
-      }
-      for(const link of page.querySelectorAll("a[href]")){
-        const box=link.getBoundingClientRect();
-        pdf.link((box.left-bounds.left)*scale,(box.top-bounds.top)*scale,box.width*scale,box.height*scale,{url:link.href});
-      }
-    }
-    pdf.save((documentToExport.personal.name || "Résumé")+" - Resume.pdf");
+    if(doc===resume)renderPreview();
+    await downloadDocumentPdf(doc===resume?$("sheet").innerHTML:renderResumeHtml(doc),doc.settings.paper,(doc.personal.name || "Résumé")+" - Resume");
     $("notice").textContent="PDF ready.";
   }catch(error){$("notice").textContent="PDF download failed. "+error.message;}
-  finally{frame.remove();button.disabled=false;}
-};
+  finally{button.disabled=false;}
+}
 $("preview-pages").onclick=openPagePreview;
 $("preview-print").onclick=()=>$("preview-frame").contentWindow.print();
 $("preview-close").onclick=()=>$("page-dialog").close();
 $("page-dialog").onclose=()=>{previewGeneration++;};
 $("cv-file").onchange = event => {pendingUpload=readCvFile(event).finally(()=>{pendingUpload=null;});};
+const importPlans=new Map();
+// A STANDARD request can escalate to PREMIUM, whose attempt timeout is 25 seconds.
+const draftAttemptTimeoutMs=27000;
+async function digestText(value){
+  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function cachedImport(text,template){
+  const key=await digestText(JSON.stringify([text,template]));
+  if(importPlans.has(key))return importPlans.get(key);
+  const cachePrefix="studio:import-plan:"+storageKey+":";
+  if(storageKey)try{
+    const saved=JSON.parse(sessionStorage.getItem(cachePrefix+key));
+    if(Array.isArray(saved?.plan?.blocks))return saved;
+  }catch{}
+  const current=askAi({kind:"resume_import",lines:importLines(text),template,buildId:buildRun?.id,
+    language:detectLanguage(text)},AbortSignal.timeout(draftAttemptTimeoutMs));
+  importPlans.set(key,current);
+  if(importPlans.size>8)importPlans.delete(importPlans.keys().next().value);
+  try{
+    const result=await current;
+    if(!Array.isArray(result.plan?.blocks))importPlans.delete(key);
+    else if(storageKey)try{
+      const entries=Object.keys(sessionStorage).filter(name=>name.startsWith(cachePrefix));
+      for(const entry of entries.slice(0,Math.max(0,entries.length-3)))sessionStorage.removeItem(entry);
+      sessionStorage.setItem(cachePrefix+key,JSON.stringify(result));
+    }catch{}
+    return result;
+  }catch(error){importPlans.delete(key);throw error;}
+}
 function mapImport(text,job){
-  if(!$("build-ai").checked || text.length>24000)return "";
+  if(!$("build-ai").checked || text.length>24000)return Promise.resolve("");
   const choice=$("build-layout").value,template=choice==="auto"?detectDomain(job).template:choice;
   return imported.mapTemplate(text,template,()=>{
     $("build-status").textContent="Matching the uploaded lines to the selected template…";
-    return askAi({kind:"resume_import",lines:importLines(text),template});
+    return cachedImport(text,template);
   });
 }
 async function readCvFile(event) {
@@ -1582,14 +1762,17 @@ async function readCvFile(event) {
   status.textContent = "Reading your CV…";
   try {
     const document=await extractCvDocument(file);
-    const text=document.text.trim();
+    const text=decodeCvEntities(document.text).trim();
     if (!text) throw Error("No selectable text found. Paste your CV text instead.");
-    uploadPortrait=document.portrait;
+    uploadPortrait=["germany","at","ch"].includes(accountCountry)?document.portrait:"";
+    omittedMarketPhoto=Boolean(document.portrait && marketProfile.privateFields);
     $("cv-text").value = text;
     $("build-name").value="";
-    imported.reset(true);syncLayoutControls(); showSample(true); displayExample();
+    imported.reset(true);syncLayoutControls(); showSample(false);
+    stagedImport=imported.get();renderPreview();
     showSourceMatch();showDetectedTitle();
-    const mapping=await mapImport(text,$("build-job").value);
+    const mapping="";
+    mapImport(text,$("build-job").value).then(note=>{if(note && $("cv-text").value.trim()===text && stagedImport)status.textContent+=note;});
     if($("cv-text").value.trim()!==text)return;
     status.textContent = text.length > 24000 ? "Full CV imported. Trim the text below to 24,000 characters before building." : (uploadPortrait?"CV and profile photo imported. ":"CV imported. ")+"Check the text, then add the job description.";
     status.textContent+=mapping;
@@ -1633,18 +1816,18 @@ function showDetectedTitle() {
   $("import-names").replaceChildren(...(name?[new Option(name,name)]:[]));
   const titles=new Set([found,cv?.personal.headline,...(cv?.sections||[]).filter(s=>s.type==="experience").flatMap(s=>s.items.map(i=>i.title))].filter(Boolean));
   $("import-titles").replaceChildren(...Array.from(titles,t=>new Option(t,t)));
-  box.hidden = job.length < 40;
+  box.hidden = !job && !typed;
   box.classList.toggle("missing", !typed && !found);
   box.replaceChildren();
   const strong = document.createElement("strong");
   if (typed) {
     strong.textContent = typed;
-    box.append("Headline: ", strong, " (your target job title).");
+    box.append("Headline: ", strong, " (your custom headline).");
   } else if (found) {
     strong.textContent = found;
-    box.append("Job title found: ", strong, ". It becomes your headline. Wrong? Type the right one in “Target job title”.");
+    box.append("Résumé headline: ", strong, ". You can edit it after the build.");
   } else {
-    box.append("No job title found in this description. Type it in “Target job title” so your headline matches the job.");
+    box.append("No job title found in this description. Enter a résumé headline override if you want to use a different headline.");
   }
 }
 $("build-title").addEventListener("input", showDetectedTitle);
@@ -1684,6 +1867,9 @@ $("fetch-job").onclick = async () => {
     // Runs the usual updates (ATS check, title hint), then keeps the title the job page itself names.
     $("build-job").oninput();
     $("build-job").dataset.importedTitle = postingTitle(data.text,data.title);
+    $("build-job").dataset.importedCompany=data.company || "";
+    $("build-job").dataset.importedLocation=data.location || "";
+    $("build-job").dataset.importedText=$("build-job").value.trim();
     $("build-title").placeholder = $("build-job").dataset.importedTitle || "Optional title override";
     showDetectedTitle();
     const found = [$("build-job").dataset.importedTitle, data.company && "at " + data.company, data.location && "(" + data.location + ")"]
@@ -1722,7 +1908,7 @@ function balancedSection(doc, sheet) {
   return best;
 }
 
-async function fitBuildLength(full, job, choice) {
+async function fitBuildLength(full, job, choice, retryTwo=false,deadline=Infinity) {
   const sheet = document.createElement("div");
   const frame = document.createElement("iframe");
   for (const node of [sheet, frame]) {
@@ -1737,17 +1923,31 @@ async function fitBuildLength(full, job, choice) {
     return fitToPages({sheet, paper:doc.settings.paper, target:doc.settings.pages, settings:doc.settings,
       minPages:doc.settings.pages === 2 ? 1.5 : 0.8, render:overrides => renderResumeHtml(doc, overrides)});
   }
+  async function printPages(markup,paper){
+    if(!Number.isFinite(deadline))return paginate(frame,markup,paper,"Résumé");
+    const remaining=deadline-performance.now();
+    if(remaining<=0)throw Error("The print preview took too long to check.");
+    let timer;
+    try{
+      return await Promise.race([paginate(frame,markup,paper,"Résumé"),new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(Error("The print preview took too long to check.")),remaining);
+      })]);
+    }finally{clearTimeout(timer);}
+  }
   try {
     delete full.pageBreakBefore;
-    if (choice === "2") detailResume(full);
-    if (choice === "auto" && full.settings.pages === 1 && !measure(full).fits) full.settings.pages = 2;
+    if (choice === "2" || choice==="3") detailResume(full);
+    if(choice==="auto" && !retryTwo){
+      full.settings.pages=1;
+      if(!measure(full).fits)full.settings.pages=2;
+    }
     const target = full.settings.pages;
     let lastMarkup = "";
-    for (let level = -1; level <= CAP_LEVELS[target].length; level++) {
+    for (let level = -1; level <= CAP_LEVELS[Math.min(target,2)].length; level++) {
       const doc = level < 0 ? full : compactResume(full, sectionJobContext(job), level);
       let fit = measure(doc);
       if (!fit.fits) continue;
-      if (choice === "2" && fit.pages === 1) {
+      if (target === 2 && fit.pages === 1) {
         const cut = balancedSection(doc, sheet);
         if (cut) {
           doc.pageBreakBefore = cut;
@@ -1758,18 +1958,18 @@ async function fitBuildLength(full, job, choice) {
       const markup = sheet.innerHTML;
       if (markup === lastMarkup) continue;
       lastMarkup = markup;
-      const printed = await paginate(frame, markup, doc.settings.paper, "Résumé");
+      const printed = await printPages(markup,doc.settings.paper);
       if (printed.pages > target) {
         // A section break or a keep-with-next rule can move text onto another page.
         if (doc.pageBreakBefore) {
           delete doc.pageBreakBefore;
           measure(doc);
-          const natural = await paginate(frame, sheet.innerHTML, doc.settings.paper, "Résumé");
+          const natural = await printPages(sheet.innerHTML,doc.settings.paper);
           if (natural.pages > target) continue;
           printed.pages = natural.pages;
         } else if (choice === "auto" && target === 1) {
           full.settings.pages = 2;
-          return await fitBuildLength(full, job, choice);
+          return await fitBuildLength(full,job,choice,true,deadline);
         } else continue;
       }
       if (choice === "2" && printed.pages === 1) {
@@ -1778,7 +1978,7 @@ async function fitBuildLength(full, job, choice) {
           if (cut) {
             doc.pageBreakBefore = cut;
             measure(doc);
-            const balanced = await paginate(frame, sheet.innerHTML, doc.settings.paper, "Résumé");
+          const balanced = await printPages(sheet.innerHTML,doc.settings.paper);
             if (balanced.pages === 2) printed.pages = 2;
             else delete doc.pageBreakBefore;
           }
@@ -1795,27 +1995,99 @@ async function fitBuildLength(full, job, choice) {
   } finally { sheet.remove(); frame.remove(); }
 }
 
-async function enhanceBuild(doc, job, status, choice) {
-  if (!$("build-ai").checked) return "";
-  const result=await enhanceDocument(doc,job,askAi,(heading,completed,total)=>{
-    const bar=$('build-progress');bar.hidden=false;bar.max=total;bar.value=completed;
+const pendingReviews=new Map();
+function sectionRequester(buildId,deadline){
+  return async block=>{
+    const {manualRetry,...batch}=block;
+    const key=JSON.stringify(batch);
+    let pending=pendingReviews.get(key);
+    for(let attempt=0;attempt<2;attempt++){
+      const remaining=deadline-performance.now();
+      if(remaining<=0)throw Error("Tailoring time limit reached.");
+      try{
+        const result=await askAi({...batch,manualRetry,buildId,fast:true,sectionTimeMs:Math.floor(remaining-600),
+          ...(pending && {reviewDraft:pending.reviewDraft})},
+          AbortSignal.timeout(Math.ceil(Math.min(remaining,draftAttemptTimeoutMs))));
+        if(result.unavailable && result.reviewDraft?.length){
+          pending=result;pendingReviews.set(key,result);
+          if(pendingReviews.size>40)pendingReviews.delete(pendingReviews.keys().next().value);
+        }else if(!result.unavailable){
+          pendingReviews.delete(key);
+        }
+        if(result.unavailable && result.reviewDraft?.length && attempt===0 && deadline-performance.now()>8000)continue;
+        return result;
+      }catch(error){
+        if(error.status && error.status<500)throw error;
+        if(attempt || deadline-performance.now()<=12000){if(pending)return pending;throw error;}
+      }
+    }
+  };
+}
+async function enhanceBuild(doc,job,status,choice,only=null){
+  if(!$("build-ai").checked && !only)return "";
+  const buildId=buildRun?.id || crypto.randomUUID(),started=performance.now();
+  const deadline=Math.min(started+19000,(buildRun?.started ?? started)+23000);
+  const result=await enhanceDocument(doc,job,sectionRequester(buildId,deadline),(heading,completed,total)=>{
+    const bar=$("build-progress");bar.hidden=false;bar.max=total;bar.value=completed;
     status.textContent="Enhancing "+heading+"…";
-  },choice);
+  },choice,only);
+  logBuildTiming(buildRun || {id:buildId,started},"tailoring",result.failedSections.length,started);
   Object.assign(doc,result.document);
+  doc.aiIncomplete=result.failedSections;doc.aiRejected=result.rejectedEdits;
   if(result.aiChanged)markAgentTuned(doc,job);
   return "Reviewed "+result.checked+" lines and applied "+result.changed+" evidence-checked edits." +
+    (result.tenseChanged?" Aligned tense or bullet style in "+result.tenseChanged+" additional "+(result.tenseChanged===1?"line.":"lines."):"")+
     (result.busyMessage?" "+result.busyMessage+" Remaining sections kept their wording.":"")+
-    (result.unavailable?" AI was unavailable for part of the review.":"")+
+    (result.unavailable?(result.unavailableReasons.length?" "+result.unavailableReasons.join(". ")+".":" AI was unavailable for part of the review."):"")+
     (result.skipped?" Split "+result.skipped+" oversized paragraphs to review them too.":"")+
     (result.keptOriginal ? " Original wording was kept where a suggestion failed the evidence or length checks." : "");
 }
 
+function renderBuildRetries(node,job,choice){
+  node.replaceChildren();
+  if(resume.aiIncomplete?.length){
+    const retry=h("button",{type:"button"},"Retry these sections");
+    retry.onclick=async()=>{
+      const snapshot=JSON.stringify(resume),current=resume,copy=structuredClone(resume);
+      const note=h("p");node.replaceChildren(note);
+      try{
+        const message=await enhanceBuild(copy,job,note,choice,copy.aiIncomplete);
+        if(current!==resume || JSON.stringify(resume)!==snapshot){node.textContent="The résumé changed. Build again to retry.";return;}
+        copy.aiRejected=[...(current.aiRejected || []),...(copy.aiRejected || [])];
+        resume=copy;refresh({structure:true});renderBuildRetries(node,job,choice);node.prepend(h("p",{},message));
+      }catch{renderBuildRetries(node,job,choice);}
+    };
+    node.append(h("p",{},"Some sections weren’t tailored."),retry);
+  }
+  if(resume.aiRejected?.length){
+    node.append(h("details",{},h("summary",{},"Rejected edits ("+resume.aiRejected.length+")"),
+      h("ul",{},...resume.aiRejected.map(row=>h("li",{},row.heading+" · "+row.source+" — "+row.reason)))));
+  }
+}
+
+function logBuildTiming(run,phase,failed=0,stageStarted){
+  if(!run)return;
+  fetch("/api/draft",{method:"POST",headers:{"Content-Type":"application/json",...(storageKey?{"X-Workspace-Account":storageKey}:{})},keepalive:true,
+    body:JSON.stringify({kind:"build_timing",phase,buildId:run.id,elapsedMs:Math.round(performance.now()-run.started),failed,
+      ...(stageStarted!==undefined && {stageMs:Math.round(performance.now()-stageStarted)})})}).catch(()=>{});
+}
+
+
+let buildRun;
 $("build").onclick = async () => {
+  buildRun={id:crypto.randomUUID(),started:performance.now()};
+  const run=buildRun;
   const main=document.querySelector("main.studio");
   $("build").disabled=true;
   main.inert=true;
   main.setAttribute("aria-busy","true");
   try {
+    $("cv-text").value=decodeCvEntities($("cv-text").value);
+    const cvText=$("cv-text").value.trim();
+    if($("build-source").value==="cv" && cvText.length>=80 && cvText.length<=24000){
+      stagedImport=parseCv(cvText);showSample(false);renderPreview();
+      logBuildTiming(run,"first_cv");
+    }
     if(!$("build-job").value.trim() && $("job-url").value.trim())await $("fetch-job").onclick();
     await buildFromSource();
   } catch (error) {
@@ -1826,6 +2098,8 @@ $("build").onclick = async () => {
     main.removeAttribute("aria-busy");
     $("build").disabled=false;
     $("build-progress").hidden=true;
+    buildRun=null;
+    logBuildTiming(run,"build",resume.aiIncomplete?.length || 0);
   }
 };
 
@@ -1837,6 +2111,7 @@ async function buildFromSource() {
   const jobText = $("build-job").value.trim();
   if (cvText.length > 24000) { status.textContent = "Your CV exceeds 24,000 characters. Remove " + (cvText.length - 24000).toLocaleString() + " characters from the CV text and build again."; return; }
   if (cvText.length < 80) { status.textContent = "Add your CV first: upload a file or paste at least a few lines."; return; }
+  stagedImport=parseCv(cvText);showSample(false);renderPreview();
   if (jobText.length < 40) { status.textContent = "Add the job description: paste it or get it from a job link."; return; }
   // No confirmation: Undo restores the previous résumé, and a saved project keeps its own copy.
   const previous = JSON.parse(JSON.stringify(resume));
@@ -1845,14 +2120,18 @@ async function buildFromSource() {
   // Keep every reviewed entry and measure the final wording against the page target.
   const choice = $("build-pages").value;
   const selectedLayout=$("build-layout").value;
+  const language=outputLanguage.read();
   const mapping=await mapImport(cvText,jobText);
   if(cvText!==$("cv-text").value.trim() || jobText!==$("build-job").value.trim() || selectedLayout!==$("build-layout").value)throw Error("Your inputs changed. Build again to use the current résumé, posting and template.");
   const reviewed = imported.get();
-  const original=JSON.stringify(reviewed);
   const selectedName=$("build-name").value.trim(),selectedTitle=$("build-title").value.trim();
   const built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle:selectedTitle, jobTitle: $("build-job").dataset.importedTitle || "",
-      preserveAll:true, pages: choice === "auto" ? undefined : Number(choice)});
-  let candidate = {...built.doc, settings: {...resume.settings, pages: built.pages, size: built.doc.settings.size, leading: built.doc.settings.leading}};
+      preserveAll:true,country:accountCountry,company:$("build-job").dataset.importedText===jobText?$("build-job").dataset.importedCompany || "":"",
+    location:$("build-job").dataset.importedText===jobText?$("build-job").dataset.importedLocation || "":"", pages: choice === "auto" ? undefined : Number(choice)});
+  let candidate = {...built.doc, settings: {...resume.settings,
+    paper:resume.settings.paperSelected?resume.settings.paper:built.doc.settings.paper,
+    marketCountry:accountCountry,minSize:10,
+    pages:built.pages,size: built.doc.settings.size, leading: built.doc.settings.leading}};
   if(previous.sourceCv===cvText){
     const identity=i=>JSON.stringify([i.name,i.issuer,i.date]);
     const prior=new Map(previous.sections.filter(s=>s.type==="certifications").flatMap(s=>s.items)
@@ -1863,23 +2142,43 @@ async function buildFromSource() {
   }
   if(selectedName)candidate.personal.name=selectedName;
   if(uploadPortrait!==undefined)candidate.settings.portrait=uploadPortrait;
+  if(marketProfile.privateFields){
+    if(candidate.settings.portrait || (omittedMarketPhoto && uploadPortrait===""))candidate.marketWarnings=[...(candidate.marketWarnings || []),"The photo was omitted for this market."];
+    delete candidate.settings.portrait;
+  }
+  const addMarketNote=(title,body)=>{
+    if(!body || candidate.sections.some(section=>section.type==="custom" && section.title===title))return;
+    candidate.sections.push({...newSection("custom",title),text:body});
+  };
+  if(marketProfile.referees && $("include-referees").checked)addMarketNote("Referees","Available on request");
+  if(marketProfile.workRights && $("work-rights").value.trim())candidate.sections.unshift({...newSection("custom","Work rights"),text:$("work-rights").value.trim()});
+  if(marketProfile.signature && $("market-birth-date").value){
+    const date=new Date($("market-birth-date").value+"T12:00:00Z");
+    addMarketNote("Geburtsdatum",new Intl.DateTimeFormat("de-DE",{dateStyle:"medium",timeZone:"UTC"}).format(date));
+  }
+  if(marketProfile.signature && $("include-signature").checked)addMarketNote("Ort, Datum","____________________    Unterschrift: ____________________");
+  if(marketProfile.consent)addMarketNote("Recruitment data consent",$("consent-clause").value.trim());
   candidate.layoutChoice = $("build-layout").value;
   if ($("build-layout").value !== "auto") candidate.template = $("build-layout").value;
-  const language=outputLanguage.read();
+  candidate.sourceCv=cvText;
+  stagedImport=candidate;renderPreview();
   const aiSummary = await enhanceBuild(candidate, jobText, status, choice);
   const tunedBeforeTranslation=isAgentTuned(candidate,jobText);
-  await translateDoc(candidate,language,askAi);
+  let translationWarning="";
+  try{await translateDoc(candidate,language,body=>askAi(body,AbortSignal.timeout(draftAttemptTimeoutMs)));}catch{translationWarning="Translation was unavailable. The source language was kept.";}
   status.textContent = "Fitting the résumé and checking its printed pages…";
-  const length = await fitBuildLength(candidate, jobText, choice);
+  const length=await fitBuildLength(candidate,jobText,choice,false,(buildRun?.started ?? performance.now())+24000)
+    .catch(()=>({doc:candidate,pages:candidate.settings.pages}));
   candidate = length.doc;
   if (tunedBeforeTranslation) markAgentTuned(candidate, jobText);
-  if (selectedName!==$("build-name").value.trim() || selectedTitle!==$("build-title").value.trim() || selectedLayout!==$("build-layout").value || language !== $("output-language").value || choice !== $("build-pages").value || cvText !== $("cv-text").value.trim() || jobText !== $("build-job").value.trim() || JSON.stringify(imported.get()) !== original)
+  if (selectedName!==$("build-name").value.trim() || selectedTitle!==$("build-title").value.trim() || selectedLayout!==$("build-layout").value || language !== $("output-language").value || choice !== $("build-pages").value || cvText !== $("cv-text").value.trim() || jobText !== $("build-job").value.trim())
     throw Error("Your inputs changed during generation. Build again to apply the new choices.");
   if (!$("output-language").value && !$("build-title").value.trim() && reviewed)
     rememberAtsWording(reviewed,candidate,jobText,cvText,{headlineOnly:true});
   reviewBase=structuredClone(reviewed); reviewResult=structuredClone(candidate);
   clearTimeout(projectTimer);
   selectProject("");
+  stagedImport=null;
   resume = candidate;
   // Keep the job and the original CV with the resume, so the ATS check can score and fix it after a reload.
   resume.atsJob = jobText;
@@ -1890,36 +2189,41 @@ async function buildFromSource() {
   resume.sampleSeen = true;
   showSample(false);
   rebuildAll();
+  renderPreview();
 
   const layoutName = {centred: "Centred (A)", left: "Left-aligned (B)", split: "Split header (C)"}[candidate.template] || RESUME_TEMPLATES.find(t => t.id === candidate.template)?.name;
-  let summary = "Detected " + built.domain.label.toLowerCase() + ". Built a " + length.pages + "-page resume in the " +
-    layoutName + " layout. ATS score " + displayedAtsReport(resume, jobText, {sourceCv: cvText, measuredPages: measured}).score +
-    "%, with " + (keywordCoverage(resumeText(resume),jobText,{resume,sourceCv:cvText})?.percent ?? built.coverage) + "% of the job's keywords.";
-  if (length.shortened) summary += " Lower-priority detail was condensed. The full source is saved with this project.";
-  if (aiSummary) summary += " " + aiSummary;
+  const match=displayedAtsReport(resume,jobText,{sourceCv:cvText,measuredPages:measured});
   const missing=keywordCoverage(resumeText(resume),jobText,{resume,sourceCv:cvText})?.missing || [];
-  if(missing.length)summary+=" Missing posting keywords (add only if accurate): "+missing.join(", ")+".";
+  const resultRows=[h("h3",{},"Résumé built"),h("p",{},length.pages+" page"+(length.pages===1?"":"s")+" · "+layoutName+" · ATS match "+match.score+"%")];
+  if(match.score<60 && candidate.sourceLanguage && candidate.postingLanguage && candidate.sourceLanguage!==candidate.postingLanguage)resultRows.push(h("p",{},"Low match across document languages. This role may be a weak fit. Review the requirements and consider a résumé in the posting’s language."));
+  if(candidate.settings.preferredPages===1 && length.pages>1)resultRows.push(h("p",{},"One page is preferred for this market and experience level. This version uses more space to keep text readable at 10 pt or above."));
+  for(const warning of candidate.marketWarnings || [])resultRows.push(h("p",{},warning));
+  if(aiSummary)resultRows.push(h("p",{},aiSummary));
+  if(translationWarning)resultRows.push(h("p",{},translationWarning));
+  const retries=h("div");resultRows.push(retries);
+  renderBuildRetries(retries,jobText,choice);
+  if(mapping)resultRows.push(h("p",{},mapping));
+  if(missing.length)resultRows.push(h("p",{},"Missing posting terms: "+missing.join(", ")+". Add only terms you can support."));
   $("change-review").open=true;
-  summary+=mapping;
+
   atsBefore = previous;
   atsBeforeProject = previousProject;
   $("ats-undo").hidden = false;
   // A résumé built for a job description becomes a project for that job. Rebuilding for the same job updates the
   // open project instead of adding a numbered copy.
   const saved = await saveForJob(resume.personal.headline || "Résumé", sameJob ? previousProject : "");
-  if(saved.name)await saver.flush();
-  if(enhanceMode && saved.name){
-    status.textContent="Résumé saved. Preparing your project cover letter…";
-    const name=saved.name;
-    coverInProgress=fetch("/api/application?"+new URLSearchParams({project:name,action:"generate-cover"}),{method:"POST",headers:{"X-Workspace-Account":storageKey}})
-      .then(async r=>{if(!r.ok)return false;const result=await r.json();return !!(result.saved||result.preserved);}).catch(()=>false);
-    const ready=await coverInProgress;
-    if(activeProject!==name)return;
-    if(ready)summary+=" Your project cover letter is ready.";
-    else summary+=" Open Cover Letter to generate or retry your project letter.";
+  if(saved.name)void saver.flush();
+  if(saved.name)resultRows.push(h("p",{},(saved.updated?"Updated project “":"Saved as project “")+saved.name+"”."));
+  const numbers=$("numbers-list").closest("section");
+  if(bulletsMissingNumbers(resume).length && numbers){
+    const fold=h("details",{},h("summary",{},"Add numbers to your bullets"));
+    fold.id="build-numbers";
+    $("build-numbers")?.replaceWith(fold);
+    fold.append(numbers);
+    status.after(fold);
   }
-  status.textContent = summary + (saved.name ? (saved.updated ? " Updated project “" : " Saved as project “") + saved.name +
-    "” with this job description." : "") + " Undo is in the ATS check. " + $("page-meta").textContent;
+  status.classList.add("build-result");
+  status.replaceChildren(...resultRows);
 }
 
 $("add-section").onclick = () => {
@@ -1988,6 +2292,7 @@ function setupEditorNavigation() {
     const extra=h("details",{class:"review-fold"},h("summary",{},"Build options"));
     layout.before(extra);
     for(const node of [layout,preferences,$("length-hint"),build.querySelector('label[for="build-source"]'),$("build-source"),$("build-source-hint"),build.querySelector('label[for="build-title"]'),$("build-title")])extra.append(node);
+    for(const node of [build.querySelector('label[for="build-name"]'),$("build-name"),$("build-ai").closest("label"),$("market-extras")])extra.append(node);
     $("build").parentElement.after(extra);
   }
   if(!enhanceMode){
@@ -2002,7 +2307,7 @@ function setupEditorNavigation() {
   const ats=$("ats-panel");
   const breakdown=h("details",{class:"review-fold"},h("summary",{},"Score breakdown and keywords"));
   $("ats-breakdown").before(breakdown);
-  breakdown.append($("ats-breakdown"),$("ats-terms"),$("ats-fixes"),$("match-evidence").closest("details"),$("match"),$("missing"));
+  breakdown.append($("ats-breakdown"),$("ats-terms"),$("ats-fixes"),$("match-evidence").closest("details"),$("match"));
   for (const section of ats.querySelectorAll(".ai-rewrite")) {
     const title=section.querySelector("h3");
     const fold=h("details",{class:"review-fold"},h("summary",{},title.textContent));
@@ -2012,6 +2317,11 @@ function setupEditorNavigation() {
   }
 
   $("edit-built-resume").onclick=()=>$("arrange").click();
+  $("edit-built-headline").onclick=()=>{
+    controls.select("edit");
+    $("contact-panel").open=true;
+    $("resume-headline").focus();
+  };
   return controls;
 }
 
@@ -2033,6 +2343,7 @@ if (enhanceMode) {
 
 
 function rebuildAll() {
+  stagedImport=null;
   const cuts=$("length-cuts");
   cuts.replaceChildren();
   if(resume.lengthChanges?.length){
@@ -2055,7 +2366,7 @@ function rebuildAll() {
   $("ats-status").textContent="";
   $("ats-exact").removeAttribute("aria-invalid");
   $("ats-applied").hidden=true;
-  $("edit-built-resume").hidden=isBlank(resume);
+  $("edit-built-resume").hidden=$("edit-built-headline").hidden=isBlank(resume);
   renderChanges();
   syncLayoutControls();
 
@@ -2155,9 +2466,9 @@ async function tailorExisting(status) {
   const language=outputLanguage.read();
   const aiSummary = await enhanceBuild(tailored, jobText, status, choice);
   const tunedBeforeTranslation=isAgentTuned(tailored,jobText);
-  await translateDoc(tailored,language,askAi);
+  try{await translateDoc(tailored,language,body=>askAi(body,AbortSignal.timeout(draftAttemptTimeoutMs)));}catch{status.textContent="Translation unavailable. Keeping the source language.";}
   status.textContent = "Fitting the résumé and checking its printed pages…";
-  const length = await fitBuildLength(tailored, jobText, choice);
+  const length=await fitBuildLength(tailored,jobText,choice).catch(()=>({doc:tailored,pages:tailored.settings.pages}));
   if (language !== $("output-language").value || choice !== $("build-pages").value || source !== $("build-source").value || jobText !== $("build-job").value.trim())
     throw Error("Your inputs changed during generation. Build again to apply the new choices.");
   tailored = length.doc;
@@ -2183,14 +2494,15 @@ async function tailorExisting(status) {
   const saved = result.name;
   if(saved)await saver.flush();
   status.textContent = (detectedTitle ? "" : "No job title was found in this description, so the headline is your own (“" +
-      (resume.personal.headline || "none") + "”) and the project is named after it. Type the title in “Target job title” and tailor again to use it. ") +
+      (resume.personal.headline || "none") + "”) and the project is named after it. Use Edit headline to change it. ") +
     "Tailored " + label + " to this job: headline set to “" + (resume.personal.headline || "unchanged") +
     "”, bullets and skills reordered by relevance" + (/^i am\b/i.test(resume.summary) ? ", summary opening updated" : "") +
     ". ATS score for this job: " + before + "% → " + after + "%. " +
     (saved && result.updated ? "Updated project “" + saved + "”, which is already for this job. "
       : saved ? "Saved as a new project “" + saved + "” with this job description; " + label + " is unchanged. "
       : "It could not be saved as a project automatically; use Save project. ") +
-    (aiSummary ? aiSummary + " " : "") + "Use “Optimize to my target” in the ATS check for more. " + $("page-meta").textContent;
+    (aiSummary ? aiSummary + " " : "") + $("page-meta").textContent;
+  const retries=h("div");status.append(retries);renderBuildRetries(retries,jobText,choice);
 }
 const projectStatus = message => { $("project-status").textContent = message; };
 
@@ -2307,9 +2619,7 @@ $("prep-from-resume").onclick = async () => {
   }
 };
 
-let coverInProgress;
-async function openProjectCover(generate) {
-  if(coverInProgress)await coverInProgress;
+async function openProjectCover() {
   if (!jobText()) return projectStatus("Add the job description first, then write the cover letter.");
   let name = activeProject;
   clearTimeout(projectTimer);
@@ -2320,13 +2630,13 @@ async function openProjectCover(generate) {
     return projectStatus("Could not save the project first: " + error.message);
   }
   if (!name) return;
-  location.href = "/cover-letter?" + new URLSearchParams({project:name,workspace:"1",from:"resume",...(generate?{generate:"1"}:{})});
+  location.href = "/cover-letter?" + new URLSearchParams({project:name,workspace:"1",from:"resume"});
 }
-$("cover-from-project").onclick=()=>openProjectCover(!applicationProject);
+$("cover-from-project").onclick=()=>openProjectCover();
 document.querySelector('.op-header a[href="/cover-letter"]')?.addEventListener("click",event=>{
   if(event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !activeProject || !resume.builtFor)return;
   event.preventDefault();
-  openProjectCover(false);
+  openProjectCover();
 });
 
 // ---------- Application tracker ----------

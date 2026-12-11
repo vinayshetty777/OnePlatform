@@ -65,6 +65,26 @@ Interview Prep reads uploaded PDF text in the browser. With a résumé and a job
 
 For hosted Interview Prep with OpenAI, set `DRAFT_PROVIDER=openai`, `MODEL_API_MODEL` and the `MODEL_API_KEY` secret. To use Claude specifically for interviews, set `INTERVIEW_PROVIDER=anthropic`, `ANTHROPIC_MODEL` and the `ANTHROPIC_API_KEY` secret. Hosted generation uses the existing drafting subscription check.
 
+### Drafting model router
+
+| Tier | Tasks | Attempt timeout | Output token cap |
+| --- | --- | ---: | ---: |
+| FAST | Edit evidence and cover-letter verification. Classification, language detection, posting extraction, language matching, and metadata cleanup also have routes for AI fallback. The existing deterministic checks still run first. | 8 s | 300 by default |
+| STANDARD | Import mapping, translation, ATS Optimize drafts of up to eight units, automatic project cover letters, cover-letter paragraphs, summary changes, suggested rewrites, and single-line section drafts. | 15 s | 1,200 by default |
+| PREMIUM | ATS Optimize drafts of more than eight units, multi-line Experience and Projects drafts, cover letters started in the letter editor, and Interview Prep. | 25 s, with a 15 s drafting window for cover letters | 2,200 by default |
+
+An unset tier inherits the default drafting model from `MODEL_API_MODEL` for API providers or the configured local Ollama model. Only evidence review inherits `AI_REVIEW_MODEL`. Posting extraction retains the default drafting model until `AI_MODEL_FAST` or a task override is set. Task overrides use upper-case task IDs, such as `AI_MODEL_ATS_REVIEW`, `AI_MODEL_SECTION_EDITS`, `AI_MODEL_TRANSLATE`, `AI_MODEL_RESUME_IMPORT`, `AI_MODEL_COVER_LETTER` and `AI_MODEL_INTERVIEW`. The specific `AI_MODEL_RESUME_EDIT_EVIDENCE` wins over `AI_REVIEW_MODEL`. An escalation after a response switches to the higher tier’s configured model. ATS Optimize reserves time for FAST evidence review within each draft batch’s shared deadline.
+
+Tasks with their own output budgets use those budgets. Import mapping allows up to 14,000 output tokens, translation and Interview Prep up to 5,000, and evidence review 350 plus 170 per edit up to 3,200. The browser allows at least 27 seconds for a drafting request that can reach PREMIUM.
+
+`AI_FALLBACK_FAST`, `AI_FALLBACK_STANDARD` and `AI_FALLBACK_PREMIUM` list alternate models in order, separated by commas. Bare IDs use the drafting provider. Use `anthropic` for the configured Claude model, or `anthropic:<model-id>` to choose another with the same secret. `AI_CONCURRENCY_<TIER>` defaults to 8 per Worker isolate and queues excess requests. Set `AI_DAILY_LIMIT_<TIER>` to enforce a shared UTC ceiling in addition to the global and per-account ceilings. `AI_TIER_<TIER>_ENABLED=0` skips the tier. If no eligible higher tier remains, sections keep their original wording and other tools use their existing fallback when available.
+
+Use `AI_PRICE_<MODEL>_IN` and `AI_PRICE_<MODEL>_OUT` for USD per million tokens, with optional `_CACHED`. Model IDs are uppercased, with punctuation converted to underscores. Each model has its own provider limits. Verify access, quotas and regional terms for every enabled model and fallback before enabling traffic. Keep credentials in Worker secrets or the ignored preview environment file.
+
+OpenAI models that support the requested reasoning settings use `none` for FAST, STANDARD, and cover-letter drafting. Other PREMIUM tasks use `low`. Cover letters reserve 8.5 seconds for independent verification after a drafting window of up to 15 seconds, with at most one retry per request. Automatic builds leave five seconds of the drafting window available for a fallback. The output cap adds 20% to the estimated tokens for the selected word target and structured response. Preview and production set `AI_MODEL_STANDARD=gpt-6-luna`. Leave STANDARD empty to use the default drafting model for those tasks.
+
+Multi-line Experience and Projects drafts use PREMIUM by default. To compare the same sections on STANDARD, set `AI_TIER_SECTION_EDITS=STANDARD`. The live browser fixture accepts `TEST_LIVE_SECTION_TIER=STANDARD` with `TEST_LIVE_EDIT_RELEVANCE=1`.
+
 ## Resume builder and cover letter editor
 
 The hosted header now links to **Resume builder** (`/resume-builder`) and **Cover letter** (`/cover-letter`). The original text-based **Enhance CV** tailor remains at `/enhance-cv`.

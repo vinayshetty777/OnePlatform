@@ -19,8 +19,8 @@ test("résumé generation and DOCX omit em dashes, including headings and retain
 });
 
 test("evidence remains verbatim while the accepted replacement is normalized",()=>{
-  const source="Built SQL reports — supporting monthly billing.";
+  const source="Used SQL reports for the reconciliation of ledger totals — including records from two teams.";
   const input={type:"experience",units:[{id:0,source,field:"bullets"}]};
-  const {edits}=reviewSectionEdits(input,{edits:[{id:0,text:"Built SQL reports — supporting monthly billing.",quote:source}]});
-  assert.deepEqual(edits,[{id:0,text:"Built SQL reports, supporting monthly billing.",quote:source}]);
+  const {edits}=reviewSectionEdits(input,{edits:[{id:0,text:"Reconciled ledger totals using SQL reports — including records from two teams.",quote:source}]});
+  assert.deepEqual(edits,[{id:0,text:"Reconciled ledger totals using SQL reports, including records from two teams.",quote:source}]);
 });

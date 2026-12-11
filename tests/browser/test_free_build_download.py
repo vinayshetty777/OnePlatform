@@ -11,7 +11,7 @@ with worker() as (base, db), sync_playwright() as pw:
     page = context.new_page()
     page.goto(base+"/enhance-cv")
     form=page.locator("#preview-build")
-    form.locator("input[type=file]").set_input_files({"name":"cv.txt","mimeType":"text/plain","buffer":CV.encode()})
+    form.locator("input[type=file]").set_input_files({"name":"cv.txt","mimeType":"text/plain","buffer":CV.replace("jane@example.com","jane@example.com | (512) 555-0147").encode()})
     form.locator("summary").click()
     form.locator("textarea").fill(JOB)
     form.locator("button").click()
@@ -22,7 +22,14 @@ with worker() as (base, db), sync_playwright() as pw:
     subscribe(db,"preview-customer")
     page.goto(base+"/enhance-cv")
     expect(page.locator("#sheet")).to_contain_text("Jane Doe")
+    assert page.locator("#sheet").evaluate("el=>el.getBoundingClientRect().width <= innerWidth")
+    page.locator("#editor-tab-edit").click()
+    page.locator("#summary-panel").evaluate("panel=>panel.open=true")
+    wrap_text="I like reviewing reporting workflows and checking data quality in Tableau before sharing the final numbers by 40+ teams across different locations."
+    page.locator("#summary textarea").fill(wrap_text)
+
     with page.expect_download(timeout=60000) as downloaded:
+        page.get_by_text("Download",exact=True).click()
         page.locator("#download-pdf").click()
     data=base64.b64encode(downloaded.value.path().read_bytes()).decode()
     text=page.evaluate("""async data=>{
@@ -33,4 +40,6 @@ with worker() as (base, db), sync_playwright() as pw:
       return (await first.getTextContent()).items.map(x=>x.str).join(' ');
     }""", data)
     assert "Jane Doe" in text, text
+    assert "(512) 555-0147" in text, text
+    assert " ".join(wrap_text.split()) in " ".join(text.split()), text
     print("Saved preview reopened and mobile PDF downloaded with readable candidate text.")

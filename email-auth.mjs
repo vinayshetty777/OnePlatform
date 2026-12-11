@@ -131,7 +131,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
       <label for="password">Password</label>
       <div class="password-row"><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" minlength="${EMAIL_PASSWORD_MIN_LENGTH}" aria-describedby="password-hint" maxlength="72" required>
       <button type="button" id="reveal-password" aria-controls="password" hidden>Show password</button></div>
-      <p id="password-hint" class="hint" aria-live="polite">Use at least ${EMAIL_PASSWORD_MIN_LENGTH} characters.</p>
+      <p id="password-hint" class="hint" aria-live="polite">${register?"Use at least "+EMAIL_PASSWORD_MIN_LENGTH+" characters.":"Enter your account password."}</p>
       ${settings}
       <div class="actions"><button class="primary" type="submit">${title}</button></div>
       </fieldset>
@@ -148,6 +148,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
         const missing=password.minLength-Array.from(password.value).length;
         const minimum="Use at least "+password.minLength+" characters.";
         password.setCustomValidity(tooLong?"Use a password of up to 72 UTF-8 bytes.":password.value && missing>0?minimum:"");
+        if(!${register}){hint.textContent=tooLong?password.validationMessage:"Enter your account password.";return;}
         hint.textContent=tooLong?password.validationMessage:!password.value?minimum:missing<=0?"Minimum length reached.":"Add "+missing+" more character"+(missing===1?"":"s")+".";
       }
       password.addEventListener("input",feedback);

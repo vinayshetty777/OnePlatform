@@ -1,7 +1,8 @@
-import {postingTerms,keywordTokens,SECTION_TYPES, newItem, newSection, parseCv, resumeText} from "/cv-assets/studio-core.js";
+import {headerLinksEditor} from "/cv-assets/studio-ui.js";
+import {competencyRows,postingTerms,keywordTokens,SECTION_TYPES, newItem, newSection, parseCv, resumeText} from "/cv-assets/studio-core.js";
 
 export function importReview({$, h, button, input, area, onChange}) {
-  let raw = "", doc, baseline="", lastTemplate="";
+  let raw = "", doc, baseline="", lastTemplate="", pendingMap;
   function remember(){
     for (const section of doc.sections) for (const item of section.items || []) item.reviewId=crypto.randomUUID();
     baseline=JSON.stringify(doc);
@@ -28,9 +29,19 @@ export function importReview({$, h, button, input, area, onChange}) {
       const edit = value => { object[key] = value; if(object===cv.personal)showContactStatus(); onChange(); };
       return h("label", {}, label, multiline ? area(object[key], edit) : input(object[key], edit));
     };
-    const blocks = [];
+    const blocks = (cv.importWarnings || []).map(warning=>h("p",{class:"hint",role:"status"},warning));
+    for(const line of cv.previousApplicationLines || []){
+      blocks.push(h("section",{},h("p",{class:"hint"},"Line from your previous application, not used"),
+        h("p",{},line),button("Restore line",()=>{
+          let section=cv.sections.find(section=>section.type==="custom" && section.title==="Additional details");
+          if(!section){section=newSection("custom","Additional details");cv.sections.push(section);}
+          section.text=[section.text,line].filter(Boolean).join("\n");
+          cv.previousApplicationLines=cv.previousApplicationLines.filter(value=>value!==line);
+          update();
+        })));
+    }
     blocks.push(h("details", {}, contactTitle,
-      ...Object.keys(cv.personal).map(key => field(cv.personal,key,key,false)),field(cv,"summary","Summary",true)));
+      ...Object.keys(cv.personal).filter(key=>!["links","linkLabels"].includes(key)).map(key => field(cv.personal,key,key,false)),headerLinksEditor(cv.personal,{h,button,input,onChange}),field(cv,"summary","Summary",true)));
     for (const section of cv.sections) {
       const entries = [];
       for (const [i,item] of (section.items || []).entries()) {
@@ -81,20 +92,26 @@ export function importReview({$, h, button, input, area, onChange}) {
     $("import-review").hidden=!present;
     if (!present) $("import-review").open=false;
     $("import-fields").replaceChildren();
-    if (present && open) draw();
+    if (present && (open || $("import-review").open)) draw();
   }
   $("import-review").ontoggle=()=>{ if ($("import-review").open) draw(); };
   async function mapTemplate(text,template,request){
     const snapshot=JSON.stringify(get());
+    if(pendingMap?.text===text && pendingMap.template===template && pendingMap.snapshot===snapshot)return pendingMap.promise;
     if(snapshot!==baseline || template===lastTemplate)return "";
-    lastTemplate=template;
-    try{
-      const {plan}=await request();
-      if($("cv-text").value.trim()!==text || JSON.stringify(get())!==snapshot || template!==lastTemplate)return "";
-      if(!Array.isArray(plan?.blocks))return " Local section detection was used.";
-      doc=parseCv(text,plan);remember();draw();onChange();
-      return " Source sections mapped.";
-    }catch{return " Local section detection was used.";}
+    const pending={text,template,snapshot};
+    pendingMap=pending;
+    pending.promise=(async()=>{
+      try{
+        const {plan}=await request();
+        if($("cv-text").value.trim()!==text || JSON.stringify(get())!==snapshot || pendingMap!==pending)return "";
+        if(!Array.isArray(plan?.blocks))return " Local section detection was used.";
+        doc=parseCv(text,plan);lastTemplate=template;remember();draw();onChange();
+        return " Source sections mapped.";
+      }catch{return " Local section detection was used.";}
+      finally{if(pendingMap===pending)pendingMap=null;}
+    })();
+    return pending.promise;
   }
   return {get,reset,mapTemplate};
 }
@@ -113,39 +130,61 @@ export function evidenceLines(doc, report, source) {
   });
 }
 export function reviewChanges(source, generated, current, {h,button,apply,job="",onHighlights=()=>{}}) {
-  const rows=[],changes=[];
+  const rows=[],changes=[],kept=[];
   const requirements=job.split(/\n+|(?<=[.!?])\s+/).map(s=>s.trim()).filter(s=>s.length>=15);
-  const originalLines=resumeText(source).split(/\n+/).filter(Boolean);
   function bestLine(lines,terms){
     return lines.map(line=>{
       const tokens=new Set(keywordTokens(line));
       return {line,matched:terms.filter(t=>tokens.has(t))};
     }).sort((a,b)=>b.matched.length-a.matched.length)[0];
   }
-  function field(label, original, proposed, obj, key) {
-    if ((original || "") === (proposed || "")) return;
-    const reverted=obj[key]===original;
+  const wording=s=>(s || "").match(/[\p{L}\p{N}]+/gu)?.join(" ") || "";
+  const lines=value=>String(value || "").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  function row(label,original,proposed,actual,write,display=value=>value){
+    if(wording(original)===wording(proposed) && wording(proposed)===wording(actual)){
+      if(actual)kept.push(h("section",{},h("h4",{},label),h("small",{},"Kept as written"),h("blockquote",{},display(actual))));
+      return;
+    }
+    const reverted=actual===original;
+    const applied=proposed && actual===proposed;
     const terms=postingTerms(proposed || original || "");
     const requirement=bestLine(requirements,terms);
-    const evidence=bestLine(originalLines,requirement?.matched || []);
+
     const note={label,terms:requirement?.matched || [],original:original || "",proposed:proposed || "",
       requirement:requirement?.matched.length?requirement.line:"",
-      evidence:evidence?.matched.length?evidence.line:""};
-    changes.push({note,weight:requirement?.matched.length || 0,index:rows.length});
+      evidence:original || ""};
+    if(applied)changes.push({note,weight:requirement?.matched.length || 0,index:rows.length});
     rows.push(h("section",{},h("h4",{},label),
       note.terms.length?h("p",{},"Addresses "+note.terms.join(", ")+"."):"",
       note.requirement?h("p",{},h("b",{},"Posting excerpt "),note.requirement):"",
-      note.requirement?h("p",{},h("b",{},"Source résumé "),note.evidence || "No matching source line. Verify this wording before using it."):"",h("small",{},"Original"),h("blockquote",{},original || "Empty"),
-      h("small",{},"Tailored"),h("blockquote",{},proposed || "Omitted"),
-      button(reverted?"Use tailored wording":"Restore original",()=>apply(()=>{obj[key]=reverted?proposed:original;}))));
+      note.requirement?h("p",{},h("b",{},"Source résumé "),note.evidence || "No matching source line. Verify this wording before using it."):"",h("small",{},"Original"),h("blockquote",{},display(original) || "Empty"),
+      h("small",{},applied?"Tailored":proposed?"Suggested wording":"Omitted"),
+      h("blockquote",applied?{"data-review":"tailored"}:{},display(proposed) || "Omitted"),
+      button(reverted?"Use tailored wording":"Restore original",()=>apply(()=>write(reverted?proposed:original)))));
+  }
+  function field(label,original,proposed,obj,key,kind){
+    if(kind==="bullets"){
+      const before=lines(original),after=lines(proposed),actual=lines(obj[key]);
+      if(before.length===after.length && actual.length===after.length){
+        for(const [index,line] of before.entries())row(label,line,after[index],actual[index],value=>{
+          const currentLines=lines(obj[key]);currentLines[index]=value;obj[key]=currentLines.join("\n");
+        });
+        return;
+      }
+    }
+    row(label,original,proposed,obj[key],value=>{obj[key]=value??"";});
   }
   field("Headline",source.personal.headline,generated.personal.headline,current.personal,"headline");
   field("Summary",source.summary,generated.summary,current,"summary");
   for (const section of source.sections) {
     const after=generated.sections.find(s=>s.id===section.id);
     const active=current.sections.find(s=>s.id===section.id);
-    if (!active && after) continue;
-    if (section.text!==undefined && active) field(section.title,section.text,after?.text,active,"text");
+    if (active?.visible===false || !active && after) continue;
+    if(section.text!==undefined && active){
+      if(section.type==="skills")row(section.title,section.text,after?.text,active.text,value=>{active.text=value ?? "";},
+        value=>competencyRows(value,current.settings?.competencyFormat).join("\n"));
+      else field(section.title,section.text,after?.text,active,"text");
+    }
     for (const [index,item] of (section.items || []).entries()) {
       const match=(candidate,position)=>item.reviewId?candidate.reviewId===item.reviewId:position===index;
       const proposed=after?.items?.find(match);
@@ -161,7 +200,7 @@ export function reviewChanges(source, generated, current, {h,button,apply,job=""
             else target.items.splice(index,0,structuredClone(item));
           }))));
       } else if (entry) {
-        for(const [key,label] of SECTION_TYPES[section.type].fields) field(title+" · "+label,item[key],proposed[key],entry,key);
+        for(const [key,label,kind] of SECTION_TYPES[section.type].fields) field(title+" · "+label,item[key],proposed[key],entry,key,kind);
       }
     }
   }
@@ -173,6 +212,7 @@ export function reviewChanges(source, generated, current, {h,button,apply,job=""
   const missing=postingTerms(job).filter(term=>!sourceTokens.has(term));
   const result=top.map(x=>rows[x.index]);
   if(other.length)result.push(h("details",{},h("summary",{},"Other changes ("+other.length+")"),...other));
+  if(kept.length)result.push(h("details",{},h("summary",{},"Kept as written ("+kept.length+")"),...kept));
   if(missing.length)result.push(h("p",{},"Posting terms without a source match: "+missing.join(", ")+"."));
   return result.length?result:[h("p",{},"No wording or entry changes.")];
 }

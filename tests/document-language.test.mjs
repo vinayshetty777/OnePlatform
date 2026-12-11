@@ -28,7 +28,16 @@ test("original leaves every field intact; incomplete translations are atomic acr
   assert.deepEqual(resume,original);
   await translateDoc(resume,"ja",async({lines})=>({lines:lines.map(line=>line==="Summary"?"概要":line)}));
   assert.match(renderResumeHtml(resume),/lang="ja"/);
-  assert.match(renderResumeHtml(resume),/概要/);
+  assert.match(renderResumeHtml(resume),/職務要約/);
   assert.deepEqual(resume.personal,original.personal);
   assert.equal(resume.sections[0].items[0].company,"Example Co");
+});
+
+test("German source text and an already translated document skip redundant translation",async()=>{
+  const doc=emptyResume();
+  doc.sections[0].title="Berufserfahrung";
+  doc.summary="Erfahrung mit Berichten und Tests für Teams und mit SQL.";
+  await translateDoc(doc,"de",()=>assert.fail("German text sent for translation"));
+  assert.equal(doc.language,"de");
+  assert.match(doc.summary,/Tests für Teams/);
 });
