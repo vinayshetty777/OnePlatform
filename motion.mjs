@@ -55,7 +55,7 @@
       active.style.transition = "none";
       const style = getComputedStyle(active);
       const nav = group.matches(".op-tools");
-      const paint = nav ? "#ffffff" : style.backgroundColor, radius = nav ? "999px" : style.borderRadius, shadow = nav ? "none" : style.boxShadow;
+      const paint = nav ? "#0a0a0a" : style.backgroundColor, radius = nav ? "999px" : style.borderRadius, shadow = nav ? "none" : style.boxShadow;
       active.style.transition = transition;
       if (!paint || paint === "transparent" || /rgba\(.*,\s*0\)$/.test(paint)) continue;
       const pill = document.createElement("span");

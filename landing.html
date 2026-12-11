@@ -262,18 +262,21 @@ body.op-landing{background:#f7f7f7}
 .op-landing :is(h1,h2,h3,.big,.morph-stage,.step h3,.flow-visual h3,.plan h3,.company-footer h2,.site-footer h2){font-family:var(--ds-display)!important;font-weight:650!important;letter-spacing:-.045em!important}
 .op-landing .eyebrow::before{display:none}
 .op-landing .eyebrow{color:var(--ds-grey-2)!important}
-/* Header: floating capsule */
-header.top{position:sticky;top:10px;margin:10px auto 0;width:min(1240px,calc(100% - 20px));border-radius:999px;background:rgb(10 10 10 / .94)!important;color:#fff;border:0!important;
-  box-shadow:0 18px 40px -24px rgb(0 0 0 / .7),inset 0 0 0 1px rgb(255 255 255 / .08);transition:translate .45s var(--ds-ease)}
-header.top.ds-hide{translate:0 calc(-100% - 24px)}
-header.top .wrap{min-height:58px;padding-inline:18px 8px;max-width:none}
-header.top .brand,header.top .brand .op-symbol{color:#fff}
+/* Header: a clean light bar */
+header.top{position:sticky;top:0;margin:0;width:100%;background:rgb(247 247 247 / .86)!important;color:#0a0a0a;border-bottom:1px solid #e3e3e3!important;
+  -webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);transition:translate .45s var(--ds-ease)}
+header.top.ds-hide{translate:0 -100%}
+header.top .wrap{min-height:64px;max-width:1240px}
+header.top .brand,header.top .brand .op-symbol{color:#0a0a0a}
 header.top .op-wordmark{font:700 19px/1 var(--ds-display)!important;letter-spacing:-.04em!important}
-header.top .op-wordmark small{font:500 9px/1.2 var(--ds-mono)!important;letter-spacing:.16em!important;text-transform:uppercase;color:#9a9a9a}
-.top nav a,.visitor-tools summary{color:#d6d6d6;font-weight:560!important;font-size:14px!important}
-.top nav .links a{opacity:1;padding:8px 12px;border-radius:999px}.top nav .links a:hover{background:rgb(255 255 255 / .08);color:#fff}
-.top nav .cta.dark{background:#fff!important;color:#0a0a0a!important;padding:11px 20px}
-.visitor-tools>div{background:#0f0f0f;border-color:#2a2a2a;border-radius:18px}.visitor-tools>div a{color:#e5e5e5}
+header.top .op-wordmark small{font:500 9px/1.2 var(--ds-mono)!important;letter-spacing:.16em!important;text-transform:uppercase;color:#7a7a7a}
+.top nav{gap:6px!important}
+.top nav a,.visitor-tools summary{color:#3d3d3d;font-weight:550!important;font-size:14px!important}
+.top nav .links{gap:2px!important}
+.top nav .links a{opacity:1;padding:8px 12px;border-radius:999px;transition:background .2s,color .2s}.top nav .links a:hover{background:#ececec;color:#0a0a0a}
+.top nav>a:not(.cta){padding:8px 12px}
+.top nav .cta.dark{background:#0a0a0a!important;color:#fff!important;padding:10px 18px;margin-left:4px}
+.visitor-tools>div{background:#fff;border-color:#e3e3e3;border-radius:16px;box-shadow:0 20px 40px -20px rgb(0 0 0 / .25)}
 .progress{display:none}
 /* Reel copy */
 .reel-title{font-family:var(--ds-display)!important;font-weight:650!important;letter-spacing:-.06em!important;line-height:.92!important;font-size:clamp(40px,4.8vw,78px)!important}
@@ -341,21 +344,11 @@ section.block>.block-head p{max-width:58ch;font-size:18px;color:var(--ds-grey-1)
 .ds-bigmark span{display:inline-block}
 @media(max-width:900px){.ds-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ds-stat:nth-child(3){border-left:0}.ds-stat:nth-child(n+3){border-top:1px solid #d4d4d4}
   section.block>.block-head{grid-template-columns:1fr}section.block>.block-head::before{grid-row:auto}}
-@media(max-width:640px){header.top{top:6px;width:calc(100% - 12px);margin-top:6px;border-radius:26px}}
+
 </style>
 <link rel="stylesheet" href="/cv-assets/reel-hero.css"><script type="module" src="/cv-assets/reel-hero.js"></script></head>
 <body class="op-landing">
 <a class="skip" href="#main">Skip to content</a>
-<div id="reel-loader" class="reel-loader">
-  <div class="reel-backdrop"></div>
-  <div class="reel-ui" aria-hidden="true">
-    <p class="reel-brand">One Platform</p>
-    <p class="reel-caption" data-text="Loading Reels">Loading Reels</p>
-    <div class="reel-count" role="presentation"></div>
-  </div>
-  <button type="button" class="reel-skip">Skip intro</button>
-</div>
-
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="/">__BRAND_MARK__<span class="op-wordmark"><span>One Platform</span><small>for job application</small></span></a>
   <nav aria-label="Visitor navigation">
