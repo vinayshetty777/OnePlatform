@@ -48,7 +48,7 @@ const {monoHtml,monoCss}=await import("./mono.mjs");
 const SHOWCASE=new Set(["landing.html","home.html","plans.html","welcome.html","tool-overview.html","support.html","privacy-de.html","privacy-en.html","copilot-privacy.html"]);
 function decorate(html,file){
   const showcase=SHOWCASE.has(file);
-  const motion=["gsap.js","split-text.js",...(showcase?["lenis.js"]:[]),"motion.js"].map(name=>'<script defer src="/cv-assets/'+name+'"></script>').join("");
+  const motion=["gsap.js","split-text.js",...(showcase?["scroll-trigger.js","flip.js","lenis.js"]:[]),"motion.js"].map(name=>'<script defer src="/cv-assets/'+name+'"></script>').join("");
   return monoHtml(html)
     .replace(/<html\b([^>]*)>/i,(_,attrs)=>"<html"+attrs+(showcase?' data-motion="showcase"':"")+">")
     // Auth pages (welcome.html) run under a nonce-only policy, so they skip the inline boot line.
@@ -126,6 +126,8 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "motion.js":"motion.mjs",
   "gsap.js":"node_modules/gsap/dist/gsap.min.js",
   "split-text.js":"node_modules/gsap/dist/SplitText.min.js",
+  "scroll-trigger.js":"node_modules/gsap/dist/ScrollTrigger.min.js",
+  "flip.js":"node_modules/gsap/dist/Flip.min.js",
   "lenis.js":"node_modules/lenis/dist/lenis.min.js",
 }).map(async ([name, path]) => [name, await readFile(new URL(path, root), "utf8")])));
 const cityDirectory=JSON.parse(await readFile(new URL("data/job-cities.json",root),"utf8"));

@@ -11,6 +11,9 @@
   const gsap = window.gsap;
   const ready = fn => document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn, {once: true}) : fn();
   const show = nodes => nodes.forEach(n => { n.style.visibility = "visible"; });
+  /* Areas that re-render constantly (résumé previews, editors) are never animated. */
+  const QUIET = ".doc,.paper,.sheet,.preview-pane,.preview-scroll,.pagedjs_pages,[contenteditable],.reel,.op-route,.op-sparks";
+  const quiet = el => !el || el.closest?.(QUIET) != null;
 
   ready(() => {
     routeBar();
@@ -21,12 +24,157 @@
     if (!gsap) return show(splits);
     if (window.ScrollTrigger) gsap.registerPlugin(window.ScrollTrigger);
     if (window.SplitText) gsap.registerPlugin(window.SplitText);
+    if (window.Flip) gsap.registerPlugin(window.Flip);
     const lenis = showcase ? smoothScroll() : null;
     splitHeadings(splits);
-    if (showcase) { scrollReveals(); blurHeadings(); field(); }
+    if (showcase) { scrollReveals(); blurHeadings(); field(); scrubs(); }
     if (fine) magnets();
+    pills();
+    panels();
+    liveLists();
+    accordions();
+    liveText();
+    flipScopes();
     if (lenis && window.ScrollTrigger) requestAnimationFrame(() => window.ScrollTrigger.refresh());
   });
+
+  /* ---------- Tabs and segmented controls: the active highlight slides between options ---------- */
+  function pills() {
+    const groups = document.querySelectorAll(".switcher,.desk-tabs,.preview-modes,.seg,[role=tablist],.editor-tabs,.status-switch,.tabs-aa,.op-pills");
+    const ACTIVE = ":is([aria-pressed=true],[aria-selected=true],[aria-current]:not([aria-current=false]))";
+    for (const group of groups) {
+      if (quiet(group) || group.querySelector(":scope > .op-pill")) continue;
+      const items = [...group.children].filter(el => el.matches("button,a,[role=tab],label"));
+      if (items.length < 2) continue;
+      const active = items.find(el => el.matches(ACTIVE));
+      if (!active) continue;
+      // Read the active option's final colours, not a value halfway through a CSS transition.
+      const transition = active.style.transition;
+      active.style.transition = "none";
+      const style = getComputedStyle(active);
+      const paint = style.backgroundColor, radius = style.borderRadius, shadow = style.boxShadow;
+      active.style.transition = transition;
+      if (!paint || paint === "transparent" || /rgba\(.*,\s*0\)$/.test(paint)) continue;
+      const pill = document.createElement("span");
+      pill.className = "op-pill"; pill.setAttribute("aria-hidden", "true");
+      Object.assign(pill.style, {background: paint, borderRadius: radius, boxShadow: shadow});
+      if (getComputedStyle(group).position === "static") group.style.position = "relative";
+      group.prepend(pill);
+      group.classList.add("op-pill-group");
+      let first = true;
+      const place = () => {
+        const on = items.find(el => el.matches(ACTIVE));
+        if (!on || !on.offsetParent) { gsap.to(pill, {autoAlpha: 0, duration: 0.2}); return; }
+        const box = {x: on.offsetLeft, y: on.offsetTop, width: on.offsetWidth, height: on.offsetHeight, autoAlpha: 1};
+        if (first) { gsap.set(pill, box); first = false; }
+        else gsap.to(pill, {...box, duration: 0.5, ease: "expo.out", overwrite: true});
+      };
+      place();
+      new MutationObserver(place).observe(group, {subtree: true, attributes: true, attributeFilter: ["aria-pressed", "aria-selected", "aria-current"]});
+      new ResizeObserver(() => { first = true; place(); }).observe(group);
+    }
+  }
+
+  /* ---------- Panels: anything that appears (hidden removed) eases in ---------- */
+  function panels() {
+    new MutationObserver(records => {
+      for (const r of records) {
+        const el = r.target;
+        if (el.hidden || r.oldValue === null || quiet(el) || !el.closest("main,.op-header,body > section")) continue;
+        if (el.matches("[role=status],[role=alert],.sr,.sr-only,option") || el.offsetHeight < 48) continue;
+        gsap.fromTo(el, {autoAlpha: 0, y: 12}, {autoAlpha: 1, y: 0, duration: 0.45, ease: "power3.out", overwrite: "auto", clearProps: "opacity,visibility,transform"});
+        const kids = [...el.children].filter(k => k.offsetHeight > 0).slice(0, 8);
+        if (kids.length > 1) gsap.from(kids, {y: 10, opacity: 0, duration: 0.45, ease: "power3.out", stagger: 0.04, delay: 0.05, clearProps: "opacity,transform"});
+      }
+    }).observe(document.body, {subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true});
+  }
+
+  /* ---------- Lists: new results and cards rise in, staggered ---------- */
+  function liveLists() {
+    const ITEM = "li,article,tr,.job,.card,.tool,.result,.chip,.project,.entry,[data-op-item]";
+    const lastBurst = new WeakMap();
+    let pending = [], scheduled = false;
+    const flush = () => {
+      scheduled = false;
+      const batch = pending.filter(el => el.isConnected && el.offsetParent && el.getBoundingClientRect().top < innerHeight);
+      pending = [];
+      if (!batch.length) return;
+      gsap.from(batch.slice(0, 14), {y: 18, opacity: 0, duration: 0.55, ease: "power3.out", stagger: 0.045, clearProps: "opacity,transform"});
+    };
+    new MutationObserver(records => {
+      const now = performance.now();
+      for (const r of records) {
+        const parent = r.target;
+        if (!r.addedNodes.length || quiet(parent) || !parent.closest?.("main") || parent.closest("[data-op-flip]")) continue;
+        // A list that re-renders on every keystroke animates only its first render.
+        const previous = lastBurst.get(parent) || 0;
+        lastBurst.set(parent, now);
+        if (now - previous < 1200) continue;
+        for (const n of r.addedNodes) if (n.nodeType === 1 && n.matches(ITEM)) pending.push(n);
+      }
+      if (pending.length && !scheduled) { scheduled = true; requestAnimationFrame(flush); }
+    }).observe(document.body, {subtree: true, childList: true});
+  }
+
+  /* ---------- Accordions: <details> content opens smoothly ---------- */
+  function accordions() {
+    document.addEventListener("toggle", e => {
+      const d = e.target;
+      if (!(d instanceof HTMLDetailsElement) || !d.open || quiet(d)) return;
+      const body = [...d.children].filter(k => k.tagName !== "SUMMARY");
+      if (!body.length) return;
+      gsap.fromTo(body, {opacity: 0, y: -8}, {opacity: 1, y: 0, duration: 0.4, ease: "power3.out", stagger: 0.03, clearProps: "opacity,transform"});
+    }, true);
+  }
+
+  /* ---------- Live text (headlines and scores that change in place) blurs into its new value ---------- */
+  function liveText() {
+    const regions = [...document.querySelectorAll("main [aria-live] :is(h1,h2,h3,p,strong,b,.score,.big), main :is(h1,h2,h3,.score,.big)[aria-live]")]
+      .filter(el => !quiet(el));
+    for (const el of regions) {
+      let last = el.textContent;
+      new MutationObserver(() => {
+        if (el.textContent === last) return;
+        last = el.textContent;
+        gsap.fromTo(el, {opacity: 0, y: 6, filter: "blur(6px)"}, {opacity: 1, y: 0, filter: "blur(0px)", duration: 0.45, ease: "power2.out", overwrite: true, clearProps: "opacity,transform,filter"});
+      }).observe(el, {childList: true, characterData: true, subtree: true});
+    }
+  }
+
+  /* ---------- Flip: layout changes inside these areas animate from the old layout to the new one ---------- */
+  function flipScopes() {
+    const Flip = window.Flip;
+    if (!Flip) return;
+    const scopes = [...document.querySelectorAll("[data-op-flip]")];
+    if (!scopes.length) return;
+    // Record positions before the page's own click or drop handler changes the layout, then animate after it has.
+    const capture = e => {
+      if (e.type === "click" && !e.target.closest?.("button,[role=button]")) return;
+      const targets = scopes.filter(s => s.offsetParent).flatMap(s => [...s.querySelectorAll(s.dataset.opFlip || ":scope > *")]);
+      if (!targets.length || targets.length > 120) return;
+      const state = Flip.getState(targets);
+      requestAnimationFrame(() => Flip.from(state, {duration: 0.6, ease: "expo.out", prune: true, simple: true}));
+    };
+    document.addEventListener("click", capture, true);
+    document.addEventListener("drop", capture, true);
+  }
+
+  /* ---------- ScrollTrigger: sections drift at their own pace as you scroll (showcase pages) ---------- */
+  function scrubs() {
+    const ST = window.ScrollTrigger;
+    if (!ST) return;
+    document.querySelectorAll("[data-op-parallax]").forEach(el => {
+      const depth = Number(el.dataset.opParallax) || 40;
+      gsap.fromTo(el, {y: depth}, {y: -depth, ease: "none", scrollTrigger: {trigger: el, start: "top bottom", end: "bottom top", scrub: 0.6}});
+    });
+    // Section headings track in from the side and the eyebrow line grows, tied to scroll.
+    document.querySelectorAll("main .block-head").forEach(head => {
+      const eyebrow = head.querySelector(".eyebrow");
+      if (!eyebrow) return;
+      gsap.fromTo(eyebrow, {letterSpacing: "0.32em", opacity: 0.35}, {letterSpacing: "0.08em", opacity: 1, ease: "none",
+        scrollTrigger: {trigger: head, start: "top 95%", end: "top 55%", scrub: 0.5}});
+    });
+  }
 
   /* ---------- Lenis smooth scrolling (showcase pages only) ---------- */
   function smoothScroll() {
