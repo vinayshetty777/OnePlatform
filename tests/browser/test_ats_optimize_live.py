@@ -77,7 +77,7 @@ with worker(live_openai=True) as (url, db), sync_playwright() as pw:
                         assert f"Before {before}% → After {after}%" in message, message
                     else:
                         assert "Before" not in message, message
-                    assert "tuned for your" not in message and "Not in your CV:" in message, message
+                    assert "tuned for your" not in message and "Keywords to add:" in message, message
                     for term in ("Kubernetes", "Kafka", "CI/CD"):
                         assert term in message, (term, message)
                     expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label",f"ATS score {after} percent, target {target} percent")

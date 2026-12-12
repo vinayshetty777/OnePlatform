@@ -68,6 +68,8 @@ label{display:block;margin:10px 0 3px;font-weight:650}
 .more-filters{margin:10px 0}.more-filters>summary{cursor:pointer;font-weight:600;color:#262626;padding:6px 0}
 .cv-summary{background:#f8f8f8;border:1px solid #dbdbdb;border-radius:12px;padding:12px 14px;margin-top:6px}
 .cv-summary-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.cv-change-button{display:inline-flex;align-items:center;gap:6px;font-weight:700;border-width:2px}
+#cv-search-actions{align-items:center;gap:14px}
 .search-progress{display:flex;align-items:center;gap:10px}.search-progress::before{content:"";width:16px;height:16px;border-radius:50%;border:3px solid #dbdbdb;border-top-color:#262626;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.search-progress::before{animation:none}}
 .job a.primary-link{background:#262626;color:#ffffff;border-color:#262626}
@@ -112,7 +114,7 @@ __PLATFORM_MENU__
     </form>
     <div id="cv-chips" class="cv-summary" hidden>
       <div class="cv-summary-head"><strong>Searching for</strong>
-        <span id="cv-search-actions" class="controls" hidden><button type="button" id="cv-change" class="link-button">Change CV</button><button type="button" id="cv-filters-edit" class="link-button">Change location or filters</button></span></div>
+        <span id="cv-search-actions" class="controls" hidden><button type="button" id="cv-change" class="secondary cv-change-button"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Change CV</button><button type="button" id="cv-filters-edit" class="link-button">Change location or filters</button></span></div>
       <div id="cv-roles" class="cv-chips"></div>
       <details class="more-filters"><summary>Skills and level used for ranking</summary>
         <div id="cv-skills" class="cv-chips"></div>
@@ -846,11 +848,14 @@ function cvFilters() {
 }
 function syncCvArea(){
   const area=$("cv-area").value;
-  $("cv-cities").disabled=area==="country";
+  $("cv-cities").disabled=false;
   $("cv-cities").labels[0].textContent=area==="state"?"Region (optional)":"City (optional)";
-  $("cv-city-hint").textContent=area==="country"?"Searching the whole country.":area==="state"?"Up to three, separated by semicolons.":"Up to three, separated by semicolons.";
+  $("cv-city-hint").textContent=area==="country"?"Whole country selected. Type a city to narrow it.":area==="state"?"Up to three, separated by semicolons.":"Up to three, separated by semicolons.";
 }
 $("cv-area").onchange=syncCvArea;
+$("cv-cities").addEventListener("input",()=>{
+  if($("cv-cities").value.trim() && $("cv-area").value==="country"){$("cv-area").value="city";syncCvArea();}
+});
 function loadCvFilters(filters){
   $("cv-country").value=filters.country || country;
   $("cv-cities").value=(filters.cities || []).join("; ");
@@ -906,7 +911,7 @@ async function changeCvProfile(profile) {
 }
 $("cv-level").onchange=()=>changeCvProfile({...cvProfile.profile,level:$("cv-level").value});
 $("cv-change").onclick=()=>showCvSetup(true);
-$("cv-filters-edit").onclick=()=>showCvSetup(false);
+$("cv-filters-edit").onclick=()=>{showCvSetup(false);$("cv-more-filters").open=true;$("cv-cities").focus();};
 $("use-saved-cv").onclick=()=>{
   cvUseSaved=true;cvReading=null;clearCvUpload(cvInput);
   $("use-saved-cv").setAttribute("aria-pressed","true");
@@ -929,7 +934,7 @@ $("cv-search-form").onsubmit=async event=>{
     const data=await api("/api/jobs/cv-profile",input);
     cvProfile=data.search;cvTeaser=data.teaser;
     loadCvFilters(cvProfile.filters);
-    $("cv-search-form").hidden=true;
+    $("cv-file-step").hidden=true;
     renderCvChips();
     await readCvResults();
   }catch(error){$("cv-search-status").textContent=error.message;}
@@ -988,7 +993,7 @@ async function startCvMode() {
     if(!cvMode)return;
     if(cvProfile){
       loadCvFilters(cvProfile.filters);
-      $("cv-search-form").hidden=true;
+      $("cv-search-form").hidden=false;$("cv-file-step").hidden=true;
       renderCvChips();
       if(!showingSaved)await readCvResults();
     }

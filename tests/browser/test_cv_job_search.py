@@ -64,7 +64,9 @@ with worker() as (base, db), sync_playwright() as pw:
     assert len(seen) == 2
 
     page.reload()
-    expect(page.locator("#cv-search-form")).to_be_hidden()
+    # After a search the upload step hides, but country and city stay editable.
+    expect(page.locator("#cv-file-step")).to_be_hidden()
+    expect(page.get_by_label("City (optional)")).to_be_editable()
     expect(page.get_by_role("button", name="Change CV")).to_be_visible()
     expect(cards.first).to_contain_text(re.compile(r"Big Data Engineer|Analytics Engineer|Etl Developer", re.I))
     expect(cards.first).to_contain_text("90% match")

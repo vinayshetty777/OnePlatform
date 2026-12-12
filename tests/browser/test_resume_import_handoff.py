@@ -90,7 +90,7 @@ with worker() as (url, db), sync_playwright() as pw:
     page.locator("#missing").evaluate("e=>{for(let p=e.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
     page.locator("#missing").get_by_role("button",name="Python",exact=True).click()
     page.get_by_role("button",name="Draft selected rewrites",exact=True).click()
-    page.get_by_role("button",name="Add evidence",exact=True).click()
+    page.get_by_role("button",name="Add an example",exact=True).click()
     dest=page.get_by_label("Keyword destination")
     expect(dest).to_be_visible()
     project=next(option.get_attribute("value") for option in dest.locator("option").all() if "DATA QUALITY MONITOR" in option.inner_text().upper())
