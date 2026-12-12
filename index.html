@@ -955,8 +955,9 @@ async function readCvResults(after,followUp=false) {
   if(!followUp)cvFollowUps=0;
   loading=true;showingSaved=false;
   $("heading").textContent="Jobs matching your CV";
-  $("status").textContent=followUp?"Showing the first jobs. Still checking more sources…":after?"Finding more jobs…":"Searching Google Jobs and employer career boards…";
-  $("status").classList.add("search-progress");
+  $("status").textContent=followUp?"Checking a few more sources in the background. New jobs are added as they arrive.":after?"Finding more jobs…":"Searching Google Jobs and employer career boards…";
+  // Background follow-ups stay quiet: the jobs already shown can be read, sorted and opened meanwhile.
+  $("status").classList.toggle("search-progress",!followUp);
   $("cv-search-status").textContent="";
   render();
   try{
@@ -964,7 +965,7 @@ async function readCvResults(after,followUp=false) {
     if(version!==cvRequest)return;
     jobs.push(...data.jobs);cvNext=data.next;cvTotal=data.total;cvLocked=data.locked || 0;cvTeaser=data.teaser;cvPending=data.pending || 0;
     $("status").textContent=data.similar && cvTotal?"No exact matches. Showing similar jobs across the whole country.":
-      cvPending && cvNext?(cvTotal?"Showing the first jobs. Still checking more sources…":"Still checking more sources…"):cvTotal?"":
+      cvPending && cvNext?(cvTotal?"Checking a few more sources in the background. New jobs are added as they arrive.":"Still checking more sources…"):cvTotal?"":
       cvNext?"No matches yet. Press “Show more jobs” to keep searching.":"No matching jobs. Try “Last 30 days”, the whole country, or add another role.";
     $("coverage").textContent=[...(data.warnings || []),
       data.paidLimitReached?"Daily paid-search limit reached. Free sources and cached results remain available.":""].filter(Boolean).join(" ");

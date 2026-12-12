@@ -41,7 +41,7 @@ with worker() as (base, db), sync_playwright() as pw:
     cards = page.locator("#results article")
     # The first jobs show while the page is still asking for the rest, without a click.
     expect(cards).to_have_count(2)
-    expect(page.locator("#status")).to_contain_text("Still checking more sources")
+    expect(page.locator("#status")).to_contain_text("Checking a few more sources in the background")
     for _ in range(50):
         if held: break
         page.wait_for_timeout(100)
@@ -49,7 +49,7 @@ with worker() as (base, db), sync_playwright() as pw:
     route, jobs = held.pop()
     route.fulfill(json={"jobs": jobs, "total": 4, "providers": ["JSearch"], "warnings": [], "pending": 0, "next": None, "teaser": False})
     expect(cards).to_have_count(4)
-    expect(page.locator("#status")).not_to_contain_text("Still checking")
+    expect(page.locator("#status")).not_to_contain_text("Checking a few more")
     page.wait_for_timeout(500)
     assert len(calls) == 2, "no further automatic requests once nothing is pending"
     assert not errors, errors
