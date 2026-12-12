@@ -3266,7 +3266,11 @@ async function cvSearchApi(req,env,ctx,url,user,account){
     search=changed.search;
   }
   const started=Date.now();
+  // Pro searches answer within CV_SEARCH_DEADLINE_MS (default 8s) with the jobs found so far; slower sources
+  // finish in the background and the page fetches their jobs automatically right after.
+  const deadline=Number.parseInt(env.CV_SEARCH_DEADLINE_MS,10);
   const result=await runCvSearch({db:env.DB,key,search,filters,after:input.after,free:!pro,core:StudioCore,listingUrl:postingIdentity,
+    deadlineMs:pro?(Number.isFinite(deadline)?deadline:8000):0,waitUntil:promise=>{ctx?.waitUntil?.(promise);return promise;},
     fetchPage:async(position,options,free)=>{
       const target=new URL("/api/jobs",url);
       const isRegional=Object.hasOwn(employerFeeds,options.country);

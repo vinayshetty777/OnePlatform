@@ -941,7 +941,8 @@ $("cv-search-form").onsubmit=async event=>{
   finally{$("run-cv-search").disabled=false;$("use-saved-cv").disabled=false;}
 };
 let cvInFlight="";
-async function readCvResults(after) {
+let cvPending=0,cvFollowUps=0;
+async function readCvResults(after,followUp=false) {
   const signature=JSON.stringify([cvProfile?.filters,cvProfile?.profile?.titles,after || ""]);
   // The same search already running (a double click or a second trigger) is not sent again.
   if(loading && signature===cvInFlight)return;
@@ -951,17 +952,19 @@ async function readCvResults(after) {
     $("cv-search-status").textContent="Add a role to search for jobs.";return;
   }
   if(!after){jobs=[];cvNext=null;cvTotal=cvLocked=0;weaker=false;}
+  if(!followUp)cvFollowUps=0;
   loading=true;showingSaved=false;
   $("heading").textContent="Jobs matching your CV";
-  $("status").textContent=after?"Finding more jobs…":"Searching Google Jobs and employer career boards. This usually takes 20 to 40 seconds.";
+  $("status").textContent=followUp?"Showing the first jobs. Still checking more sources…":after?"Finding more jobs…":"Searching Google Jobs and employer career boards…";
   $("status").classList.add("search-progress");
   $("cv-search-status").textContent="";
   render();
   try{
     const data=await api("/api/jobs/from-cv",{filters:cvProfile.filters,...(after && {after})});
     if(version!==cvRequest)return;
-    jobs.push(...data.jobs);cvNext=data.next;cvTotal=data.total;cvLocked=data.locked || 0;cvTeaser=data.teaser;
-    $("status").textContent=data.similar && cvTotal?"No exact matches. Showing similar jobs across the whole country.":cvTotal?"":
+    jobs.push(...data.jobs);cvNext=data.next;cvTotal=data.total;cvLocked=data.locked || 0;cvTeaser=data.teaser;cvPending=data.pending || 0;
+    $("status").textContent=data.similar && cvTotal?"No exact matches. Showing similar jobs across the whole country.":
+      cvPending && cvNext?(cvTotal?"Showing the first jobs. Still checking more sources…":"Still checking more sources…"):cvTotal?"":
       cvNext?"No matches yet. Press “Show more jobs” to keep searching.":"No matching jobs. Try “Last 30 days”, the whole country, or add another role.";
     $("coverage").textContent=[...(data.warnings || []),
       data.paidLimitReached?"Daily paid-search limit reached. Free sources and cached results remain available.":""].filter(Boolean).join(" ");
@@ -979,7 +982,14 @@ async function readCvResults(after) {
     }
     $("status").textContent=error.message;
   }
-  finally{if(version===cvRequest){loading=false;$("status").classList.remove("search-progress");render();}}
+  finally{
+    if(version===cvRequest){
+      loading=false;
+      // Sources that missed the quick first answer finish in the background; fetch their jobs straight away.
+      if(cvPending && cvNext && cvFollowUps<8){cvFollowUps++;readCvResults(cvNext,true);return;}
+      $("status").classList.remove("search-progress");render();
+    }
+  }
 }
 async function startCvMode() {
   if(cvReady && cvProfile){renderCvChips();if(!showingSaved)await readCvResults();return;}

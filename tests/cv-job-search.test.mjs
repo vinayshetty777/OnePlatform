@@ -239,6 +239,33 @@ test("CV continuation stops at 60 and resumes the remainder of the same provider
   assert.equal((await runCvSearch({...runner,key:"different",after:first.next})).status,410);
 });
 
+test("a slow role misses the deadline, finishes in the background and is returned by the follow-up request",async t=>{
+  const {DB}=setup(t),key="deadline-fixture",built={cvHash:"hash",cvText:cv,profile:searchProfileFromCv(cv),updatedAt:1};
+  built.profile.titles=["Data Engineer","Analytics Engineer"];
+  const background=[];
+  let calls=0;
+  const listing=(role,i)=>({...job(),title:role,company:role+" "+i,location:"London",url:"https://example.invalid/"+role.replace(/ /g,"-")+"/"+i});
+  const runner={db:DB,key,search:built,filters:{country:"gb",cities:["London"]},free:false,deadlineMs:1700,
+    waitUntil:promise=>{background.push(promise);return promise;},
+    core:{jobMatch,cvSearchTitle,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},
+    fetchPage:async position=>{
+      calls++;
+      if(position.role==="Analytics Engineer")await new Promise(resolve=>setTimeout(resolve,2500));
+      return {jobs:Array.from({length:3},(_,i)=>listing(position.role,i)),providers:["Fixtures"]};
+    }};
+  const startedAt=Date.now();
+  const first=await runCvSearch(runner);
+  assert.ok(Date.now()-startedAt<2200,"the first answer waits only for the deadline");
+  assert.deepEqual(new Set(first.jobs.map(item=>item.title)),new Set(["Data Engineer"]));
+  assert.equal(first.pending,1);
+  assert.ok(first.next);
+  await Promise.all(background);
+  const second=await runCvSearch({...runner,after:first.next});
+  assert.deepEqual(new Set(second.jobs.map(item=>item.title)),new Set(["Analytics Engineer"]));
+  assert.equal(second.pending,0);
+  assert.equal(calls,2,"the stored background result is reused, not fetched again");
+});
+
 test("an empty CV search retries only the canonical title country-wide and keeps that scope on continuation",async t=>{
   const {DB}=setup(t);
   const profile=searchProfileFromCv(compoundTitleCv);
