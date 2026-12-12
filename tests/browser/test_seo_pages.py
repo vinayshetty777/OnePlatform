@@ -37,6 +37,8 @@ with worker() as (base, _), sync_playwright() as pw:
             assert page.locator("#faq details").count() >= 3
             assert page.locator("#templates a").first.is_visible()
             assert page.locator(".first-cover img").is_visible()
+            assert page.locator(".first-cover img, .static-templates img").evaluate_all(
+                "images=>images.length===4 && images.every(img=>img.alt.includes('résumé template'))")
     browser.close()
     assert not failures, failures
     print(f"{len(paths)} anonymous pages checked at 320, 390 and 1366 pixels without JavaScript.")

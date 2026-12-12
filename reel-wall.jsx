@@ -40,7 +40,7 @@ function Card({slot,reduced}) {
   const preload = useRef(priority && document.documentElement.classList.contains("entering")).current;
   return <a className="reel" draggable="false" href={templatePath(examples[i][0])}
     aria-label={describe(examples[i])} data-index={i} data-priority={priority || undefined}>
-    <img alt="" draggable="false" loading={priority || slot===0?"eager":"lazy"} fetchPriority={slot===0?"high":"low"} src={asset(i)+".jpg"} width="486" height="864"/>
+    <img alt={describe(examples[i])} draggable="false" loading={priority || slot===0?"eager":"lazy"} fetchPriority={slot===0?"high":"low"} src={asset(i)+".jpg"} width="486" height="864"/>
     <video muted playsInline loop preload={preload?"auto":"none"} aria-hidden="true"
       src={preload ? asset(i)+".mp4" : undefined}/>
   </a>;
@@ -55,10 +55,12 @@ function setExample(card,index) {
   video.pause();
   video.removeAttribute("src");
   video.load();
-  card.querySelector("img").src=asset(index)+".jpg";
+  const image=card.querySelector("img");
+  image.alt=describe(example);
+  image.src=asset(index)+".jpg";
   card.dataset.index=index;
   card.href=templatePath(example[0]);
-  card.setAttribute("aria-label",describe(example));
+  card.setAttribute("aria-label",image.alt);
 }
 
 // Both galleries start moving on their own. Reduced motion keeps the still
@@ -134,7 +136,7 @@ function Gallery({reduced,openSample,previewOpen}) {
       onPointerLeave={e=>{if(!e.currentTarget.hasPointerCapture(e.pointerId)) drag.current=null;}}>
       {designs.map(i=><a key={i} href={templatePath(examples[i][0])} draggable="false" aria-label={describe(examples[i])}
         onClick={e=>moved.current && e.detail ? e.preventDefault() : openSample(e,i)}>
-        <img loading="lazy" src={asset(i)+".jpg"} alt="" draggable="false" width="486" height="864"/>
+        <img loading="lazy" src={asset(i)+".jpg"} alt={describe(examples[i])} draggable="false" width="486" height="864"/>
         <span>{title(examples[i][0])} ↗</span>
       </a>)}
     </div>

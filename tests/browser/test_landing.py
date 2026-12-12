@@ -29,6 +29,11 @@ with sync_playwright() as p:
     check("split hero and tool shortcuts",page.locator(".showcase .op-ribbon").count()==1 and page.locator(".quick-tools a").count()==4)
     check("template stage beside headline",page.locator(".wall").bounding_box()["x"] >= page.locator("#landing-title").bounding_box()["x"]+page.locator("#landing-title").bounding_box()["width"])
     check("one set of sixteen links", page.locator("a.reel[aria-label]").count() == 16)
+    def check_covers():
+        assert page.locator("a.reel img, .design-wave a img").evaluate_all("""images =>
+            images.length > 16 && images.every(img => img.alt.includes('résumé template') &&
+                img.alt === img.closest('a').getAttribute('aria-label'))""")
+    check_covers()
     def first_x():
         return page.locator(".reel").first.bounding_box()["x"]
     initial_x=first_x()
@@ -51,6 +56,8 @@ with sync_playwright() as p:
     assert card.evaluate("link=>link.tabIndex===0")
     chosen=card.get_attribute("href")
     card.click()
+    check_covers()
+    expect(page.locator(".sample-dialog[open] img")).to_have_attribute("alt",card.locator("img").get_attribute("alt"))
     check("opens the selected design", page.locator(".sample-dialog[open] a").get_attribute("href") == chosen)
     page.keyboard.press("Escape")
     check("hero shows the exact title from the posting", page.locator("#hero-headline").inner_text() == "Senior Data Engineer (m/f/d)", page.locator("#hero-headline").inner_text())
