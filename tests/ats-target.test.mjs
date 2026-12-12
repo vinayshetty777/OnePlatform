@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseCv,markAgentTuned,isAgentTuned,displayedAtsReport,planAtsTarget,resumeText,renderResumeHtml,migrateResume,atsMissingEvidence,postingTitle} from "../studio-core.mjs";
-import {atsKeywordRewrite,atsKeywordRewrites,atsTargetRewrites,validAtsReview} from "../section-agent.mjs";
-import {atsFixes} from "../studio-core.mjs";
+import {createAtsReviewer,atsKeywordRewrite,atsKeywordRewrites,atsTargetRewrites,validAtsReview} from "../section-agent.mjs";
+import {atsFixes,placeAutomaticKeywords,assignedKeywordLines,restoreSelectedAtsTerms,expandAtsTerm,jobKeywords} from "../studio-core.mjs";
 
 test("matches abbreviations inside the evidenced block and restores declared domain skills",()=>{
   const cv="Casey Example\nData Analyst\nSummary\nBuilt SAP Global Trade Services reports.\nSkills\nDistribution, SQL";
@@ -275,4 +275,131 @@ test("selected ATS keywords can be verified together without dropping a covered 
       evidenceReviewed:true,edits:[{id:0,quote:units[0].source,text:candidate}]
     }),["python","terraform"]),[]);
   }
+});
+
+test("one requirement per chip, including parentheses and slash variants",()=>{
+  const text="Platform Engineer\nDein Profil\nErfahrung mit Kubernetes, Kafka und CI/CD.\nKenntnisse in Terraform (Infrastructure as Code).";
+  const terms=jobKeywords(text).map(row=>row.term);
+  assert.ok(terms.includes("terraform") && terms.includes("infrastructure as code"));
+  assert.deepEqual(terms.filter(k=>/ci[ /]cd/.test(k)),["ci/cd"]);
+  assert.ok(!terms.includes("terraform infrastructure as code"));
+});
+
+test("selected terms can be recovered in their own blocks without copying unrelated requirements",()=>{
+  const cv=sourceCv.replace("Built pipelines for 20 teams.","Built pipelines on GCP for 20 teams.");
+  const posting="Data Engineer\nRequirements: Google Cloud, SQL, Kafka, Terraform and Ansible.";
+  const doc=parseCv(cv);
+  doc.sections.find(s=>s.type==="skills").text="SQL";
+  const next=restoreSelectedAtsTerms(doc,posting,cv,["google cloud","kafka","ansible"]);
+  assert.match(next.sections.find(s=>s.type==="experience").items[0].bullets,/Google Cloud Platform \(GCP\) for 20 teams/);
+  assert.equal(next.sections.find(s=>s.type==="skills").text,"SQL, Kafka");
+  assert.doesNotMatch(resumeText(next),/Ansible|Terraform/);
+  assert.doesNotMatch(resumeText(doc),/Google Cloud|Kafka/);
+  for(const line of ["No experience with GCP data pipelines.","GCP documentation for clinical trials.","Interested in learning GCP.","Read https://example.invalid/GCP/cloud"]){
+    assert.equal(expandAtsTerm(line,"google cloud"),line);
+  }
+});
+
+test("a failed batch cannot discard earlier or later independently verified ATS rewrites",async()=>{
+  const doc=fixture();
+  const role=doc.sections.find(s=>s.type==="experience").items[0];
+  role.bullets=Array.from({length:28},(_,index)=>"Built dashboards to track sales across "+(index+1)+" regions.").join("\n");
+  const posting="Data Engineer\nRequirements: sales dashboards, SQL and Python.";
+  const report=displayedAtsReport(doc,posting,options);
+  let count=0;
+  const reviewer=createAtsReviewer(async input=>{
+    if(++count===2)throw Object.assign(Error("busy"),{status:503});
+    const unit=input.units.find(u=>u.source.startsWith("Built dashboards"));
+    return {evidenceReviewed:true,edits:[{id:unit.id,text:unit.source.replace("dashboards to track sales","sales dashboards"),quote:unit.source}]};
+  });
+  const fixes=await atsTargetRewrites(doc,posting,92,report,reviewer.request,{includeAll:true});
+  assert.equal(count,3);
+  assert.equal(fixes.length,2);
+  assert.deepEqual(reviewer.stats,{local:1,reviewed:2});
+  const result=fixes.reduce((current,fix)=>fix.apply(current),doc);
+  assert.equal(resumeText(result).match(/sales dashboards/g).length,2);
+  assert.equal(resumeText(result).match(/dashboards to track sales/g).length,26);
+});
+
+test("timeouts, malformed results and limits use CV checks without weakening access control",async()=>{
+  for(const send of [async()=>({}),async()=>({edits:[null]}),async()=>({edits:[{id:0,text:42}]}),
+      async()=>{throw new DOMException("timeout","TimeoutError");},
+      async()=>({unavailable:true,edits:[{id:0,text:"Added a certification"}]})]){
+    const agent=createAtsReviewer(send);
+    assert.deepEqual((await agent.request({kind:"ats_review"})).edits,[]);
+    assert.equal(agent.stats.local,1);
+  }
+  let calls=0;
+  const busy=createAtsReviewer(async()=>{calls++;throw Object.assign(Error(),{status:429});});
+  await busy.request({kind:"ats_review"});
+  await busy.request({kind:"ats_review"});
+  assert.equal(calls,1);
+  for(const status of [401,402,403,409]){
+    const denied=createAtsReviewer(async()=>{throw Object.assign(Error(),{status});});
+    await assert.rejects(denied.request({kind:"ats_review"}),{status});
+  }
+});
+
+test("a section choice authorizes only the selected keyword, preserving the original actions and results",async()=>{
+  const source="Maintained infrastructure modules across 3 environments.";
+  const units=[{type:"experience",field:"bullets",heading:"Experience",source,context:"Infrastructure Engineer"}];
+  const job="Infrastructure Engineer\nRequirements: Terraform, Jenkins.";
+  const rewrite="Maintained infrastructure modules with Terraform across 3 environments.";
+  const draft=(text,assigned,quote=source)=>atsKeywordRewrites(units,job,["terraform"],"en",async request=>{
+    assert.equal(Boolean(request.assigned),assigned);
+    assert.ok(validAtsReview(request));
+    assert.equal(request.units[0].source,source);
+    assert.equal(Boolean(validAtsReview({...request,assigned:true,focusKeyword:undefined})),false);
+    assert.equal(validAtsReview({...request,assigned:true,units:[...request.units,{...request.units[0],id:1,type:"projects"}]}),false);
+    return {evidenceReviewed:true,edits:[{id:0,text,quote}]};
+  },["jenkins"],{assigned});
+  assert.deepEqual(await draft(rewrite,true),[{id:0,text:rewrite,quote:source}]);
+  assert.deepEqual(await draft(rewrite,false),[]);
+  assert.deepEqual(await draft(rewrite,true,"Terraform"),[]);
+  for(const text of [rewrite.replace("3","8"),rewrite.replace("Maintained","Led"),
+    rewrite.replace("Terraform","Terraform and Jenkins"),rewrite.replace("Terraform","Terraform and Python")]){
+    assert.deepEqual(await draft(text,true),[]);
+  }
+});
+
+test("local keyword placement works inside existing lines, respects scope, and keeps list formatting",()=>{
+  const job="Cloud Engineer\nReporting on GCP. Terraform (Infrastructure as Code) and Python.";
+  const rows=["Built pipelines on GCP for daily reports.","Maintained Infrastructure as Code modules across 3 environments."].map(source=>({source,type:"experience"}));
+  const result=assignedKeywordLines(rows,["terraform"],job,"en");
+  assert.deepEqual(result,[{row:rows[1],text:"Maintained Infrastructure as Code modules with Terraform across 3 environments."}]);
+  assert.equal(assignedKeywordLines([{type:"projects",source:"Built a dashboard to track weekly reporting errors."}],["python"],job,"en")[0].text,
+    "Built a dashboard with Python to track weekly reporting errors.");
+  assert.equal(assignedKeywordLines([{type:"skills",source:"SQL | R"}],["terraform","python"],job,"en")[0].text,"SQL | R | Terraform | Python");
+  assert.equal(assignedKeywordLines([{type:"experience",source:"Erstellung von Berichten"}],["python"],job,"de")[0].text,"Erstellung von Berichten mit Python");
+  assert.equal(assignedKeywordLines([{type:"experience",source:"Berichte erstellt",experienceStyle:"participle"}],["python"],job,"de")[0].text,"Mit Python Berichte erstellt");
+  assert.deepEqual(assignedKeywordLines([],["terraform"],job,"en"),[]);
+});
+
+test("a posting alone cannot add an audience, even with an affirmative model verdict",async()=>{
+  const source="Checked data quality and documented errors.";
+  const units=[{type:"experience",field:"bullets",heading:"Experience",source,context:"Analyst"}];
+  const job="Data Analyst\nRequirements: Sales and Marketing.";
+  const edit={id:0,text:"Checked data quality and documented errors for Sales.",quote:source};
+  const propose=async()=>({evidenceReviewed:true,edits:[edit]});
+  assert.deepEqual(await atsKeywordRewrites(units,job,["sales"],"en",propose),[]);
+  assert.deepEqual(await atsKeywordRewrites(units,job,["sales"],"en",propose,[],{assigned:true}),[edit]);
+});
+
+test("Automatic places only selected terms, keeping tools out of job history and avoiding compound duplicates",()=>{
+  const job="Cloud Engineer\nRequirements: Terraform (Infrastructure as Code), Python, Looker, Marketing, AWS, ISTQB.";
+  const doc=parseCv("Taylor Example\nCloud Engineer\nSummary\nBuilt pipelines.\nExperience\nEngineer, Employer\n2021 - 2024\n• Built release tooling.\nSkills\nSQL, Python");
+  const original=structuredClone(doc);
+  const selected=["terraform","infrastructure as code","looker","marketing","istqb"];
+  const {doc:draft,skills,goals}=placeAutomaticKeywords(doc,job,selected);
+  assert.deepEqual(doc,original);
+  assert.deepEqual(skills,["Terraform","Infrastructure as Code","Looker"]);
+  assert.deepEqual(goals,["Marketing","ISTQB"]);
+  assert.match(draft.summary,/^Built pipelines\. Interested in roles focused on Marketing and ISTQB\./);
+  assert.deepEqual(draft.sections.filter(s=>s.type==="experience"),doc.sections.filter(s=>s.type==="experience"));
+  assert.match(draft.sections.find(s=>s.type==="skills").text,/Terraform \(Infrastructure as Code\)/);
+  assert.doesNotMatch(resumeText(draft),/AWS/);
+  const report=displayedAtsReport(draft,job);
+  assert.ok(!report.keywords.some(k=>k.term==="terraform infrastructure as code"));
+  assert.ok(selected.every(term=>report.keywords.some(k=>k.term===term && k.inResume)));
+  assert.equal(resumeText(placeAutomaticKeywords(draft,job,selected).doc),resumeText(draft));
 });

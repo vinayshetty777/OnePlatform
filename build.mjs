@@ -24,7 +24,7 @@ const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8"))
 const coreExports = ["SECTION_TYPES","RESUME_TEMPLATES","coverReference","jobStrengths","postingCompany","postingTitle","translateDoc","emptyResume","atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
 // Stop the build if the Worker calls a shared function that is not in the list above (it would fail at run time).
 coreExports.push("searchProfileFromCv","cvSearchTitle","jobMatch","jobMatchLevel","sameJobKey","cleanCvText");
-coreExports.push("cleanCoverTitle","buildResume","cvContactLocation","previousApplicationTargets","emptyCover","coverBlocks","postingAddress","jobKeywords","withinJobSearchWindow");
+coreExports.push("cvListingMatcher","renderResumeHtml","cleanCoverTitle","buildResume","cvContactLocation","previousApplicationTargets","emptyCover","coverBlocks","postingAddress","jobKeywords","withinJobSearchWindow");
 const notBundled = [...new Set([...workerSource.matchAll(/StudioCore\.([A-Za-z_$][\w$]*)/g)].map(m => m[1]))].filter(name => !coreExports.includes(name));
 if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions missing from coreExports in build.mjs: " + notBundled.join(", "));
 const source = ['import {detectLanguage,baseLanguage,stopWordsFor,keywordSegments,keywordNoise,localizedHeading,dateRange,singleDate,currentRole,marketDocumentDefaults,formatCvDate,cvDateParts,localizedSection,languageRule,normalizeExperienceSummary,removeSummaryPronoun,regionalEnglish,styleGuidance} from "./global-language.mjs";',"const StudioCore = (() => {", coreSource, "return {" + coreExports.join(", ") + "};", "})();", workerSource].join(String.fromCharCode(10));
@@ -33,6 +33,8 @@ const brandMark = await readFile(new URL("brand-mark.svg", root), "utf8");
 const {cvUpload}=await import("./cv-upload.mjs");
 const menu = (await readFile(new URL("platform-menu.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
 const cityField = await readFile(new URL("city-picker.html",root),"utf8");
+const motionAssets='<link rel="stylesheet" href="/cv-assets/platform-motion.css"><script defer src="/cv-assets/platform-motion.js"></script>';
+const theme = page => page.replace("</head>",'<link rel="stylesheet" href="/cv-assets/platform-theme.css">'+motionAssets+'</head>');
 async function toolPage(file) {
   let html = await readFile(new URL(file, root), "utf8");
   if(html.includes("__CV_UPLOAD_") || file==="tool-overview.html"){
@@ -41,16 +43,20 @@ async function toolPage(file) {
   }
   if(html.includes("__CITY_PICKER__"))html=html.replace("__CITY_PICKER__",()=>cityField)
     .replace("</head>",'<link rel="stylesheet" href="/cv-assets/city-picker.css"></head>');
-  return html.replace("__DOCUMENT_LANGUAGES__",()=>languageOptions).replaceAll("__POSTING_LIMIT__",String(POSTING_LIMIT)).replace("__PLATFORM_MENU__", () => menu);
+  if(!html.includes("</head>"))throw Error("Missing theme insertion point in "+file);
+  return theme(html).replace("__DOCUMENT_LANGUAGES__",()=>languageOptions).replaceAll("__POSTING_LIMIT__",String(POSTING_LIMIT)).replace("__PLATFORM_MENU__", () => menu);
 }
 const page = await toolPage("index.html");
 const profile = await toolPage("profile.html");
 const freeAts=await toolPage("ats-free.html"), plans=await toolPage("plans.html");
-const motionAssets='<link rel="stylesheet" href="/cv-assets/platform-motion.css"><script defer src="/cv-assets/platform-motion.js"></script>';
-const toolOverview=(await toolPage("tool-overview.html")).replace("</head>",'<link rel="stylesheet" href="/cv-assets/platform-theme.css">'+motionAssets+'</head>');
+const toolOverview=await toolPage("tool-overview.html");
 const home = await toolPage("home.html");
 const landing = (await readFile(new URL("landing.html", root), "utf8")).replaceAll("__BRAND_MARK__", () => brandMark).replace("</head>",motionAssets+"</head>");
-const welcome = await readFile(new URL("welcome.html", root), "utf8");
+// Authentication pages use a strict CSP. Keep their styles inline and use system fonts.
+const accountStyles = (await readFile(new URL("platform-theme.css",root),"utf8")).replace(/^@font-face.*$/gm,"");
+const welcome = (await readFile(new URL("welcome.html", root), "utf8"))
+  .replace("__BRAND_MARK__",()=>brandMark)
+  .replace("</head>",()=>"<style>"+accountStyles+"</style></head>");
 const cv = await toolPage("cv.html");
 const resumeBuilderPage = await toolPage("resume-builder.html");
 const coverLetterPage = await toolPage("cover-letter.html");
@@ -86,6 +92,8 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "certificate-images.mjs":"certificate-images.mjs",
   "cover-letter.js": "cover-letter.mjs",
   "job-geo.js": "job-geo.mjs",
+  "job-ranking.js": "job-ranking.mjs",
+  "job-search.css": "job-search.css",
   "countries.mjs": "countries.mjs",
   "city-picker.js": "city-picker.mjs",
   "city-picker.css": "city-picker.css",
@@ -178,7 +186,7 @@ await writeFile(new URL("dist/server/index.js",root),[
   'export default withLinkPreviews(application);',
 ].join("\n"));
 await writeFile(new URL("dist/server/application.mjs", root),
-  source + "\nconst SUPPORT_PAGE="+JSON.stringify(await toolPage("support.html"))+";\nconst PRIVACY_DE="+JSON.stringify(await readFile(new URL("privacy-de.html",root),"utf8"))+";const PRIVACY_EN="+JSON.stringify(await readFile(new URL("privacy-en.html",root),"utf8"))+";\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
+  source + "\nconst APPLICATIONS_PAGE="+JSON.stringify(await toolPage("applications.html"))+";\nconst SUPPORT_PAGE="+JSON.stringify(await toolPage("support.html"))+";\nconst PRIVACY_DE="+JSON.stringify(await readFile(new URL("privacy-de.html",root),"utf8"))+";const PRIVACY_EN="+JSON.stringify(await readFile(new URL("privacy-en.html",root),"utf8"))+";\nconst FREE_ATS_PAGE="+JSON.stringify(freeAts)+";const PLANS_PAGE="+JSON.stringify(plans)+";\n" + auth + "\nconst PAGE = " + JSON.stringify(page) + ";\nconst HOME_PAGE = " + JSON.stringify(home) + ";\nconst PROFILE_PAGE = " + JSON.stringify(profile) + ";\nconst LANDING_PAGE = " + JSON.stringify(landing) + ";\nconst WELCOME = " + JSON.stringify(welcome) +
   ";\nconst TOOL_OVERVIEW_PAGE = " + JSON.stringify(toolOverview) + ";\nconst CV_PAGE = " + JSON.stringify(cv) + ";\nconst RESUME_BUILDER_PAGE = " + JSON.stringify(resumeBuilderPage) +
   ";\nconst COVER_LETTER_PAGE = " + JSON.stringify(coverLetterPage) + ";\nconst INTERVIEW_PREP_PAGE = " + JSON.stringify(interviewPrepPage) + ";\nconst ATS_CHECKER_PAGE = " + JSON.stringify(atsCheckerPage) +
   ";\nconst COPILOT_PRIVACY_PAGE = " + JSON.stringify(copilotPrivacyPage) +

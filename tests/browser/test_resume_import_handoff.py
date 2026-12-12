@@ -35,9 +35,9 @@ with worker() as (url, db), sync_playwright() as pw:
                 "blocks":[{"line":lines.index("Outreach"),"type":"custom","heading":True}],
                 "skills":[{"line":lines.index(cv[6]),"text":"SQL"}],"additional":[]}})
         elif body["kind"]=="ats_review" and body.get("focusKeyword")=="python":
-            evidence="Used Python to inspect the dashboard output."
-            edits=[{"id":unit["id"],"quote":evidence,"text":"Inspected dashboard output with Python."}
-                   for unit in body["units"] if unit["source"]==evidence]
+            assert body.get("assigned") and all(u["type"]=="projects" for u in body["units"])
+            edits=[{"id":unit["id"],"quote":unit["source"],"text":"Built a dashboard with Python to identify reporting errors for the finance team."}
+                   for unit in body["units"] if "Built a dashboard" in unit["source"]]
             route.fulfill(json={"edits":edits,"evidenceReviewed":True})
         elif body["kind"]=="cover_block":
             route.fulfill(json={"text":"I built weekly SQL reports and tested the reporting pipeline."})
@@ -89,40 +89,38 @@ with worker() as (url, db), sync_playwright() as pw:
     page.get_by_role("tab",name="Review").click()
     page.locator("#missing").evaluate("e=>{for(let p=e.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
     page.locator("#missing").get_by_role("button",name="Python",exact=True).click()
-    page.get_by_role("button",name="Draft selected rewrites",exact=True).click()
-    page.get_by_role("button",name="Add evidence",exact=True).click()
-    dest=page.get_by_label("Keyword destination")
+    page.locator("#ats-placement-options summary").click()
+    dest=page.get_by_label("Section for Python")
     expect(dest).to_be_visible()
     project=next(option.get_attribute("value") for option in dest.locator("option").all() if "DATA QUALITY MONITOR" in option.inner_text().upper())
     dest.select_option(project)
-    expect(sheet).not_to_contain_text("Python")
-    page.get_by_label("Your evidence",exact=True).fill("Python")
-    page.get_by_role("button",name="Draft rewrite",exact=True).click()
-    expect(page.locator("#ats-keyword-editor")).to_contain_text("Describe what you did")
-    page.get_by_label("Your evidence",exact=True).fill("Used Python to inspect the dashboard output.")
-    page.get_by_role("button",name="Draft rewrite",exact=True).click()
-    expect(page.locator("#ats-keyword-editor")).to_contain_text("Inspected dashboard output with Python.")
-    expect(sheet).not_to_contain_text("Python")
+    expect(page.locator("#ats-keywords textarea")).to_have_count(0)
+    page.get_by_role("button",name="Draft selected rewrites",exact=True).click()
+    expect(page.locator("#ats-keyword-editor")).to_contain_text("Built a dashboard with Python to identify reporting errors for the finance team.")
+    expect(page.locator("#ats-keyword-editor")).not_to_contain_text("local CV checks")
+    expect(sheet).to_contain_text("Built a dashboard with Python to identify reporting errors for the finance team.")
+    expect(page.locator("#keyword-preview-bar")).to_be_visible()
     page.get_by_role("button",name="Apply rewrite",exact=True).click()
-    expect(sheet).to_contain_text("Inspected dashboard output with Python.")
+    expect(page.locator("#keyword-preview-bar")).to_be_hidden()
+    expect(sheet).to_contain_text("Built a dashboard with Python to identify reporting errors for the finance team.")
     toggle = page.locator(".op-menu-toggle")
     if toggle.is_visible():
         toggle.click()
     page.locator('.op-header a[href="/cover-letter"]').click()
-    expect(page.locator("#cv-text")).to_have_value(re.compile("Inspected dashboard output with Python"))
+    expect(page.locator("#cv-text")).to_have_value(re.compile("Built a dashboard with Python"))
     assert page.locator("#job").input_value()==job
     assert "Renée M." in page.locator("#cv-text").input_value()
     assert page.get_by_label("Company address (optional)").input_value()=="Marktstraße 18, 10115 Berlin"
     page.locator("#generate").evaluate("b=>b.closest('details').open=true")
     page.locator("#generate").click()
     expect(page.locator("#draft-status")).to_contain_text("ready",timeout=30000)
-    assert any(r["kind"]=="cover_letter" and r["job"]==job and "Inspected dashboard output with Python" in r["profile"] for r in requests)
+    assert any(r["kind"]=="cover_letter" and r["job"]==job and "Built a dashboard with Python" in r["profile"] for r in requests)
     expect(page.locator("#sheet")).to_contain_text("Marktstraße 18")
     other_device=browser.new_context()
     sign_in(other_device,url,db,"mapping-user")
     returning=other_device.new_page()
     returning.goto(url+"/cover-letter")
-    expect(returning.locator("#cv-text")).to_have_value(re.compile("Inspected dashboard output with Python"))
+    expect(returning.locator("#cv-text")).to_have_value(re.compile("Built a dashboard with Python"))
     assert returning.locator("#job").input_value()==job
     other_device.close()
     sign_in(ctx,url,db,"another-user"); subscribe(db,"another-user")

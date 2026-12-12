@@ -125,6 +125,8 @@ with worker() as (base, db), sync_playwright() as pw:
         word = normalized(" ".join("".join(p.itertext()) for p in xml.findall(".//{*}p")))
         relations = archive.read("word/_rels/document.xml.rels").decode()
         assert "https://www.linkedin.com/in/mohan-example" in relations
+    if not page.locator("#download-pdf").is_visible():
+        page.locator("#download-menu").click()
     with page.expect_download() as downloaded:
         page.locator("#download-pdf").click()
     raw_pdf=Path(downloaded.value.path()).read_bytes()

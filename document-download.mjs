@@ -1,32 +1,25 @@
 import {searchablePdf} from "/cv-assets/unicode-pdf.mjs";
-import {paginate} from "/cv-assets/cv-pages.js";
-const pdfLibraries=new Map();
-function loadPdfLibrary(name){
-  if(!pdfLibraries.has(name)){
-    const loaded=new Promise((resolve,reject)=>{
-      const script=document.createElement("script");
-      script.src="/cv-assets/"+name+".js";
-      script.onload=resolve;
-      script.onerror=()=>reject(Error("Could not load the PDF tools. Try again."));
-      document.head.append(script);
-    }).catch(error=>{pdfLibraries.delete(name);throw error;});
-    pdfLibraries.set(name,loaded);
-  }
-  return pdfLibraries.get(name);
+import {paginate,loadPdfLibrary,capturePdfPage} from "/cv-assets/cv-pages.js";
+export async function requireProExport(){
+  const response=await fetch("/api/plan",{cache:"no-store"});
+  if(!response.ok || (await response.json()).plan!=="pro")
+    throw Error("Downloads require an active Pro pass. Sign in or renew your pass to download.");
 }
 export async function downloadDocumentPdf(markup,paper,title){
+  await requireProExport();
   const frame=document.createElement("iframe");
   frame.className="length-measure";frame.setAttribute("aria-hidden","true");document.body.append(frame);
   try{
-    await Promise.all([loadPdfLibrary("jspdf"),loadPdfLibrary("pdf-lib"),loadPdfLibrary("html2canvas"),paginate(frame,markup,paper,title)]);
+    await Promise.all([loadPdfLibrary("jspdf"),loadPdfLibrary("pdf-lib"),paginate(frame,markup,paper,title)]);
     const pdf=new window.jspdf.jsPDF({unit:"pt",format:paper==="letter"?"letter":"a4",compress:true});
     const textPages=[];
     const pages=[...frame.contentDocument.querySelectorAll(".pagedjs_page")];
+    if(!pages.length)throw Error("No pages were generated.");
     const w=pdf.internal.pageSize.getWidth(),height=pdf.internal.pageSize.getHeight();
     for(const [index,page] of pages.entries()){
       if(index)pdf.addPage();
       const bounds=page.getBoundingClientRect(),scale=w/bounds.width;
-      const canvas=await window.html2canvas(page,{backgroundColor:"#ffffff",scale:2,logging:false});
+      const canvas=await capturePdfPage(page,{scale:3});
       pdf.addImage(canvas,"PNG",0,0,w,height);
       canvas.width=0;
       const lines=[];textPages.push(lines);

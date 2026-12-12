@@ -95,4 +95,30 @@
 #preview-message:not(:empty){margin-top:.75rem}
 @media(max-width:780px){.free-preview-layout{grid-template-columns:1fr}}
 @media(max-width:640px){.guide-switch span{min-height:44px}}
-#free-result:not(:empty){background:white;padding:clamp(1rem,4vw,3rem);margin-block:1rem;overflow-wrap:anywhere}
+
+/* The actual print pages have their own palette, independent of the guide. */
+.guide-page main:has(.has-preview),.tool-guide:has(.has-preview){filter:none}
+.has-preview~.guide-billing{filter:grayscale(1)}
+.free-preview-layout.has-preview{display:block;max-width:870px;margin:auto}
+.has-preview .guide-hero{display:none}
+.has-preview .free-preview-form{padding:0;border:0;background:transparent}
+.has-preview h1{font:600 clamp(1.7rem,4vw,2.4rem)/1.15 Inter,Arial,sans-serif;letter-spacing:-.05em;scroll-margin-top:6rem;margin:0}
+.has-preview #preview-message{font-size:.92rem;color:#555;margin:.45rem 0 1.15rem}
+.preview-measure{position:fixed;left:-200vw;top:0;width:216mm;height:300mm;visibility:hidden;pointer-events:none;border:0}
+#free-result{background:#e8e8e8;border:1px solid #ddd;border-radius:16px}
+.preview-tools,.preview-pages{display:flex;align-items:center;gap:12px}
+.preview-tools{padding:12px;background:white;border-radius:16px 16px 0 0;border-bottom:1px solid #ddd;font-size:.88rem;flex-wrap:wrap}
+.preview-pages{gap:8px;font-variant-numeric:tabular-nums;font-weight:550}
+.preview-tools :is(button,select),#preview-retry{cursor:pointer;min-height:44px;background:white;border:1px solid #ccc;border-radius:9px;color:#151515;font:inherit;padding:0 10px}
+.preview-pages button{width:44px;font:24px/1 Arial}
+.preview-pages button:disabled{color:#aaa;cursor:default;border-color:#eee}
+.preview-tools :is(button:enabled,select):hover,#preview-retry:hover{background:#eee}
+.preview-tools #preview-upgrade:not([hidden]){background:#151515;border-radius:24px;margin-left:auto;line-height:1.5;text-align:center;min-height:44px}
+.preview-tools #preview-upgrade:hover{background:#393939}
+#preview-viewport{padding:clamp(7px,2vw,28px);overflow:auto;border-radius:0 0 16px 16px;overscroll-behavior-x:contain}
+#preview-viewport canvas{display:block;width:var(--zoom,100%);height:auto;box-shadow:0 3px 12px #0001;user-select:none;-webkit-touch-callout:none}
+@media(max-width:640px){
+  .preview-tools{justify-content:space-between;padding:9px;gap:8px}
+  .preview-tools #preview-upgrade:not([hidden]){width:100%;margin:0}
+}
+@media print{#free-result,.preview-measure{display:none!important}}

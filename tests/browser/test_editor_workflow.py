@@ -38,7 +38,10 @@ def portrait_pdf(path, photo=True):
 
 
 def open_fold(page,id):
-    page.locator("#"+id+" > summary").click()
+    fold=page.locator("#"+id)
+    fold.wait_for()
+    if not fold.evaluate("e=>e.open"):
+        fold.locator(":scope > summary").click()
 
 
 def paste(page,id,value):
@@ -69,12 +72,14 @@ with TemporaryDirectory() as tmp,worker() as (url,db),sync_playwright() as pw:
     assert buttons.all_text_contents()==["Second posting",JOB.replace("\n"," "),"Third posting"]
     buttons.nth(1).click()
     expect(page.locator("#build-job")).to_have_value(JOB)
+    open_fold(page,"build-options")
     page.locator("#build-ai").uncheck()
     page.locator("#build").click()
     image=page.locator("#sheet img.resume-portrait")
     expect(image).to_have_count(1,timeout=45000)
     assert image.evaluate("el=>el.complete && el.naturalWidth===192")
     expect(page.locator("#sheet h1")).to_contain_text("Alex Chen",ignore_case=True)
+    page.locator("#download-menu").click()
     with page.expect_download() as downloaded:page.locator("#download-docx").click()
     word=Path(tmp,"export.docx");downloaded.value.save_as(word)
     with ZipFile(word) as archive:
@@ -144,10 +149,12 @@ with TemporaryDirectory() as tmp,worker() as (url,db),sync_playwright() as pw:
     expect(page.locator("#checks")).to_be_visible()
     plain=Path(tmp,"plain.pdf");portrait_pdf(plain,False)
     page.goto(url+"/resume-builder")
-    page.get_by_role("button",name="Write my résumé").click()
+    page.get_by_label("Full name",exact=True).click()
     expect(page.locator("#contact-panel input").first).to_be_focused()
     page.get_by_role("tab",name="Set up").click()
     open_fold(page,"build-panel")
+    open_fold(page,"build-options")
+    page.locator("#build-source").select_option("cv")
     page.locator("#cv-file").set_input_files(plain)
     expect(page.locator("#build-status")).to_contain_text("CV imported.")
     assert page.locator("#example-sheet .resume-portrait").count()==0

@@ -51,13 +51,30 @@ form input:focus,form select:focus{border-color:#175c48;box-shadow:0 0 0 3px #14
 .card a:not(.primary,.secondary,.tool-menu a){color:#174e3c;font-weight:650;text-decoration:underline;text-underline-offset:.2em}
 .card a:not(.primary,.secondary,.tool-menu a):hover{color:#092e22;text-decoration-thickness:2px}
 </style>
+<style>
+  .shell .intro h1 a{display:flex;flex-direction:column;align-items:flex-start;gap:.32em;width:fit-content}
+  .shell .intro .op-symbol{width:.76em;height:auto;flex:none}
+  .shell .intro h1 a:hover{text-decoration:none}
+  body .shell .card a:not(.primary,.secondary,.tool-menu a){color:#191919}
+  body .shell .card .primary{border-color:#111}
+  .shell .card .detail,.shell .card .hint{color:#555}
+  body .shell .intro h1{letter-spacing:-.055em}
+  body .shell .card form ~ p{font-size:.91rem;margin:14px 0 0}
+  .shell .card form ~ p a{display:inline-block}
+  .shell .card form ~ p a[href="/forgot-password"]{margin:2px 0}
+  .shell .card :focus-visible{outline:2px solid #222;outline-offset:3px}
+  @media(max-width:720px){
+    body .shell .intro h1 a{flex-direction:row;align-items:center;font-size:clamp(26px,8.5vw,36px);letter-spacing:-.06em;gap:.28em}
+    .shell .intro h1 .op-symbol{width:.88em;margin-top:-.15em}
+  }
+</style>
 </head>
 <body>
 <main>
   <div class="shell">
     <header class="intro">
       
-      <h1><a href="/" aria-label="One Platform home">One Platform</a></h1>
+      <h1><a href="/" aria-label="One Platform home">__BRAND_MARK__<span>One Platform</span></a></h1>
       <p>Search jobs, tailor your résumé, and prepare your cover letter.</p>
     </header>
     <section class="card">__ACCOUNT_CONTENT__</section>

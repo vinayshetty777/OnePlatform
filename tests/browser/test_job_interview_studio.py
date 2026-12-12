@@ -27,6 +27,7 @@ with worker() as (base,db),sync_playwright() as pw:
     page.goto(base+"/germany?role=data")
     expect(page.locator("#listing-trends")).to_be_visible()
     expect(page.locator("#activity-roles a")).to_have_text("Data Engineer · 2 recent (+1)")
+    page.locator("#toggle-filters").click()
     page.locator("#company").select_option("Microsoft")
     expect(page.locator("#results .job")).to_have_count(1)
     expect(page.locator("#activity-title")).to_contain_text("Recently posted")

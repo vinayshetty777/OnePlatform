@@ -19,6 +19,26 @@ test("Berlin data-engineering titles match across case, seniority, tags, punctua
   assert.ok(searchMatcher(["quality","assurance","engineer"])({title:"Sr. Test Automation Engineer - Python"})>0);
 });
 
+test("product slashes stay inside a role while separate occupations remain separate",async()=>{
+  const {searchMatcher,variantsFor}=await import("../dist/server/index.js");
+  const variants=await variantsFor("SAP S/4Hana Consultant","DE",{onJobMatch(){}});
+  assert.ok(variants.some(s=>s.includes("Berater")));
+  const exact=searchMatcher(["sap","s","4hana","consultant"],[]);
+  for(const title of ["SAP S/4HANA Consultant","Senior Consultant SAP S/4 HANA FI/CO (w/m/d)",
+      "Consultant SAP S4HANA Cloud","SAP S/4HANA PP/DS Consultant","Berater SAP S/4HANA",
+      "SAP Inhouse Consultant SD / S/4HANA (m/w/d)","SAP-Beraterin S4 HANA"]){
+    assert.ok(exact({title})>=2,title);
+  }
+  const related=searchMatcher(["sap","s","4hana","consultant"],variants);
+  assert.ok(related({title:"Inhouse-Berater S/4HANA (m/w/d)"}));
+  assert.equal(exact({title:"S/4HANA Consultant"}),0);
+  for(const title of ["SAP S/4HANA Developer","SAP Basis Consultant","Marketing Consultant","SAP S/4HANA Developer / Business Consultant"]){
+    assert.equal(related({title}),0,title);
+  }
+  assert.ok(searchMatcher(["ci","cd","engineer"],[])({title:"CI/CD Engineer"}));
+  assert.equal(searchMatcher(["data","engineer"],[])({title:"Asset Data Manager / EPCI Project Engineer"}),0);
+});
+
 test("search uses the known publication date, then the update date, and shows undated jobs",async()=>{
   const {withinJobSearchWindow,withinPostingWindow}=await import("../studio-core.mjs");
   const now=Date.parse("2026-12-10T12:00:00Z");

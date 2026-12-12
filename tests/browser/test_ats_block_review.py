@@ -5,10 +5,10 @@ from playwright.sync_api import expect, sync_playwright
 
 
 live = "--live" in sys.argv
-job = "Reporting Analyst\nPrepare and validate sales reports and dashboards for monthly reporting."
-original = ["I build reports in order to support sales.", "Tested dashboards in order to validate revenue."]
-shorter = ["I build reports to support sales.", "Tested dashboards to validate revenue."]
-alternate = ["To support sales, I build reports.", "To validate revenue, I tested dashboards."]
+job = "Reporting Analyst\nRequirements: sales reports, revenue dashboards."
+original = ["I prepared reports for sales each month.", "Tested dashboards showing revenue each quarter."]
+shorter = ["Prepared sales reports each month.", "Tested revenue dashboards each quarter."]
+alternate = ["Prepared reports for sales each month.", "Tested dashboards showing revenue each quarter."]
 with worker(live_openai=live) as (url, db), sync_playwright() as pw:
     browser = pw.chromium.launch(channel="msedge")
     ctx = browser.new_context()
@@ -30,17 +30,14 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
     sheet = page.locator("#sheet")
     expect(sheet).to_contain_text(original[0])
     page.get_by_role("tab",name="ATS & Review",exact=True).click()
-    page.locator("#ats-panel > summary").click()
+    expect(page.locator("#ats-exact")).to_be_visible()
     calls = []
     def reply(route):
         body = route.request.post_data_json
         out = shorter if body["target"]==90 else alternate
-        edits = []
-        for u in body["units"]:
-            for idx,quote in enumerate(["build reports","Tested dashboards"]):
-                if quote in u["source"]:
-                    edits.append({"id":u["id"],"text":out[idx],"quote":quote})
-        route.fulfill(json={"edits":edits})
+        edits = [{"id": u["id"], "text": out[int(u["type"]=="experience")], "quote": u["source"]}
+                 for u in body["units"] if u["type"] in ("summary","experience")]
+        route.fulfill(json={"edits":edits,"evidenceReviewed":True})
     if not live:
         page.route("**/api/draft",reply)
     page.on("request", lambda r: calls.append(r.post_data_json) if r.url.endswith("/api/draft") else None)

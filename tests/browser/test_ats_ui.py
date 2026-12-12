@@ -37,11 +37,12 @@ with sync_playwright() as p:
     check("score and six categories shown after a build", 0 < first < 100 and cats == 6, f"score {first}%, categories {cats}")
     check("job description carried into the ATS box", "Kubernetes" in page.locator("#job").input_value())
 
+    page.locator("#ats-options").click()
     page.locator("#ats-target").fill("95")
     page.wait_for_timeout(200)
     check("target slider updates the label", page.locator("#ats-target-value").inner_text() == "95%")
     verdict = page.locator(".ats-verdict").inner_text()
-    check("the score is labelled as measured", "Measured match for this posting" in verdict, verdict)
+    check("the score is labelled as measured", "Current match" in verdict, verdict)
     manual = page.locator(".ats-fix.manual").all_inner_texts()
     check("unsupported keywords are left to the user", any("kubernetes" in m for m in manual), manual[0][:90] if manual else "none")
 

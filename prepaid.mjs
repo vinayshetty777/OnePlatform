@@ -59,20 +59,54 @@ export function enabled(env,market,origin,processor="stripe"){
   }
   return mode==="test" && /^(?:sk|rk)_test_.+/.test(env.STRIPE_SECRET_KEY || "");
 }
-async function provider(env,processor,path,body,id){
+async function provider(env,processor,path,body,id,timeout=15000){
   const razorpay=processor==="razorpay";
   const headers={Authorization:razorpay?"Basic "+btoa(env.RAZORPAY_KEY_ID+":"+env.RAZORPAY_KEY_SECRET):"Bearer "+env.STRIPE_SECRET_KEY};
   if(!razorpay)headers["Stripe-Version"]="2026-11-18.endive";
   if(body)headers["Content-Type"]=razorpay?"application/json":"application/x-www-form-urlencoded";
   if(id && !razorpay)headers["Idempotency-Key"]=id;
   const r=await fetch((razorpay?"https://api.razorpay.com/v1/":"https://api.stripe.com/v1/")+path,
-    {method:body?"POST":"GET",headers,body:body?(razorpay?JSON.stringify(body):new URLSearchParams(body)):undefined,redirect:"manual",signal:AbortSignal.timeout(15000)});
+    {method:body?"POST":"GET",headers,body:body?(razorpay?JSON.stringify(body):new URLSearchParams(body)):undefined,redirect:"manual",signal:AbortSignal.timeout(timeout)});
   if(!r.ok)throw Error("Payment service unavailable ("+r.status+")");
   return r.json();
 }
-export async function checkout(env,key,o,id,origin,email,userId){
+// The dashboard preference can be on even when Stripe has not activated UPI.
+// Cache only the eligibility result, never a customer's session or credentials.
+let indiaEligibility;
+async function indiaPaymentOptions(env,id){
+  const live=paymentMode(env)==="live";
+  if(indiaEligibility?.id===id && indiaEligibility.live===live && indiaEligibility.until>Date.now())return indiaEligibility;
+  let card=false,upi=false,ttl=60000;
+  try{
+    const config=await provider(env,"stripe","payment_method_configurations/"+id,null,null,2500);
+    card=config.id===id && config.livemode===live && config.active===true && config.card?.available===true;
+    upi=card && config.upi?.available===true;
+  }catch{
+    // An unreadable configuration must not block the card-only path.
+    ttl=10000;
+  }
+  indiaEligibility={id,live,card,upi,until:Date.now()+ttl};
+  return indiaEligibility;
+}
+export async function indiaUpiAvailable(env,market){
+  const id=indiaUpiConfiguration(env,market);
+  return !!id && (await indiaPaymentOptions(env,id)).upi;
+}
+export class PaymentChoiceError extends Error {}
+function verifyPaymentChoice(session,method){
+  if(method && !(Array.isArray(session.payment_method_types) && session.payment_method_types.includes(method))){
+    throw new PaymentChoiceError("That payment option is unavailable. Refresh plans or choose another method.");
+  }
+}
+export async function checkout(env,key,o,id,origin,email,userId,method){
   const db=env.DB;
   if(!enabled(env,o.market,origin))throw Error("Checkout is unavailable");
+  const indiaConfig=indiaUpiConfiguration(env,o.market);
+  if(method!==undefined && (!indiaConfig || !["card","upi"].includes(method)))
+    throw new PaymentChoiceError("Choose a payment option offered for this plan.");
+  const indiaOptions=indiaConfig && await indiaPaymentOptions(env,indiaConfig);
+  if(method==="upi" && !indiaOptions.upi)
+    throw new PaymentChoiceError("UPI is currently unavailable. Pay by card or try again later.");
   const candidateConfig=env["STRIPE_PAYMENT_CONFIGURATION_"+o.market];
   const regionalConfig=typeof candidateConfig==="string" && /^pmc_[A-Za-z0-9]+$/.test(candidateConfig)?candidateConfig:null;
   const invoice=env.STRIPE_INVOICE_PDFS==="1" && paymentMode(env)==="live";
@@ -86,7 +120,17 @@ export async function checkout(env,key,o,id,origin,email,userId){
   if(email)await rememberRecipient(db,id,email);
   const back=origin+"/plans?order="+id;
   if(row.paid)return back;
-  if(row.checkout_url)return row.checkout_url;
+  if(method && row.payment_provider!=="stripe")throw new PaymentChoiceError("Choose a new checkout from the plans page.");
+  if(row.checkout_url){
+    if(method){
+      // A repeated attempt must never take someone to a different payment method.
+      const existing=await provider(env,"stripe","checkout/sessions/"+encodeURIComponent(row.provider_id));
+      if(existing.livemode!==(row.payment_mode==="live") || existing.client_reference_id!==id || existing.status!=="open")
+        throw new PaymentChoiceError("This checkout has ended. Refresh plans to check your pass.");
+      verifyPaymentChoice(existing,method);
+    }
+    return row.checkout_url;
+  }
   const name="One Platform Pro - "+o.months+" month"+(o.months===1?"":"s");
   let session;
   if(row.payment_provider==="razorpay"){
@@ -98,9 +142,10 @@ export async function checkout(env,key,o,id,origin,email,userId){
       options:{checkout:{method:{upi:true,card:true,netbanking:true,emi:false,paylater:false}}}});
   }else{
     const recipient=await db.prepare("SELECT email FROM payment_confirmations WHERE order_id=?").bind(id).first();
-    const methodConfig=indiaUpiConfiguration(env,row.market) || regionalConfig;
+    const methodConfig=indiaConfig ? (indiaOptions.card ? indiaConfig : null) : regionalConfig;
     session=await provider(env,"stripe","checkout/sessions",{mode:"payment",client_reference_id:id,"metadata[oneplatform_order_id]":id,integration_identifier:"oneplatform_prepaid_kqvbmzpx",
       ...(methodConfig?{payment_method_configuration:methodConfig}:o.market==="IN"?{"allowed_payment_method_types[0]":"card"}:{}),
+      ...(method && methodConfig?{"excluded_payment_method_types[0]":method==="upi"?"card":"upi"}:{}),
       ...(recipient?.email?{customer_email:recipient.email}:{}),
       ...(row.invoice_expected && recipient?.email?{"payment_intent_data[receipt_email]":recipient.email}:{}),
       ...(row.invoice_expected?{"invoice_creation[enabled]":"true","invoice_creation[invoice_data][metadata][oneplatform_order_id]":id}:{}),
@@ -114,6 +159,7 @@ export async function checkout(env,key,o,id,origin,email,userId){
       "line_items[0][price_data][unit_amount]":String(o.amount),"line_items[0][price_data][product_data][name]":name,
       "line_items[0][quantity]":"1",success_url:back,cancel_url:origin+"/plans?cancelled=1"},id);
     if(session.livemode!==(row.payment_mode==="live"))throw Error("Unexpected Stripe account mode");
+    verifyPaymentChoice(session,method);
   }
   const link=session.url || session.short_url;
   if(!link || !session.id)throw Error("Missing checkout link");

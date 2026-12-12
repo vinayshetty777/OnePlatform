@@ -34,26 +34,26 @@ export const jobSources=Object.freeze({
   reed:connector("Reed",keyed,["GB"],["REED_API_KEY"],50,3,200,"Link to Reed and preserve its job URL"),
   franceTravail:connector("France Travail",keyed,["FR"],["FRANCE_TRAVAIL_CLIENT_ID","FRANCE_TRAVAIL_CLIENT_SECRET"],50,3,200,"Credit France Travail or the named partner and preserve the original listing URL"),
   searchapi:connector("Google Jobs",paid,all,["SEARCHAPI_API_KEY","SEARCHAPI_MAX_PAGES","SEARCHAPI_MAX_CALLS_PER_SEARCH","SEARCHAPI_DAILY_LIMIT"],10,1,40,"Retain publisher and apply link"),
-  jsearch:connector("JSearch",paid,all,["JSEARCH_API_KEY","JSEARCH_MAX_PAGES","OPENWEBNINJA_JOBS_PRODUCT"],10,5,20,"Retain publisher and apply link"),
+  fantastic:connector("Fantastic.jobs",paid,all,["FANTASTIC_JOBS_API_KEY","FANTASTIC_JOBS_ENABLED","FANTASTIC_JOBS_PAGE_SIZE","FANTASTIC_JOBS_MONTHLY_JOBS","FANTASTIC_JOBS_PRICE_PER_JOB"],5,1,20,"Retain publisher and original URL. Never seed employer discovery."),
+  jsearch:connector("JSearch",paid,all,["JSEARCH_API_KEY","JSEARCH_MAX_PAGES","JSEARCH_AUTO","OPENWEBNINJA_JOBS_PRODUCT"],10,5,20,"Retain publisher and apply link"),
   theirStack:connector("TheirStack",paid,all,["THEIRSTACK_API_KEY","THEIRSTACK_ENABLED"],25,3,15,"Retain publisher and apply link"),
 });
-const aliases={regionalBoards:"searchapi",googleJobs:"searchapi",naukri:"searchapi",realtimeJobs:"jsearch"};
+const aliases={fantasticAts:"fantastic",fantasticBoards:"fantastic",regionalBoards:"searchapi",googleJobs:"searchapi",naukri:"searchapi",realtimeJobs:"jsearch"};
 export const sourceId=name=>aliases[name] || name;
 export const isGoogleJobSource=name=>["regionalBoards","googleJobs","jsearch","realtimeJobs","serpapi"].includes(name);
-const prefix=id=>({searchapi:"SEARCHAPI",jsearch:"JSEARCH",theirStack:"THEIRSTACK",federalJobs:"USAJOBS",franceTravail:"FRANCE_TRAVAIL"})[id] || id.toUpperCase();
+const prefix=id=>({fantastic:"FANTASTIC_JOBS",searchapi:"SEARCHAPI",jsearch:"JSEARCH",theirStack:"THEIRSTACK",federalJobs:"USAJOBS",franceTravail:"FRANCE_TRAVAIL"})[id] || id.toUpperCase();
 export const sourceEnvNames=[...new Set(Object.entries(jobSources).flatMap(([id,source])=>[
   ...source.env,...(source.tier!==free?[prefix(id)+"_DAILY_CALLS"]:[]),
   ...(source.tier!==free?[prefix(id)+"_MONTHLY_CALLS"]:[]),...(source.tier===paid?[prefix(id)+"_PRICE_PER_CALL"]:[]),
-]).concat(["GOOGLE_JOBS_PROVIDER","PAID_MIN_FREE_RESULTS","PAID_SOURCES_ALWAYS","FREE_SOURCE_TIMEOUT_MS","JSEARCH_TIMEOUT_MS","JSEARCH_CONCURRENCY","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
+]).concat(["GOOGLE_JOBS_PROVIDER","PAID_SOURCES_ALWAYS","FREE_SOURCE_TIMEOUT_MS","JSEARCH_TIMEOUT_MS","JSEARCH_CONCURRENCY","GOOGLE_JOBS_ALWAYS","PAID_MIN_FREE_RESULTS","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
 
 export function googleJobsProvider(env){
   return ["searchapi","serpapi","jsearch","off"].includes(env.GOOGLE_JOBS_PROVIDER)?env.GOOGLE_JOBS_PROVIDER:"searchapi";
 }
 export const marketSupported=(name,market)=>jobSources[sourceId(name)].markets===all || jobSources[sourceId(name)].markets.includes(market);
-export const sourceLabel=name=>({naukri:"Naukri via SearchApi",regionalBoards:"Regional boards via Google Jobs",googleJobs:"Google Jobs via SearchApi",
+export const sourceLabel=name=>({fantasticAts:"Fantastic.jobs career sites",fantasticBoards:"Fantastic.jobs job boards",naukri:"Naukri via SearchApi",regionalBoards:"Regional boards via Google Jobs",googleJobs:"Google Jobs via SearchApi",
   realtimeJobs:"Real-Time Jobs Data"})[name] || jobSources[sourceId(name)].label;
 
-export const unlimited=value=>String(value ?? "").trim().toLowerCase()==="unlimited";
 const integer=(value,fallback)=>value!==undefined && value!=="" && Number.isSafeInteger(Number(value)) && Number(value)>=0?Number(value):fallback;
 const missing=vars=>"missing "+vars.join(" / ");
 const credentials={
@@ -61,6 +61,7 @@ const credentials={
   federalJobs:env=>env.USAJOBS_API_KEY && (env.USAJOBS_USER_AGENT || env.USAJOBS_EMAIL),
 };
 export const joobleKey=credentials.jooble;
+export const unlimited=value=>String(value ?? "").trim().toLowerCase()==="unlimited";
 function skipReason(name,env,market,googleFallback=false){
   const id=sourceId(name),source=jobSources[id];
   if(env.jobFreeOnly && source.tier===paid)return "free preview uses free sources";
@@ -69,6 +70,7 @@ function skipReason(name,env,market,googleFallback=false){
   if(name==="naukri" && env.JOB_SOURCES_LOCAL_EXPANSION==="1")return "licensed redistribution not confirmed";
   if(!googleFallback && (id==="searchapi" && (name==="naukri"?googleJobsProvider(env)==="jsearch":googleJobsProvider(env)!=="searchapi") ||
     id==="jsearch" && googleJobsProvider(env)!=="jsearch"))return "Google Jobs provider setting";
+  if(id==="fantastic" && env.FANTASTIC_JOBS_ENABLED!=="1")return "disabled";
   if(id==="muse")return "official public API unavailable";
   if(id==="findwork")return env.FINDWORK_API_KEY?"publisher terms and feed contract not confirmed":"missing FINDWORK_API_KEY";
   if(id==="workingnomads")return "publisher agreement not configured";
@@ -88,13 +90,13 @@ const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("
   byte=>byte.toString(16).padStart(2,"0")).join("");
 export const normalizedJobQuery=value=>String(value || "").normalize("NFKC").trim().toLowerCase().replace(/\s*,\s*/gu,",").replace(/\s+/gu," ");
 const cacheLife=12*60*60;
-const monthCaps={serpapi:300,searchapi:600,jsearch:250,theirStack:150};
+const monthCaps={fantastic:100,serpapi:300,searchapi:600,jsearch:250,theirStack:150};
 
 class SourceBudgetError extends Error {
   constructor(reason){super(reason);this.name="SourceBudgetError";}
 }
 
-async function reserve(env,id,tier,blocked){
+async function reserve(env,id,tier,blocked,pageSize){
   const source=jobSources[id];
   if(tier===free)return;
   if(!env.DB)throw new SourceBudgetError("budget storage unavailable");
@@ -105,24 +107,27 @@ async function reserve(env,id,tier,blocked){
   if(tier===paid){
     caps.push(["day","account:"+(env.jobAccount || "anonymous"),capFor(env.PAID_USER_DAILY_CALLS,10),"your daily paid-call limit reached"]);
   }
+  // Reserve the entire page atomically with the request. Both feeds draw
+  // from one credit pool. Never assume that a timed-out page was free.
+  if(id==="fantastic")caps.push(["month","fantastic:jobs",integer(env.FANTASTIC_JOBS_MONTHLY_JOBS,500),"monthly job credit limit reached",pageSize]);
   // "unlimited" removes a cap; the remaining caps still count calls for reporting.
   caps=caps.filter(([,,cap])=>cap!==null);
-  if(!caps.length)return {};
+  if(!caps.length)return {remaining:{}};
   const period=scope=>scope==="month"?"strftime('%Y-%m','now')":"date('now')";
-  const statements=caps.map(([scope])=>"(?, "+period(scope)+", ?)");
-  const values=caps.flatMap(([,name,cap])=>[name,cap]);
+  const statements=caps.map(([scope])=>"(?, "+period(scope)+", ?, ?)");
+  const values=caps.flatMap(([,name,cap,,amount=1])=>[name,cap,amount]);
   let rows;
   try{
-    ({results:rows}=await env.DB.prepare(`WITH caps(provider,period,cap) AS (VALUES ${statements.join(",")})
+    ({results:rows}=await env.DB.prepare(`WITH caps(provider,period,cap,amount) AS (VALUES ${statements.join(",")})
       INSERT INTO job_provider_budget(provider,period,calls)
-      SELECT provider,period,1 FROM caps WHERE NOT EXISTS (
+      SELECT provider,period,amount FROM caps WHERE NOT EXISTS (
         SELECT 1 FROM caps c LEFT JOIN job_provider_budget b ON b.provider=c.provider AND b.period=c.period
-        WHERE COALESCE(b.calls,0)>=c.cap)
-      ON CONFLICT(provider,period) DO UPDATE SET calls=calls+1 RETURNING provider,period,calls`).bind(...values).all());
+        WHERE COALESCE(b.calls,0)+c.amount>c.cap)
+      ON CONFLICT(provider,period) DO UPDATE SET calls=calls+excluded.calls RETURNING provider,period,calls`).bind(...values).all());
     if(!rows.length){
       const actual=await Promise.all(caps.map(([scope,name])=>env.DB.prepare(
         "SELECT calls FROM job_provider_budget WHERE provider=? AND period="+period(scope)).bind(name).first()));
-      const index=caps.findIndex((entry,i)=>(actual[i]?.calls || 0)>=entry[2]);
+      const index=caps.findIndex((entry,i)=>(actual[i]?.calls || 0)+(entry[4] ?? 1)>entry[2]);
       throw new SourceBudgetError(caps[index]?.[3] || "budget reached");
     }
   }catch(error){
@@ -138,7 +143,7 @@ async function reserve(env,id,tier,blocked){
     if(count===Math.ceil(cap*.8) || count===cap)
       console.warn(JSON.stringify({event:"job_source_budget",provider:id,period:scope,calls:count,limit:cap,threshold:count===cap?100:80}));
   }
-  return remaining;
+  return {remaining,creditPeriod:rows.find(row=>row.provider==="fantastic:jobs")?.period};
 }
 
 const cost=(env,id)=>{const value=Number(env[prefix(id)+"_PRICE_PER_CALL"]);return Number.isFinite(value) && value>=0?Math.round(value*1e6):0;};
@@ -157,9 +162,10 @@ export function jobSourceRun(env,market,query){
     return !reason;
   };
   const tier=source=>source.name==="himalayas" && env.HIMALAYAS_API_KEY?keyed:jobSources[sourceId(source.name)].tier;
-  const fetchSource=async source=>{
+  const fetchSource=async (source,consume)=>{
     const name=source.name,id=sourceId(name),type=tier(source),stats=row(name);
-    const listingKey=type===paid && env.DB?await digest(JSON.stringify(["job-paid-v3",name,market,query,source.position || null,
+    const cacheVersion=id==="fantastic"?["fantastic-v1",source.limit,source.experience]:id==="jsearch"?"job-jsearch-v5-"+(env.JSEARCH_AUTO || "0"):"job-paid-v3";
+    const listingKey=type===paid && env.DB?await digest(JSON.stringify([cacheVersion,name,market,query,source.position || null,
       env.OPENWEBNINJA_JOBS_PRODUCT || "",env.SEARCHAPI_MAX_PAGES || "",env.JSEARCH_MAX_PAGES || "",env.SERPAPI_MAX_PAGES || "",env.NAUKRI_MAX_PAGES || ""])):null;
     const store=async value=>{
       if(!listingKey)return;
@@ -199,8 +205,8 @@ export function jobSourceRun(env,market,query){
         }
       }
       if(type!==free && !env.DB)warn(name,"budget storage unavailable",true);
-      const remaining=await reserve(env,id,type,reason=>warn(name,reason,true));
-      if(type===paid)stats.remaining=remaining;
+      const reservation=await reserve(env,id,type,reason=>warn(name,reason,true),source.limit);
+      if(type===paid)stats.remaining=reservation.remaining;
       try{await preflight?.();}
       catch(error){
         if(error.name!=="UsageLimitError")throw error;
@@ -214,6 +220,15 @@ export function jobSourceRun(env,market,query){
       if(type===paid)stats.costMicros+=cost(env,id);
       try{
         const result=await perform();
+        if(id==="fantastic" && Array.isArray(result)){
+          const unused=source.limit-result.length;
+          if(unused>0)try{
+            await env.DB.prepare("UPDATE job_provider_budget SET calls=calls-? WHERE provider='fantastic:jobs' AND period=?").bind(unused,reservation.creditPeriod).run();
+          }catch{/* Leave the conservative reservation in place if storage failed. */}
+          stats.jobCredits=(stats.jobCredits || 0)+result.length;
+          const price=Number(env.FANTASTIC_JOBS_PRICE_PER_JOB);
+          if(Number.isFinite(price) && price>0)stats.costMicros+=Math.round(result.length*price*1e6);
+        }
         if(probe)await env.DB.prepare("DELETE FROM job_provider_pause WHERE provider=? AND expires_at=?").bind(id,probe).run();
         return result;
       }
@@ -229,39 +244,63 @@ export function jobSourceRun(env,market,query){
         throw error;
       }
     };
-    const request=async(perform,preflight)=>{
+    const request=async(perform,preflight,deadline)=>{
       try{return await once(perform,preflight);}
       catch(error){
         if(!["TimeoutError","AbortError"].includes(error.name) && error.status!==429 && !(error.status>=500 && error.status<600))throw error;
         if(error.retryAfterMs>5000)throw error;
         await new Promise(resolve=>setTimeout(resolve,Math.max(error.retryAfterMs || 0,300+Math.random()*200)));
+        if(deadline && Date.now()>=deadline)throw error;
         return once(perform,preflight);
       }
     };
     request.cacheHit=()=>{stats.cacheHits++;};
     let value;
-    try{const perform=()=>source.fetch({...env,freeResults,jobSourceRequest:request},request);value=await (env.auditSource?env.auditSource(name,perform):perform());}
+    // A streaming keyword source can publish page-sized batches before all its
+    // queries finish. Keep the full aggregate for metering and the shared paid cache.
+    let published=false;
+    const publish=env.onJobMatch && typeof consume==="function" ? jobs=>{
+      if(!jobs.length)return;
+      consume(source,{status:"fulfilled",interim:true,value:{jobs}});
+      published=true;
+    }:undefined;
+    try{const perform=()=>source.fetch({...env,freeResults,jobSourceRequest:request},request,publish);value=await (env.auditSource?env.auditSource(name,perform):perform());}
     catch(error){
-      // A timeout is not remembered as "unavailable": JSearch is often just slow, and a retry or Load more should call it again.
-      const timedOut=["TimeoutError","AbortError"].includes(error?.name) || /timed? ?out/i.test(String(error?.message || ""));
-      if(type===paid && stats.calls && !stats.skipped && !timedOut && !(error instanceof SourceBudgetError))await store({unavailable:true});
+      if(type===paid && id!=="jsearch" && id!=="fantastic" && stats.calls && !stats.skipped && !(error instanceof SourceBudgetError))await store({unavailable:true});
       throw error;
     }
     stats.results+=(Array.isArray(value)?value:value.jobs).length;
-    if(!stats.skipped || stats.calls && stats.results)await store(value);
-    return value;
+    if(!value.incomplete && (!stats.skipped || stats.calls && stats.results))await store(value);
+    return published?{...value,jobs:[]}:value;
   };
   // A slow free board must not hold up the whole search: after FREE_SOURCE_TIMEOUT_MS (default 20s) it counts as unavailable.
   const freeTimeout=integer(env.FREE_SOURCE_TIMEOUT_MS,20000);
-  const timed=source=>{
-    const pending=fetchSource(source);
+  const timed=(source,consume)=>{
+    const pending=fetchSource(source,consume);
     if(tier(source)===paid || !freeTimeout)return pending;
     let timer;
     return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timed out")),freeTimeout);})])
       .finally(()=>clearTimeout(timer));
   };
   const settle=async (sources,consume)=>{
-    const results=await Promise.allSettled(sources.map(timed));
+    // Process a finished board immediately for streaming clients. Legacy callers
+    // retain their deterministic source order and the same free-first threshold.
+    if(env.onJobMatch){
+      await Promise.all(sources.map(async source=>{
+        let value;
+        try{value=await timed(source,consume);}
+        catch(error){
+          if(error instanceof SourceBudgetError)return;
+          row(source.name).failed=(row(source.name).failed || 0)+1;
+          warnings.add(sourceLabel(source.name)+" temporarily unavailable.");
+          consume(source,{status:"rejected",reason:error});
+          return;
+        }
+        consume(source,{status:"fulfilled",value});
+      }));
+      return;
+    }
+    const results=await Promise.allSettled(sources.map(source=>timed(source)));
     for(const [i,result] of results.entries()){
       if(result.status==="rejected" && result.reason instanceof SourceBudgetError)continue;
       if(result.status==="rejected"){
@@ -274,7 +313,7 @@ export function jobSourceRun(env,market,query){
   const tryGoogle=async (source,consume)=>{
     if(!source || !eligible(source,true,true))return false;
     try{
-      const value=await fetchSource(source);
+      const value=await fetchSource(source,consume);
       consume(source,{status:"fulfilled",value});
       return true;
     }catch(error){
@@ -293,13 +332,23 @@ export function jobSourceRun(env,market,query){
     matched(name,key){const stats=row(name);stats.uniqueIds.add(key);stats.unique=stats.uniqueIds.size;},
     async run(sources,consume,count,{more=false,role="",defer=()=>{},googleChoice}={}){
       const freeSources=sources.filter(source=>tier(source)!==paid && eligible(source));
-      const paidSources=sources.filter(source=>tier(source)===paid && !isGoogleJobSource(source.name) && eligible(source));
-      // PAID_SOURCES_ALWAYS=1 calls Google Jobs/JSearch on every search, not only when free sources are thin,
-      // so the paid calls start at the same time as the free boards instead of waiting for them.
-      const always=env.PAID_SOURCES_ALWAYS==="1";
-      const freeDone=settle(freeSources,consume).then(()=>{freeResults=count();});
-      if(!always)await freeDone;
-      const thin=always || freeResults<integer(env.PAID_MIN_FREE_RESULTS,40);
+      const fantastic=sources.filter(source=>sourceId(source.name)==="fantastic" && eligible(source));
+      if(env.jobAuto){
+        // Only explicitly enabled paid feeds may run on résumé selection.
+        const first=settle([...freeSources,...fantastic],consume);
+        const jsearch=env.JSEARCH_AUTO==="1" && googleJobsProvider(env)==="jsearch" &&
+          sources.find(source=>source.name==="jsearch");
+        const used=jsearch && await tryGoogle(jsearch,consume);
+        await first;
+        return used?"jsearch":undefined;
+      }
+      const paidSources=sources.filter(source=>tier(source)===paid && sourceId(source.name)!=="fantastic" && !isGoogleJobSource(source.name) && eligible(source));
+      const always=env.GOOGLE_JOBS_ALWAYS==="1" || env.PAID_SOURCES_ALWAYS==="1";
+      const freeReady=settle(freeSources,consume);
+      if(!always)await freeReady;
+      freeResults=count();
+      const fantasticReady=settle(fantastic,consume);
+      const threshold=integer(env.PAID_MIN_FREE_RESULTS,40);
       const mode=googleChoice || googleJobsProvider(env);
       const googleSources=sources.filter(source=>isGoogleJobSource(source.name));
       const primary=googleSources.find(source=>sourceId(source.name)===mode);
@@ -309,7 +358,7 @@ export function jobSourceRun(env,market,query){
       if(mode==="off"){
         for(const source of googleSources)warn(source.name,"Google Jobs provider setting");
       }else if(primary){
-        if(thin || more){
+        if(always || freeResults<threshold || more){
           const tried=new Set();
           for(const candidate of [primary,...alternatives]){
             tried.add(candidate);
@@ -324,6 +373,8 @@ export function jobSourceRun(env,market,query){
           defer(primary);
         }
       }
+      await freeReady;
+      const thin=(always?count():freeResults)<threshold;
       const selected=[];
       for(const source of paidSources){
         if(source.name==="naukri" && activeGoogle==="jsearch"){
@@ -332,10 +383,10 @@ export function jobSourceRun(env,market,query){
         if(sourceId(source.name)==="theirStack" && !isTechJob(role) && !(["US","GB","DE"].includes(market) && thin)){
           warn(source.name,"outside the role or market criteria");continue;
         }
-        if(thin || more)selected.push(source);
+        if(env.PAID_SOURCES_ALWAYS==="1" || thin || more)selected.push(source);
         else{warn(source.name,"free results met the target");defer(source);}
       }
-      await Promise.all([settle(selected,consume),freeDone]);
+      await Promise.all([settle(selected,consume),fantasticReady]);
       return activeGoogle;
     },
     async report(){

@@ -313,8 +313,23 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     <p id="billing-status" role="status" style="margin:0 0 10px;color:var(--soft)">Loading…</p>
     <button class="btn" id="billing-action" hidden type="button"></button>
     <div id="invoices" hidden><h3>Invoices</h3><ul class="plain" id="invoice-list"></ul></div>
+    <h3>Privacy choices</h3>
+    <button class="btn" type="button" id="withdraw-voluntary" hidden>Withdraw consent and erase voluntary answers</button>
+    <p><label><input id="remember-postings" type="checkbox"> Remember my last three pasted job descriptions</label></p>
+    <p class="hint">Saving with this off clears recent suggestions. Saved projects stay intact.</p>
+    <p><label><input id="auto-search" type="checkbox"> Search automatically when I add a résumé to Job search</label></p>
+    <p class="hint">Turn this off to review search terms before sending them to job providers.</p>
+    <button class="btn" type="button" id="save-privacy">Save privacy choices</button>
+    <button class="btn" type="button" id="clear-postings">Clear recent descriptions</button>
+    <p id="privacy-result" role="status"></p>
+    <div id="legacy-search" hidden>
+      <h3>Saved job search</h3>
+      <p>Remove the CV, extracted details and filters saved by the previous job search. Your editor documents and applications stay intact.</p>
+      <button class="btn" type="button" id="remove-search-cv">Remove saved search CV and filters</button>
+    </div>
     <h3>Your data</h3>
-    <p style="margin:0 0 10px;color:var(--soft)">Download everything stored for your account as one file: profile, résumés, applications, cover letters and settings.</p>
+    <p><a href="/support?topic=privacy">Request a correction, restriction, objection or appeal</a></p>
+    <p style="margin:0 0 10px;color:var(--soft)">Download a copy of your workspace, account settings and usage records. Contact support for additional records, including correspondence.</p>
     <p><a href="/privacy">Datenschutz und Betroffenenrechte</a> · <a href="/privacy?lang=en">Privacy and your rights</a></p>
     <button class="btn" type="button" id="privacy-summary">Email my GDPR data summary</button>
     <p id="privacy-summary-status" role="status"></p>
@@ -359,7 +374,7 @@ async function save() {
   if (accountDirty) body.account = {displayName: $("displayName").value, phone: $("phone").value};
   document.querySelectorAll("[aria-invalid=true]").forEach(n => { n.removeAttribute("aria-invalid"); n.closest(".field")?.querySelector(".error")?.remove(); });
   try {
-    const r = await fetch("/api/profile/details", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const r = await fetch("/api/profile/details", {method: "PUT", headers: {"Content-Type": "application/json","X-Workspace-Account":state.privacy.storageKey}, body: JSON.stringify(body)});
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       if (data.field && $(data.field === "country" ? "market" : data.field)) {
@@ -369,6 +384,7 @@ async function save() {
       } else saved(data.error || "Could not save.", true);
     } else {
       savedRevision = version;
+      if(!body.profile.eeo.share)$("withdraw-voluntary").hidden=true;
       if (body.account) {
         if (revision === version) accountDirty = false;
         Object.assign(state.account, body.account);
@@ -641,7 +657,7 @@ function renderAccount() {
   go.onclick = async () => {
     go.disabled = true; go.textContent = "Deleting…";
     try {
-      const r = await fetch("/api/profile/delete", {method: "POST", headers: {"Content-Type": "application/json", "X-Data-Role-Desk": "session"}, body: JSON.stringify({confirm: "DELETE"})});
+      const r = await fetch("/api/profile/delete", {method: "POST", headers: {"Content-Type": "application/json", "X-Data-Role-Desk": "session","X-Workspace-Account":state.privacy.storageKey}, body: JSON.stringify({confirm: "DELETE"})});
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw Error(data.error || "Could not delete the account.");
       clearTimeout(timer); timer = null;
@@ -757,6 +773,45 @@ if (window.ResizeObserver && document.querySelector(".op-header")) new ResizeObs
   }
   $("content").replaceChildren($("t-content").content.cloneNode(true));
   document.querySelectorAll("[data-p],[data-account]").forEach(bindField);
+  const remember=$("remember-postings"),automatic=$("auto-search"),saveChoices=$("save-privacy"),clear=$("clear-postings");
+  const choices=state.privacy;
+  $("legacy-search").hidden=!choices.hasSavedSearch;
+  $("remove-search-cv").onclick=async()=>{
+    const button=$("remove-search-cv"),status=$("privacy-result");
+    button.disabled=true;
+    try{
+      const response=await fetch("/api/profile/privacy-settings",{method:"POST",headers:{"X-Workspace-Account":choices.storageKey,"Content-Type":"application/json","X-Data-Role-Desk":"session"},body:JSON.stringify({clearSavedSearch:true})});
+      if(!response.ok || (await response.json()).hasSavedSearch)throw Error();
+      choices.hasSavedSearch=false;
+      $("legacy-search").hidden=true;
+      status.textContent="Saved search CV and filters removed.";
+    }catch{status.textContent="Removal could not be confirmed. Refresh and try again.";}
+    finally{button.disabled=false;}
+  };
+  const withdraw=$("withdraw-voluntary");
+  withdraw.hidden=!state.profile.eeo.share;
+  withdraw.onclick=()=>{
+    $("eeo-share").checked=false;
+    $("eeo-share").dispatchEvent(new Event("change"));
+    save();
+  };
+  remember.checked=choices.rememberPostings;
+  automatic.checked=choices.automaticSearch;
+  async function savePrivacy(clearHistory){
+    const status=$("privacy-result");
+    const payload=clearHistory?{...choices,clearHistory:true}:{rememberPostings:remember.checked,automaticSearch:automatic.checked};
+    saveChoices.disabled=clear.disabled=remember.disabled=automatic.disabled=true;
+    status.textContent="Saving…";
+    try{
+      const response=await fetch("/api/profile/privacy-settings",{method:"POST",headers:{"X-Workspace-Account":choices.storageKey,"Content-Type":"application/json","X-Data-Role-Desk":"session"},body:JSON.stringify(payload)});
+      if(!response.ok)throw Error();
+      Object.assign(choices,await response.json());
+      status.textContent=clearHistory?"Recent descriptions cleared.":choices.rememberPostings?"Privacy choices saved.":"Privacy choices saved. Recent descriptions cleared.";
+    }catch{status.textContent="Could not confirm your choices. Reload the page and try again.";}
+    finally{saveChoices.disabled=clear.disabled=remember.disabled=automatic.disabled=false;}
+  }
+  saveChoices.onclick=()=>savePrivacy(false);
+  clear.onclick=()=>savePrivacy(true);
   $("privacy-summary").onclick=async()=>{
     const button=$("privacy-summary"),status=$("privacy-summary-status");button.disabled=true;
     try{

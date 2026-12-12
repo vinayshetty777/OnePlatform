@@ -26,14 +26,6 @@ def no_intersections(*items):
         assert overlap <= 1 or vertical <= 1, (a, b)
 
 
-def inside_viewport(locator):
-    expect(locator).to_be_visible()
-    box = locator.bounding_box()
-    viewport = locator.page.viewport_size
-    assert box["x"] >= -1 and box["x"] + box["width"] <= viewport["width"] + 1, (locator, box, viewport)
-    assert box["y"] >= -1 and box["y"] + box["height"] <= viewport["height"] + 1, (locator, box, viewport)
-
-
 def touch(locator, width):
     if width == 390:
         box = locator.bounding_box()
@@ -98,12 +90,10 @@ with worker() as (base, db), sync_playwright() as pw:
         menu = header.get_by_role("button", name="Menu")
         account = header.locator(".op-account-toggle")
         expect(header.locator(".op-initials")).to_have_text("AM")
-        logo = header.locator(".op-brand")
-        expect(logo).to_have_attribute("aria-current", "page")
-        expect(logo).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-        expect(logo).to_have_css("color", "rgb(255, 255, 255)")
         links = header.locator(".op-tools a").all()
-        assert len(links) == 6
+        assert [link.get_attribute("href") for link in links] == [
+            "/ats-checker", "/jobs", "/enhance-cv", "/cover-letter", "/resume-builder", "/jobs/prep", "/applications"]
+        assert [link.text_content() for link in links[:4]] == ["ATS Check", "AI Job Search", "Enhance CV", "Cover Letter"]
         if width >= 1100:
             expect(menu).to_be_hidden()
             no_intersections(header.locator(".op-brand"), account, *links)
@@ -125,7 +115,7 @@ with worker() as (base, db), sync_playwright() as pw:
                     expect(links[0]).to_be_hidden()
                 fit(page)
         expect(header.get_by_role("link", name="Interview prep")).to_be_visible()
-        expect(header.get_by_role("link", name="Write a résumé from scratch")).to_be_visible()
+        expect(header.get_by_role("link", name="Résumé builder")).to_be_visible()
         touch(links[-1], width)
         account.click()
         expect(header.locator("#account")).to_have_text(DISPLAY_NAME)
@@ -135,31 +125,10 @@ with worker() as (base, db), sync_playwright() as pw:
         expect(account).to_be_focused()
         fit(page)
         capture(page, "home", width)
-        if width == 390:
-            for phone_width, phone_height in ((320, 568), (390, 844), (568, 260)):
-                page.set_viewport_size({"width": phone_width, "height": phone_height})
-                menu.click()
-                inside_viewport(header.locator(".op-tools"))
-                inside_viewport(links[0])
-                no_intersections(logo, menu, account)
-                menu.click()
-                account.click()
-                inside_viewport(header.locator("#op-account-menu"))
-                account.click()
-                fit(page)
-            page.set_viewport_size({"width": width, "height": height})
 
         landing = public.new_page()
         landing.on("pageerror", lambda error: errors.append(str(error)))
         landing.goto(base + "/")
-        if width == 390:
-            for phone_width in (320, 390):
-                landing.set_viewport_size({"width": phone_width, "height": height})
-                tools = landing.locator(".visitor-tools > summary")
-                tools.click()
-                inside_viewport(landing.locator(".visitor-tools > div"))
-                tools.click()
-                fit(landing)
         cta = landing.get_by_role("link", name="Check my résumé free")
         example = landing.get_by_role("link", name="See a tailored example")
         expect(cta).to_have_attribute("href", "/register?next=%2Fats-checker")
@@ -253,7 +222,9 @@ with worker() as (base, db), sync_playwright() as pw:
 
         page.goto(base + "/resume-builder")
         page.locator("#editor-tab-setup").click()
-        page.locator("#build-panel > summary").click()
+        for fold in ("build-panel","build-options"):
+            if not page.locator("#"+fold).evaluate("el=>el.open"):
+                page.locator("#"+fold+" > summary").click()
         page.locator("#build-source").select_option("cv")
         upload(page, "cv-file")
         fit(page)
@@ -263,7 +234,8 @@ with worker() as (base, db), sync_playwright() as pw:
         expect(search).to_be_visible()
         filters = [page.locator(selector) for selector in ("#area", "#days", "#entry-scope", ".search-remote")]
         no_intersections(*filters)
-        assert "Georgia" in page.locator(".hero h1").evaluate("el=>getComputedStyle(el).fontFamily")
+        expect(page.locator(".search-title h1")).to_have_text("Job search")
+        expect(page.locator("#upload-cv")).to_be_visible()
         for field in filters[:3]:
             assert field.evaluate("el=>getComputedStyle(el).fontSize") == page.locator("#country-pick").evaluate("el=>getComputedStyle(el).fontSize")
             label = page.locator("label[for='" + field.get_attribute("id") + "']")

@@ -691,6 +691,11 @@ function rebuildAll(save=true) {
   if(save)refresh();else {renderPreview();renderChecks();}
 }
 
+if(new URLSearchParams(location.search).has("standalone") && !applicationProject){
+  $("job").value=cover.sourceJob || "";
+  $("job-url").value=cover.postingUrl || "";
+  $("cv-text").value=cover.sourceCv || "";
+}
 $("sample-panel").open = false;
 rebuildAll(false);
 

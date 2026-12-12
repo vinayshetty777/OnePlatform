@@ -106,8 +106,22 @@ export function renderOverview(path,{country,signedIn,locale}){
         <label for="preview-url">Job link</label><input id="preview-url" type="url" name="url" placeholder="https://…">
         <label for="preview-job">Paste the job description</label><textarea id="preview-job" name="job" rows="4"></textarea></fieldset>
       <fieldset><legend>3. Build preview</legend><button type="submit">Build preview</button></fieldset>
-    </form><p id="preview-message" role="status"></p><article id="free-result"></article>
-    <a hidden id="preview-upgrade" href="/plans">Unlock PDF download with Pro</a></section>
+    </form><p id="preview-message" role="status"></p>
+    <button hidden id="preview-retry" type="button">Retry PDF preview</button>
+    <article hidden id="free-result" aria-label="Résumé PDF preview">
+      <div class="preview-tools">
+        <div class="preview-pages">
+          <button type="button" id="preview-prev" aria-label="Previous page">‹</button>
+          <span id="preview-count" aria-live="polite"></span>
+          <button type="button" id="preview-next" aria-label="Next page">›</button>
+        </div>
+        <select id="preview-zoom" aria-label="Preview zoom"><option value="100">Fit width</option>
+          <option value="125">125%</option><option value="150">150%</option>
+          <option value="200">200%</option><option value="250">250%</option></select>
+        <a hidden id="preview-upgrade" href="/plans">Unlock PDF download with Pro</a>
+      </div>
+      <div id="preview-viewport" tabindex="0" role="region" aria-label="PDF page"></div>
+    </article></section>
     <script type="module" src="/cv-assets/preview-build.js"></script>`:
     path==="/enhance-cv"?'<a class="guide-preview-link" href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>':"";
   const heroHeading=freePreview?"h2":"h1";

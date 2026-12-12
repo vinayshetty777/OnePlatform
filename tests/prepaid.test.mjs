@@ -243,6 +243,114 @@ function setup(country="india"){
   return {request,db,env};
 }
 
+test("India checkout isolates UPI and card for each term, retries one order and verifies charged INR",async t=>{
+  const {request,db,env}=setup("india");
+  env.STRIPE_AUTOMATIC_TAX="1";
+  env.STRIPE_INDIA_UPI_CONFIGURATION="pmc_TestIndia";
+  const sessions=new Map();
+  let lookups=0,posts=0;
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url.endsWith("/payment_method_configurations/pmc_TestIndia")){
+      lookups++;
+      return Response.json({id:"pmc_TestIndia",active:true,livemode:false,upi:{available:true},card:{available:true}});
+    }
+    if(opts.method==="GET")return Response.json(sessions.get(url.split("/").at(-1)));
+    posts++;
+    const get=key=>opts.body.get(key);
+    const id=get("client_reference_id"),amount=Number(get("line_items[0][price_data][unit_amount]"));
+    assert.equal(opts.headers["Idempotency-Key"],id);
+    assert.equal(get("payment_method_configuration"),"pmc_TestIndia");
+    assert.equal(get("allowed_payment_method_types[0]"),null);
+    assert.equal(get("line_items[0][price_data][currency]"),"inr");
+    assert.equal(get("line_items[0][price_data][tax_behavior]"),"inclusive");
+    assert.equal(get("automatic_tax[enabled]"),"true");
+    const excluded=get("excluded_payment_method_types[0]");
+    assert.ok(["card","upi"].includes(excluded));
+    const method=excluded==="upi"?"card":"upi";
+    const session={id:"cs_"+id,client_reference_id:id,mode:"payment",payment_status:"unpaid",status:"open",
+      amount_total:amount,amount_subtotal:amount,automatic_tax:{enabled:true,status:"complete"},
+      payment_method_types:[method],currency:"inr",livemode:false,url:"https://checkout.stripe.com/"+method};
+    sessions.set(session.id,session);
+    return Response.json(session);
+  });
+  assert.equal((await (await request("/api/offers")).json()).upiAvailable,true);
+  for(const [months,amount] of [[1,39900],[3,104700],[6,191400]])for(const paymentMethod of ["card","upi"]){
+    const id=randomUUID(),input={id,market:"IN",months,paymentMethod,amount:1};
+    for(let i=0;i<2;i++){
+      const res=await request("/api/checkout",input);
+      assert.equal(res.status,200);
+      assert.equal((await res.json()).url,"https://checkout.stripe.com/"+paymentMethod);
+    }
+    assert.equal((await request("/api/checkout",{...input,paymentMethod:paymentMethod==="upi"?"card":"upi"})).status,409);
+    assert.equal(sessions.get("cs_"+id).amount_total,amount);
+  }
+  assert.equal(posts,6);
+  assert.equal(lookups,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM prepaid_orders").get().n,6);
+  const last=[...sessions.values()].at(-1);
+  const verify=async()=>(await request("/api/offers?order="+last.client_reference_id)).json();
+  assert.equal((await verify()).active,false);
+  Object.assign(last,{payment_status:"paid",status:"complete",payment_intent:"pi_upi"});
+  const result=await verify();
+  assert.equal(result.active,true);
+  assert.equal(result.receipt.amount,191400);
+  assert.equal(result.receipt.currency,"INR");
+  assert.equal(result.receipt.months,6);
+});
+
+test("UPI requires Stripe availability in the right mode and never prevents standard card checkout",async t=>{
+  const {request,db,env}=setup();
+  let config,posts=0;
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(opts.method==="GET")return config?Response.json(config):new Response("",{status:403});
+    posts++;
+    assert.equal(opts.body.get("payment_method_configuration"),null);
+    assert.equal(opts.body.get("allowed_payment_method_types[0]"),"card");
+    assert.equal(opts.body.get("excluded_payment_method_types[0]"),null);
+    return Response.json({id:"cs_default",livemode:false,url:"https://checkout.stripe.com/card",payment_method_types:["card"]});
+  });
+  const start=paymentMethod=>request("/api/checkout",{market:"IN",months:1,id:randomUUID(),paymentMethod});
+  assert.equal((await start("upi")).status,409);
+  for(const [key,overrides] of [["inactive",{active:false}],["wrongmode",{livemode:true}],
+    ["preference",{upi:{available:false,display_preference:{value:"on"}}}],["unreadable",null]]){
+    const id=env.STRIPE_INDIA_UPI_CONFIGURATION="pmc_"+key;
+    config=overrides && {id,livemode:false,active:true,card:{available:true},upi:{available:true},...overrides};
+    const offers=await (await request("/api/offers")).json();
+    assert.equal(offers.upiAvailable,false);
+    assert.ok(offers.offers.every(o=>o.available));
+    assert.equal((await start("upi")).status,409);
+  }
+  assert.equal((await start("cash")).status,409);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM prepaid_orders").get().n,0);
+  assert.equal((await start()).status,200);
+  assert.equal(posts,1);
+});
+
+test("Europe and US keep regional payment methods, totals and tax behavior and reject forced UPI",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    calls.push(opts.body);
+    return Response.json({id:"cs_generic",livemode:false,url:"https://checkout.stripe.com/pay"});
+  });
+  for(const [country,market,currency,amount] of [["germany","DE","eur",1799],["fr","INTL","eur",1799],
+    ["nl","INTL","eur",1799],["gb","GB","gbp",1699],["us","US","usd",1999]]){
+    const {request,env}=setup(country);
+    Object.assign(env,{STRIPE_INDIA_UPI_CONFIGURATION:"pmc_TestIndia",STRIPE_AUTOMATIC_TAX:"1"});
+    const offers=await (await request("/api/offers")).json();
+    assert.equal(offers.upiAvailable,false);
+    const input={market,months:1,id:randomUUID()};
+    assert.equal((await request("/api/checkout",{...input,paymentMethod:"upi"})).status,409);
+    assert.equal((await request("/api/checkout",input)).status,200);
+    const body=calls.at(-1);
+    assert.equal(body.get("payment_method_configuration"),null);
+    assert.equal(body.get("excluded_payment_method_types[0]"),null);
+    assert.equal(body.get("line_items[0][price_data][currency]"),currency);
+    assert.equal(body.get("line_items[0][price_data][unit_amount]"),String(amount));
+    assert.equal(body.get("line_items[0][price_data][tax_behavior]"),market==="US"?"exclusive":"inclusive");
+  }
+  assert.equal(calls.length,5);
+});
+
 test("signed-in home and profile declare the site icon without publishing share metadata",async()=>{
   const {request}=setup();
   for(const path of ["/home","/profile"]){
@@ -338,10 +446,12 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   db.prepare("INSERT INTO account_contacts(user_id,email) VALUES('u','buyer@example.com')").run();
   db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES('legacy',?,'DE',1,100,'EUR',?,?)").run(key,Date.now(),Date.now());
   const info=async()=>(await request("/api/offers?order="+id)).json();
-  assert.equal((await info()).upiAvailable,market==="IN");
-  const obj={id:"cs_live_fixture",client_reference_id:id,mode:"payment",livemode:true,payment_status:"unpaid",amount_total:amount,currency:currency.toLowerCase(),url:"https://checkout.stripe.com/example",payment_intent:"pi_fixture"};
+  const paymentMethod=market==="IN" && !refundFirst?"upi":undefined;
+  const obj={id:"cs_live_fixture",payment_method_types:paymentMethod?["upi"]:["card"],client_reference_id:id,mode:"payment",livemode:true,payment_status:"unpaid",amount_total:amount,currency:currency.toLowerCase(),url:"https://checkout.stripe.com/example",payment_intent:"pi_fixture"};
   let emails=0;
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url.endsWith("/payment_method_configurations/pmc_IndiaFixture"))
+      return Response.json({id:"pmc_IndiaFixture",livemode:true,active:true,card:{available:true},upi:{available:true}});
     if(url.includes("api.resend.com")){
       const mail=JSON.parse(opts.body);
       assert.match(mail.text,market==="DE"?/17,99/:/₹399\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
@@ -350,6 +460,7 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
     }
     if(url.endsWith("/checkout/sessions") && opts.method==="POST"){
       assert.equal(opts.body.get("payment_method_configuration"),market==="IN"?"pmc_IndiaFixture":null);
+      assert.equal(opts.body.get("excluded_payment_method_types[0]"),paymentMethod?"card":null);
       assert.equal(opts.body.get("allowed_payment_method_types[0]"),null);
       assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"39900":"1799");
       assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());
@@ -361,8 +472,9 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
     const signature=createHmac("sha256",env.STRIPE_WEBHOOK_SECRET).update(time+"."+body).digest("hex");
     return request("/api/webhooks/stripe",body,{"stripe-signature":"t="+time+",v1="+signature});
   };
+  assert.equal((await (await request("/api/offers")).json()).upiAvailable,market==="IN");
   assert.equal((await info()).active,false);
-  assert.equal((await request("/api/checkout",{id,market,months:1})).status,200);
+  assert.equal((await request("/api/checkout",{id,market,months:1,paymentMethod})).status,200);
   assert.equal((await event("checkout.session.completed",obj,false)).status,400);
   assert.equal((await event("checkout.session.completed",obj)).status,200);
   assert.equal((await info()).paymentStatus,"pending");

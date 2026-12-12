@@ -50,7 +50,6 @@ with worker() as (base, db), sync_playwright() as pw:
 
     def search():
         page.goto(base + "/germany")
-        page.get_by_role("button", name="Search by title instead").click()
         page.locator("#role").fill(job["title"])
         page.locator("#search").click()
         expect(page.locator("#results .job")).to_have_count(1)
@@ -74,6 +73,7 @@ with worker() as (base, db), sync_playwright() as pw:
         assert query["workspace"] == ["1"]
         if complete:
             page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)")
+            page.locator("#build-options > summary").click()
             page.locator("#build-source").select_option("cv")
             page.locator("#build-ai").uncheck()
             page.locator("#cv-text").fill(CV)
@@ -101,6 +101,17 @@ with worker() as (base, db), sync_playwright() as pw:
                             return route.fulfill(status=503,json={"error":"Temporary save failure."})
                 route.continue_()
             page.route("**/api/application?*",fail_first_save)
+            # Keep the save-failure and recovery check independent of provider credentials.
+            def letter_draft(route):
+                request=route.request.post_data_json
+                assert request["kind"]=="cover_letter" and request["job"]==description
+                route.fulfill(json={"validated":True,"language":"en","source":"model","cover_letter":"\n\n".join([
+                    "I am applying for the Product Analyst position at Example. Your focus on explaining adoption metrics to the product team appeals to me.",
+                    "I used SQL to check the data behind team reports. I would start by agreeing on clear definitions of adoption and checking how they are measured.",
+                    "I would discuss changes in product use with the team and look at which customer journeys explain them.",
+                    "I would welcome a conversation about the quarterly review. Thank you for considering my application."
+                ])})
+            page.route("**/api/draft",letter_draft)
             page.locator("#generate").click()
             expect(page.get_by_role("button",name="Retry save")).to_be_visible(timeout=30000)
             page.get_by_role("button",name="Retry save").click()
@@ -121,7 +132,7 @@ with worker() as (base, db), sync_playwright() as pw:
             expect(page.locator("#jd")).to_have_value(description)
             expect(page.locator("#role")).to_have_value(job["title"])
             search()
-            page.get_by_role("button", name="My applications").click()
+            page.get_by_role("button", name="Saved listings").click()
             page.get_by_role("button",name="In progress").click()
             expect(page.get_by_role("button",name="Continue editing cover letter")).to_be_visible()
             page.get_by_role("button", name="Record as submitted").click()
@@ -138,7 +149,7 @@ with worker() as (base, db), sync_playwright() as pw:
             subscribe(db, owner)
         tab = fresh.new_page()
         tab.goto(base + "/india")
-        tab.get_by_role("button", name="My applications").click()
+        tab.get_by_role("button", name="Saved listings").click()
         if owner == "applications":
             tab.get_by_text("Compare skills with my résumé").click()
             expect(tab.get_by_text("In your résumé: SQL",exact=True)).to_be_visible()

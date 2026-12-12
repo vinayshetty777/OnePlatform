@@ -532,11 +532,16 @@ function removedSpecificDetail(source,text,language){
     employmentEligibility.test(text) && !/\b(?:unrestricted|limited|conditional|sponsored)\b/iu.test(text);
 }
 
-function verifiedEdit(unit, edit, type, language,spellingTerms, reject=()=>null) {
+function verifiedEdit(unit, edit, type, language,spellingTerms, reject=()=>null, assigned=[]) {
   if (!edit || Object.keys(edit).length !== 3 || typeof edit.text !== "string" || typeof edit.quote !== "string") return null;
   const text = generatedText(edit.text.trim()), quote = normalized(edit.quote);
+  // Only an explicit destination supplies new terminology. The original line
+  // remains the sole source for the quote, actions, results and responsibility.
+  const supplied=assigned.join(" ");
+  const limit=lineLimit(type,unit);
+  const maxWords=supplied ? Math.max(limit,words(unit.source).length+words(supplied).length+3) : limit;
   if (!text || !quote || !normalized(unit.source).includes(quote) || /[\r\n<>]/.test(text) ||
-      text.length > Math.max(700,unit.source.length) || words(text).length > lineLimit(type,unit)) return reject("source_quote_or_line_limit");
+      text.length > Math.max(700,unit.source.length) || words(text).length > maxWords) return reject("source_quote_or_line_limit");
   if(removedSpecificDetail(unit.source,text,language))return reject("specific_detail_or_redundant_eligibility");
 
   const spellingOnly=documentSpellingOnly(unit.source,text,spellingTerms);
@@ -546,20 +551,21 @@ function verifiedEdit(unit, edit, type, language,spellingTerms, reject=()=>null)
   if(!exactTypes.has(type) && (addedColonLabel(unit.source,text) || !preservedCadence(source,text,language) ||
       explicitPurpose.test(text) && !explicitPurpose.test(unit.source) && !statedPurpose.test(unit.source)))return null;
   const anchors = new Set(tokens(spellingOnly?text:source).filter(anchorWord).map(w => w.slice(0,5)));
-  const terms = tokens(text).filter(anchorWord);
+  const terms = tokens(text).filter(w=>anchorWord(w) && (!supplied || !hasAtsKeyword(supplied,w)));
   if (exactTypes.has(type)) {
     const signature=value=>normalized(value.toLowerCase().replace(/[,;:|•·()[\]]/gu," "));
     if (signature(text) !== signature(source) && !spellingOnly) return null;
   } else if ((!terms.length && anchors.size) || terms.filter(w => anchors.has(w.slice(0,5))).length < terms.length * (["en","de","fr","es","it","nl","pl","pt"].includes(baseLanguage(language)) ? 0.4 : 0.5)) return null;
 
   const before = metrics(unit.source), after = metrics(text);
-  if (after.some(n => !before.includes(n)) || before.some(n => !after.includes(n))) return reject("changed_number");
-  if (identifiers(text).some(term => !original.includes(term.toLowerCase()))) return null;
+  if (after.some(n => !before.includes(n) && !metrics(supplied).includes(n)) || before.some(n => !after.includes(n))) return reject("changed_number");
+  const vocabulary=original+" "+supplied.toLowerCase();
+  if (identifiers(text).some(term => !vocabulary.includes(term.toLowerCase()))) return null;
   const protectedTerms = [...identifiers(unit.source), ...(unit.source.match(/https?:\/\/[^\s]+|\b[A-Z][a-z]+[A-Z][A-Za-z]+\b/g) || [])];
   if (!spellingOnly && protectedTerms.some(term => !rewritten.includes(knownSpellingCorrections(term).toLowerCase()))) return null;
   const namedTools=[...text.matchAll(/\b(?:using|via|through)\s+([A-Z][\p{L}\p{N}+#-]{4,})\b/gu)];
-  if(!spellingOnly && namedTools.some(([,name])=>!original.includes(name.toLowerCase())))return null;
-  const tools=new Set(original.match(technicalNames)||[]),otherTools=new Set(rewritten.match(technicalNames)||[]);
+  if(!spellingOnly && namedTools.some(([,name])=>!vocabulary.includes(name.toLowerCase())))return null;
+  const tools=new Set(vocabulary.match(technicalNames)||[]),otherTools=new Set(rewritten.match(technicalNames)||[]);
   if(tools.size!==otherTools.size || [...tools].some(term=>!otherTools.has(term)))return null;
   const negative=/\b(?:no|not|never|without|kein\p{L}*|nicht|ohne)\b/iu;
   if(negative.test(original)!==negative.test(rewritten))return null;
@@ -906,6 +912,9 @@ export function validAtsReview(input) {
     Number.isInteger(input.target) && input.target>=50 && input.target<=100 &&
     Number.isInteger(input.score) && input.score>=0 && input.score<=100 &&
     (input.includeAll===undefined || typeof input.includeAll==="boolean") &&
+    (input.assigned===undefined || input.assigned===true && Boolean(input.focusKeyword || input.focusKeywords) &&
+      Array.isArray(input.units) && input.units.every(u=>u && u.type===input.units[0].type &&
+        ["summary","experience","projects","achievements","custom","education"].includes(u.type) && u.field!=="reference")) &&
     (input.focusKeyword===undefined || typeof input.focusKeyword==="string" && input.focusKeyword.length<=100 &&
       tokens(input.focusKeyword).length>0 && Array.isArray(input.keywords) && input.keywords.includes(input.focusKeyword)) &&
     (input.focusKeywords===undefined || input.focusKeyword===undefined && Array.isArray(input.focusKeywords) &&
@@ -935,6 +944,13 @@ export function hasAtsKeyword(text,keyword) {
   return Boolean(pattern) && (" "+tokens(text).join(" ")+" ").includes(" "+pattern+" ");
 }
 
+// An automatic match needs a word in the original line to rephrase. Adding
+// an unrelated audience or tool to the end of a sentence is not a match.
+function keywordAnchor(source,term){
+  const original=lexicalWords(source);
+  return lexicalWords(term).some(word=>original.some(w=>w===word ||
+    (Math.min(w.length,word.length)>=5 && w.slice(0,5)===word.slice(0,5))));
+}
 export function verifiedAtsEdits(input,response) {
   if (!Array.isArray(response?.edits)) return [];
   const ids=new Map(), budgets=new Map(), edits=[];
@@ -943,8 +959,11 @@ export function verifiedAtsEdits(input,response) {
   for(const edit of response.edits){
     const unit=Number.isInteger(edit?.id) && input.units[edit.id];
     if(!unit || ids.get(edit.id)!==1 || unit.field==="reference")continue;
-    const accepted=verifiedEdit(unit,edit,unit.type,input.language);
+    const assigned=input.assigned && typeof edit.text==="string" ? focus.filter(k=>hasAtsKeyword(edit.text,k)) : [];
+    const accepted=verifiedEdit(unit,edit,unit.type,input.language,undefined,undefined,assigned);
     if(!accepted || normalized(accepted.text)===normalized(unit.source))continue;
+    if(!input.assigned && input.keywords?.some(keyword=>hasAtsKeyword(accepted.text,keyword) &&
+        !hasAtsKeyword(unit.source,keyword) && !keywordAnchor(unit.source,keyword)))continue;
     if(focus.length && (words(accepted.text).length<4 ||
       !focus.some(keyword=>hasAtsKeyword(accepted.text,keyword)) ||
       input.keywords.some(keyword=>{
@@ -959,9 +978,39 @@ export function verifiedAtsEdits(input,response) {
   return edits;
 }
 
-export async function atsKeywordRewrites(rows,job,keywords,language,requestEdits,postingKeywords=[]) {
+// Bound an entire ATS action, including queueing and independent evidence checks.
+// A provider failure affects only its own suggestions. The caller can still
+// use the measured local plan, never the unreviewed output of a failed call.
+export function createAtsReviewer(send,{timeoutMs=47000}={}){
+  const signal=AbortSignal.timeout(timeoutMs);
+  let stop=false;
+  const stats={local:0,reviewed:0};
+  async function request(input){
+    if(!stop && !signal.aborted){
+      try{
+        const response=await send(input,signal);
+        if(Array.isArray(response?.edits) && !response.unavailable &&
+            response.edits.every(edit=>Number.isInteger(edit?.id) && typeof edit.text==="string")){
+          if(response.partial)stats.local++;
+          stats.reviewed++;
+          return response;
+        }
+      }catch(error){
+        if([401,402,403,409].includes(error.status))throw error;
+        if(error.status===429 || error.name==="TimeoutError" || error.code==="AI_NOT_CONFIGURED")stop=true;
+      }
+    }
+    stats.local++;
+    if(input.kind==="section")return reviseSection(input,null);
+    return {edits:[],evidenceReviewed:false};
+  }
+  return {request,stats};
+}
+
+export async function atsKeywordRewrites(rows,job,keywords,language,requestEdits,postingKeywords=[],{assigned=false}={}) {
   if(!rows.length || !keywords.length)return [];
   const input={kind:"ats_review",job:sectionJobContext(job),target:100,score:0,language:language || "",includeAll:true,
+    ...(assigned && {assigned:true}),
     ...(keywords.length===1 ? {focusKeyword:keywords[0]} : {focusKeywords:keywords}),
     keywords:[...new Set([...keywords,...postingKeywords])].filter(term=>term.length<=100).slice(0,40),
     units:rows.map(({type,heading,field,source,context,experienceStyle,roleTense},id)=>
@@ -990,17 +1039,22 @@ export async function atsTargetRewrites(doc,job,target,report,requestEdits,{allo
     }
   }
   const fixes=[];
-  for(const batch of sectionBatches(rows)){
+  async function reviewBatch(batch){
     const input={kind:"ats_review",job:sectionJobContext(job),target,score:report.score,language,includeAll,
       keywords:report.keywords.map(k=>k.term).filter(term=>term.length<=100).slice(0,40),
       units:batch.map(({type,heading,field,source,context,experienceStyle,roleTense},id)=>({id,type,heading,field,source,context,experienceStyle,roleTense}))};
-    if(!validAtsReview(input))throw Error("A résumé block exceeds the review limit.");
+    if(!validAtsReview(input))return {batch,edits:[]};
     const response=await requestEdits(input);
-    if(!Array.isArray(response?.edits))throw Error("Incomplete ATS review.");
-    for(const edit of verifiedAtsEdits(input,response)){
+    return {batch,edits:verifiedAtsEdits(input,response),reviewed:response?.evidenceReviewed===true};
+  }
+  const batches=[...sectionBatches(rows)];
+  // Review two at a time, retaining document order even when the second finishes first.
+  for(let offset=0;offset<batches.length;offset+=2){
+    const results=await Promise.all(batches.slice(offset,offset+2).map(reviewBatch));
+    for(const {batch,edits,reviewed} of results)for(const edit of edits){
       const {type,heading,field,source,index,sectionId,itemIndex}=batch[edit.id];
       const addedKeyword=report.keywords.some(k=>hasAtsKeyword(edit.text,k.term) && !hasAtsKeyword(source,k.term));
-      if(addedKeyword && ((!includeAll && target<=report.score) || response.evidenceReviewed!==true))continue;
+      if(addedKeyword && ((!includeAll && target<=report.score) || !reviewed))continue;
       fixes.push({id:"agent-"+fixes.length,agent:true,label:"Refine "+heading+" wording",apply(current){
         const ownerOf=d=>type==="headline"?d.personal:type==="summary"?d:
           (d.sections.find(s=>s.id===sectionId)?.items?.[itemIndex] || d.sections.find(s=>s.id===sectionId));

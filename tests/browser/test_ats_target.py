@@ -119,8 +119,9 @@ with worker() as (url, db), sync_playwright() as pw:
     with page.expect_request("**/api/draft"):
         button.click()
     pending.pop().fulfill(status=429,json={"code":"AI_DAILY_LIMIT","error":"The daily AI allowance is used up. Try again after 00:00 UTC."})
-    expect(status).to_contain_text("Applied the changes supported by your CV.")
-    expect(status).to_contain_text("daily AI allowance is used up")
+    expect(status).to_contain_text(f"Before 64% → After {high}%")
+    expect(status).to_contain_text("local CV checks")
+    expect(status).not_to_contain_text("daily AI allowance is used up")
     expect(status.get_by_role("button",name="Retry")).to_have_count(0)
     expect(score).to_have_text(f"{high}%")
     hold=False
@@ -148,6 +149,9 @@ with worker() as (url, db), sync_playwright() as pw:
     open_review(page)
     expect(score).to_have_text(f"{high}%")
     expect(slider).to_have_value("90")
+    expect(slider).to_be_hidden()
+    page.locator("#ats-options").click()
+    expect(slider).to_be_visible()
     slider.fill("86")
     button.click()
     expect(score).to_have_text("86%")
@@ -184,6 +188,7 @@ with worker() as (url, db), sync_playwright() as pw:
     open_review(page)
     expect(score).to_have_text("86%")
     lower_sheet=sheet.inner_text()
+    page.locator("#ats-options").click()
     slider.fill("90")
     button.click()
     expect(score).to_have_text(f"{high}%")
@@ -198,37 +203,33 @@ with worker() as (url, db), sync_playwright() as pw:
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
     exact.fill("90")
-    pending.pop().fulfill(json={"edits":[]})
+    hold=False
+    while pending:
+        pending.pop().fulfill(json={"edits":[]})
     expect(status).to_contain_text("inputs changed")
     assert page.locator("#sheet").inner_text()==content
+    hold=True
     with page.expect_request("**/api/draft"):
         button.click()
     expect(status).to_contain_text("Reviewing résumé wording")
-    pending.pop().fulfill(status=503,json={"error":"Drafting is busy."})
-    expect(status).to_contain_text("The AI review couldn't run this time. Nothing was changed.")
-    expect(status).not_to_contain_text("No blocks changed")
-    assert page.locator("#sheet").inner_text()==content
-    retry=status.get_by_role("button",name="Retry",exact=True)
-    expect(retry).to_be_visible()
-    before_retry=int(score.inner_text().strip("%"))
-    failed_target=drafts[-1]["target"]
     hold=False
-    with page.expect_request("**/api/draft"):
-        retry.click()
-    expect(status).to_contain_text("Not in your CV:")
-    assert drafts[-1]["target"]==failed_target==90
-    expect(status).to_contain_text("Add any that reflect your experience.")
+    while pending:
+        pending.pop().fulfill(status=503,json={"error":"Drafting is busy."})
+    expect(status).to_contain_text("local CV checks")
+    expect(status).not_to_contain_text("couldn't run")
+    expect(status).not_to_contain_text("Nothing was changed")
+    expect(status.get_by_role("button",name="Retry")).to_have_count(0)
+    expect(button).to_be_enabled()
+    assert drafts[-1]["target"]==90
+    expect(status).to_contain_text("Use Automatic")
     for term in ("Fortran","Solidity","OpenShift"):
         expect(status).to_contain_text(term)
     actual=int(score.inner_text().strip("%"))
     assert actual<90
-    if before_retry!=actual:
-        expect(status).to_contain_text(f"Before {before_retry}% → After {actual}%")
-    else:
-        expect(status).not_to_contain_text("Before")
-    expect(status).to_contain_text("The 90% target needs more evidence")
+    expect(status).to_contain_text(f"{90-actual} points to your 90% target.")
+    assert page.locator("#sheet").inner_text()==content or page.locator("#ats-applied-fields .ats-revision").count()>0
     expect(page.locator("#ats-score .ats-meter")).to_have_attribute("aria-label",f"ATS score {actual} percent, target 90 percent")
-    expect(page.locator("#ats-score .ats-verdict")).to_have_text("Measured match for this posting")
+    expect(page.locator("#ats-score .ats-verdict")).to_have_text("Current match")
     expect(status).not_to_contain_text("tuned for your")
     expect(status).not_to_contain_text("Add a specific example")
     for noise in ["bundeswehr","bwi","bonn"," uns","91%","ey consulting","gmbh"]:
@@ -239,8 +240,8 @@ with worker() as (url, db), sync_playwright() as pw:
     neutral_review=True
     snapshot=sheet.inner_text()
     button.click()
-    expect(status).to_contain_text("The 90% target needs more evidence")
-    expect(status).not_to_contain_text("Before")
+    expect(status).to_contain_text("to your 90% target.")
+    expect(status).to_contain_text(f"Measured match {actual}%")
     expect(status).not_to_contain_text("No blocks changed.")
     assert proposed
     assert sheet.inner_text()==snapshot

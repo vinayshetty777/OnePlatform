@@ -1,4 +1,4 @@
-import {aliases,countryCodes,locationWords,metroAreas,statesOf,worldCountries} from "./job-geo.mjs";
+import {aliases,countryCodes,deepMarkets,locationWords,metroAreas,statesOf,worldCountries,worldPlaceCountry} from "./job-geo.mjs";
 
 const featured={
   india:["Mumbai","Bengaluru","Hyderabad","Pune","Chennai","New Delhi","Gurugram","Kolkata"],
@@ -55,6 +55,23 @@ function catalogue(country,regions){
   return entries.sort((a,b)=>a.priority-b.priority || a.name.localeCompare(b.name) || a.region.localeCompare(b.region));
 }
 
+// Prefill only recognised catalogue places. Never send a CV's raw contact line,
+// street address or postal code to job providers as a location query.
+export function resumeSearchPlace(location,defaultCountry){
+  const name=String(location || "").trim();
+  const code=name && worldPlaceCountry({name});
+  const country=code ? deepMarkets[code] || code.toLowerCase() : defaultCountry;
+  const parts=name.split(",").map(part=>locationWords(part.replace(/\b\d{4,6}(?:-\d{4})?\b/g,""))).filter(Boolean);
+  if(parts.length){
+    const cities=catalogue(country,{}).filter(item=>!item.isRegion);
+    for(const part of parts){
+      const matches=cities.filter(item=>item.terms.has(part));
+      if(matches.length===1)return {country,city:matches[0].name};
+    }
+  }
+  return {country,city:""};
+}
+
 // Adjacent transpositions, missing letters and substitutions cover common typing mistakes.
 function nearby(a,b,limit){
   if(Math.abs(a.length-b.length)>limit)return false;
@@ -76,7 +93,7 @@ export function attachCityPicker(input){
   const field=input.closest(".city-field"),form=input.form;
   const menu=field.querySelector("[role=listbox]"),toggle=field.querySelector("button");
   const flag=field.querySelector("[name=placeChoice]"),feedback=field.querySelector("[role=status]");
-  let country,entries=[],pending,confirmed="",active=-1,limit=28,choices=[];
+  let country,entries=[],pending,confirmed="",active=-1,limit=28,choices=[],generation=0;
   function hide(){
     menu.hidden=true;active=-1;input.removeAttribute("aria-activedescendant");
     for(const el of [input,toggle])el.setAttribute("aria-expanded","false");
@@ -158,8 +175,8 @@ export function attachCityPicker(input){
     if(raw===confirmed){hide();return;}
     if(pending){
       e.preventDefault();e.stopImmediatePropagation();
-      const original=country;
-      pending.then(()=>{if(country===original && input.value.trim()===raw)form.requestSubmit();});
+      const original=generation;
+      pending.then(()=>{if(generation===original && input.value.trim()===raw)form.requestSubmit();});
       return;
     }
     const matches=entries.filter(item=>exact(item,fold(raw)));
@@ -170,7 +187,7 @@ export function attachCityPicker(input){
   },true);
   return {
     setCountry(next,initialKind=""){
-      country=next;reset();hide();
+      generation++;country=next;reset();hide();
       if(initialKind==="selected" || initialKind==="custom")confirm(input.value,initialKind,false);
       else if(!initialKind)input.value="";
       entries=catalogue(next,{});

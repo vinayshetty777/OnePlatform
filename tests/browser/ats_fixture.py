@@ -13,13 +13,31 @@ from common import PROJECT
 
 
 @contextmanager
-def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False, india_upi=False):
+def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False, india_upi=False):
     server = """
         import {createServer} from 'node:http';
         import {localAccounts} from './local-accounts.mjs';
         import worker from './dist/server/index.js';
         const env = localAccounts();
-        if (process.argv.includes("india-upi")) Object.assign(env,{STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_INDIA_UPI_CONFIGURATION:"pmc_IndiaFixture"});
+        if(process.argv.includes("free-job-sources")) Object.assign(env,{JOB_SOURCES_LOCAL_EXPANSION:"1",ATS_BOARDS_PER_SEARCH:"50",GOOGLE_JOBS_PROVIDER:"off",THEIRSTACK_ENABLED:"0"});
+        if (process.argv.includes("india-upi")) {
+          Object.assign(env,{STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_INDIA_UPI_CONFIGURATION:"pmc_IndiaFixture"});
+          const upstream=globalThis.fetch;
+          globalThis.fetch=async (url,options)=>{
+            if(url==="https://api.stripe.com/v1/payment_method_configurations/pmc_IndiaFixture")
+              return Response.json({id:"pmc_IndiaFixture",livemode:false,active:true,card:{available:true},upi:{available:true}});
+            if(url==="https://api.stripe.com/v1/checkout/sessions" && options.method==="POST"){
+              const get=key=>options.body.get(key);
+              const excluded=get("excluded_payment_method_types[0]");
+              const method=excluded==="card"?"upi":excluded==="upi"?"card":"default";
+              const back=new URL(get("cancel_url"));
+              back.searchParams.set("fixture",method);
+              return Response.json({id:"cs_"+get("client_reference_id"),url:back.href,livemode:false,payment_method_types:[method]});
+            }
+            if(String(url).startsWith("https://api.stripe.com/"))throw Error("Unexpected payment request");
+            return upstream(url,options);
+          };
+        }
         if (process.argv.includes("hosted-confirmation")) {
           const {writeFileSync}=await import("node:fs");
           const {join}=await import("node:path");
@@ -124,14 +142,20 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_con
             for await (const chunk of req) chunks.push(chunk);
             const response = await worker.fetch(new Request(url, {method:req.method,
               headers:req.headers, body:chunks.length ? Buffer.concat(chunks) : undefined}), env);
-            res.writeHead(response.status, Object.fromEntries(response.headers));
-            res.end(Buffer.from(await response.arrayBuffer()));
+            const headers=Object.fromEntries(response.headers);
+            const cookies=response.headers.getSetCookie();
+            if(cookies.length)headers["set-cookie"]=cookies;
+            res.writeHead(response.status,headers);
+            if(headers["content-type"]?.startsWith("application/x-ndjson")){
+              for await(const part of response.body)res.write(part);
+              res.end();
+            }else res.end(Buffer.from(await response.arrayBuffer()));
           } catch (e) { console.error(e); res.writeHead(500).end(); }
         });
         server.listen(0, '127.0.0.1', () => console.log(server.address().port));
     """
     with tempfile.TemporaryDirectory() as tmp:
-        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else []), *(["india-upi"] if india_upi else [])], cwd=PROJECT,
+        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["free-job-sources"] if free_job_sources else []), *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else []), *(["india-upi"] if india_upi else [])], cwd=PROJECT,
                                 env={**os.environ, "LOCALAPPDATA": tmp}, stdout=subprocess.PIPE, text=True)
         try:
             url = "http://127.0.0.1:" + str(int(proc.stdout.readline()))

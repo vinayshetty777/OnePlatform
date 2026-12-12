@@ -11,7 +11,7 @@ with sync_playwright() as p:
     page.on("dialog", lambda d: d.accept())
     page.goto(BASE + "/home")
     page.locator(".op-menu-toggle").click()
-    check("phone menu shows every tool", page.locator(".op-tools a:visible").count() == 6)
+    check("phone menu shows every tool", page.locator(".op-tools a:visible").count() == 7)
     page.keyboard.press("Escape")
     check("Escape returns focus to the phone menu", page.locator(".op-menu-toggle").evaluate("e => e === document.activeElement"))
     page.locator(".phone-tools-link").click()

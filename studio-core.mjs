@@ -2177,10 +2177,18 @@ export function buildResume({cvText, jobText, targetTitle = "", jobTitle = "", p
   const domain = detectDomain(jobText);
   const parsed = reviewedCv ? consolidateResume(reviewedCv) : parseCv(cvText);
   const jobs=parsed.sections.filter(s=>s.type==="experience").flatMap(s=>s.items || []);
-  const experienceMonths=experienceMonthsFor(jobs);
-  const experienced=experienceMonths>=60;
+  const now=new Date(),currentMonth=now.getFullYear()*12+now.getMonth();
+  const experienceMonths=new Set();
+  for(const item of jobs){
+    const from=cvDateParts(item.start),to=cvDateParts(item.end);
+    if(!from.year || (!to.year && !currentRole(item.end)))continue;
+    const start=from.year*12+(from.month || 12)-1;
+    const end=currentRole(item.end)?currentMonth:to.year*12+(to.month || 1)-1;
+    for(let month=start;month<=Math.min(end,currentMonth);month++)experienceMonths.add(month);
+  }
+  const experienced=experienceMonths.size>=60;
   const onePageUnder=marketDocumentDefaults(country).onePageUnder || 0;
-  const pages = [1,2].includes(requestedPages) || (requestedPages===3 && ["au","nz"].includes(country)) ? requestedPages : (experienceMonths<onePageUnder || cvWordCount(parsed)<=420) ? 1 : 2;
+  const pages = [1,2].includes(requestedPages) || (requestedPages===3 && ["au","nz"].includes(country)) ? requestedPages : (experienceMonths.size<onePageUnder || cvWordCount(parsed)<=420) ? 1 : 2;
   const levels = CAP_LEVELS[Math.min(pages,2)];
   const tailored = tailorResume(parsed, jobText, pages, preserveAll ? {projects:Infinity,jobs:Infinity,projectBullets:Infinity,jobBullets:Infinity,education:Infinity} : levels[Math.min(Math.max(0, level), levels.length - 1)]);
   tailored.personal.location=cvContactLocation(tailored.personal.location,experienceCompanies(parsed));
@@ -2194,7 +2202,7 @@ export function buildResume({cvText, jobText, targetTitle = "", jobTitle = "", p
     tailored.settings.paper=defaults.paper;
     tailored.settings.marketCountry=country;
     tailored.settings.minSize=10;
-    tailored.settings.preferredPages=experienceMonths<onePageUnder?1:undefined;
+    tailored.settings.preferredPages=experienceMonths.size<onePageUnder?1:undefined;
     if(tailored.sourceLanguage==="en" && baseLanguage(defaults.locale)==="en")tailored.sourceLanguage=defaults.locale;
     if(!defaults.photoDefault)delete tailored.settings.portrait;
     const restricted=defaults.privateFields==="us"?/^(?:date of birth|born|dob|marital status|nationality|citizenship|street address|address)\s*:/iu:
@@ -2288,7 +2296,7 @@ const ATS_PHRASES = ["sql", "python", "power bi", "machine learning", "deep lear
   "spark structured streaming", "structured streaming", "delta lake", "unity catalog", "azure data factory",
   "apache spark", "apache kafka", "apache airflow", "ci/cd", "rest api", "rest apis", "unit testing", "version control",
   "financial reporting", "quality assurance", "supply chain", "social media", "content marketing", "customer success",
-  "cloud computing", "google cloud", "amazon web services", "microsoft azure", "sql server", "time series",
+  "cloud computing", "google cloud", "infrastructure as code", "amazon web services", "microsoft azure", "sql server", "time series",
   "statistical analysis", "predictive modeling", "predictive modelling", "feature engineering", "etl pipelines",
   "data lake", "lakehouse", "vector search", "prompt engineering", "medallion architecture", "change data capture"];
 
@@ -2298,8 +2306,27 @@ const atsAbbreviations = [
     ["GTS",/\bSAP Global Trade Services\b/i],["ETL",/\bextract,? transform,? (?:and|&) load\b/i],
     ["CRM",/\bcustomer relationship management\b/i],["BI",/\bbusiness intelligence\b/i],
     ["CI/CD",/\bcontinuous integration (?:and|&) continuous (?:delivery|deployment)\b/i],
+  ["IaC",/\binfrastructure as code\b/i],["GCP",/\bGoogle Cloud Platform\b/i],["AWS",/\bAmazon Web Services\b/i],
   ["QA",/\bquality assurance\b/i],["UAT",/\buser acceptance testing\b/i],
 ];
+// Expand a technical abbreviation in place only when the posting asks for its
+// long form. Keep the original token and require the technology on that line.
+const atsLongForms = [
+  ["google cloud",/\bGCP\b/,"Google Cloud Platform"],
+  ["amazon web services",/\bAWS\b/,"Amazon Web Services"],
+  ["infrastructure as code",/\bIaC\b/,"Infrastructure as Code"],
+  ["user acceptance testing",/\bUAT\b/,"user acceptance testing"],
+  ["quality assurance",/\bQA\b/,"quality assurance"],
+];
+export function expandAtsTerm(source,term){
+  const entry=atsLongForms.find(([name])=>name===term.toLowerCase());
+  if(!entry || !entry[1].test(source) || /https?:\/\/|@/.test(source) || atsHas(source,term) || negatedSkill.test(source) ||
+      /\b(?:never|without|neither|not|no|kein\w*|ohne|nicht|learning|planned)\b/i.test(source))return source;
+  if(entry[0]==="google cloud" && (/\b(?:clinical|pharmaceutical|ICH|trial|laboratory)\b/i.test(source) ||
+      !/\b(?:cloud|pipeline\w*|data|compute|infrastructure|deployed|deployment|cluster\w*|warehouse|server\w*|application\w*|bigquery|kubernetes|azure|aws|devops|terraform|storage|migration|workloads?)\b/i.test(source)))return source;
+  return source.replace(entry[1],(abbr,index)=>index===0?
+    entry[2][0].toUpperCase()+entry[2].slice(1)+" ("+abbr+")":entry[2]+" ("+abbr+")");
+}
 const employerSuffix = /\b(?:GmbH(?:\s*&\s*Co\.?\s*KG)?|Inc\.?|Ltd\.?|LLC|LLP|Limited|B\.V\.)$/i;
 
 const atsGeneric = new Set([...genericJobWords, "ability", "skills", "knowledge", "understanding", "excellent", "good",
@@ -2372,7 +2399,7 @@ function postingRequirements(description,company,language,location) {
         (/[,|]/.test(line) || keywordTokens(line).length<=4);
       const clause=line.match(/(?:\b(?:kenntnisse|erfahrung|umgang)\s+(?:in|mit|im bereich)|\b(?:proficien(?:t|cy)|experience|expertise|familiarity)\s+(?:in|with))\s+(.+?)(?:[.!?](?:\s|$)|$)/i)?.[1] ||
         (standalone ? line.replace(/\.$/,"") : "");
-      for (const entry of clause.split(/[,;|]|\s+(?:und|oder|sowie|and|or)\s+/i)) {
+      for (const entry of clause.split(/[,;|()]|\s+(?:und|oder|sowie|and|or)\s+/i)) {
         const words=keywordTokens(entry);
         if (words.length && words.length<=4 && words.every(w=>!keywordNoise(w,language) && !localStops.has(w) && (!["en","de"].includes(language) || !stopWords.has(w)) && !atsGeneric.has(w) && !metadata.has(w) &&
           !/^(?:uns|euch|du|unser\w*|ihre?\w*|standort|stadt|gmbh|ag)$/.test(w))) explicit.push(entry.trim());
@@ -2396,7 +2423,12 @@ function prepareJobKeywords(description,sourceCv,company=postingCompany(descript
   };
   const known=[...ATS_PHRASES,...atsAbbreviations.map(([term])=>term.toLowerCase())];
   const vocabulary=focused ? [...known,...occupationalTerms,...explicit.map(t=>atsNorm(t).trim())] : known;
-  const label=term=>term.replace(/^(acca|aca|cima)\s+qualified$/i,"$1");
+  // Prefer one display spelling for equivalent tokens (CI/CD and "ci cd").
+  const canonical=new Map(known.map(term=>[atsNorm(term).trim(),term]));
+  const label=value=>{
+    const term=value.replace(/^(acca|aca|cima)\s+qualified$/i,"$1");
+    return canonical.get(atsNorm(term).trim()) || term;
+  };
   const phrases=[...new Set(vocabulary.map(label))].filter(term=>!keywordTokens(term,language).some(word=>metadata.has(word)) && !atsGeneric.has(term) && weight(atsNorm(term).trim())>0)
     .map(term=>[term,{term,weight:weight(atsNorm(term).trim())}]);
   const sourceSkills=sourceCv ? skillList(parsedSource(sourceCv)) : [];
@@ -2410,6 +2442,10 @@ function prepareJobKeywords(description,sourceCv,company=postingCompany(descript
     };
     for (const skill of [...(resume?skillList(resume):[]),...sourceSkills]) {
       const normal=atsNorm(skill).trim();
+      // A paired display label must not create an extra requirement when
+      // both the tool and the parenthetical term already have their own chips.
+      const pair=skill.match(/^(.+?)\s*\(([^()]+)\)$/u);
+      if(pair && pair.slice(1).every(part=>found.has(label(atsNorm(part).trim()))))continue;
       if (normal.length>=2 && normal.length<=40) add(normal);
     }
     const covered=new Set([...found.keys()].flatMap(key=>key.split(" ")));
@@ -2532,7 +2568,8 @@ export function atsReport(resume, description = "", {sourceCv = "", measuredPage
     const related=exact ? "" : relatedQualification(resumeTerms,term);
     const expansion=atsAbbreviations.find(([abbr])=>atsNorm(abbr)===term)?.[1];
     const inSource=Boolean(sourceCv) && (matchesNormalized(sourceTerms,term) ||
-      Boolean(expansion?.test(sourceCv)) || Boolean(activity && atsActivityInEvidence(sourceLines,activity)));
+      Boolean(expansion?.test(sourceCv)) || (atsLongForms.some(([name])=>name===k.term) &&
+        sourceLines.some(line=>expandAtsTerm(line,k.term)!==line)) || Boolean(activity && atsActivityInEvidence(sourceLines,activity)));
     return {...k,inResume:exact || Boolean(related),related,inSource};
   }) : [];
   const totalWeight = keywords.reduce((sum, k) => sum + k.weight, 0);
@@ -2622,25 +2659,30 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
   const evidence = report.missing.filter(k => k.inSource &&
     (declaredSkills.has(atsNorm(k.term)) || !includeAll && looksLikeTool(k.term, sourceCv)) &&
     sourceLines.some(line=>atsHas(line,k.term)));
-  // Use the posting's abbreviation where the candidate already spelled out its meaning.
-  for(const [term,phrase] of atsAbbreviations){
-    if(!report.missing.some(keyword=>atsNorm(keyword.term)===atsNorm(term)))continue;
-    fixes.push({id:"abbreviation-"+term,label:"Match the posting’s terminology for "+term,apply(doc){
+  // Keep the candidate's existing technical term alongside the posting's equivalent.
+  for(const {term} of report.missing){
+    const abbreviation=atsAbbreviations.find(([abbr])=>atsNorm(abbr)===atsNorm(term));
+    if(!abbreviation && !atsLongForms.some(([name])=>name===term))continue;
+    fixes.push({id:"abbreviation-"+(abbreviation?.[0] || term),label:"Match the posting’s terminology for "+term,apply(doc){
+      if(atsHas(resumeText(doc),term))return null;
       const next=cloneResume(doc);
       const fields=[[next,"summary"]];
       for(const section of next.sections.filter(s=>s.visible)){
-        if(section.type==="skills")fields.push([section,"text"]);
         if(["experience","projects"].includes(section.type))
           for(const item of section.items)fields.push([item,"description"],[item,"bullets"]);
       }
+      for(const section of next.sections.filter(s=>s.visible && s.type==="skills"))fields.push([section,"text"]);
       for(const [owner,key] of fields){
-        if(!owner[key] || atsHas(owner[key],term))continue;
+        if(!owner[key])continue;
         const lines=owner[key].split("\n");
-        const index=lines.findIndex(line=>!negatedSkill.test(line) && phrase.test(line));
-        if(index<0)continue;
-        lines[index]=lines[index].replace(phrase,match=>match+" ("+term+")");
-        owner[key]=lines.join("\n");
-        return next;
+        for(const [index,line] of lines.entries()){
+          if(negatedSkill.test(line))continue;
+          const revised=abbreviation ? line.replace(abbreviation[1],match=>match+" ("+abbreviation[0]+")") : expandAtsTerm(line,term);
+          if(revised===line)continue;
+          lines[index]=revised;
+          owner[key]=lines.join("\n");
+          return next;
+        }
       }
       return null;
     }});
@@ -2731,9 +2773,14 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
             (section.type !== "experience" || normalizeForMatch(item.company) === normalizeForMatch(o.company)));
           const match = matches.length === 1 ? matches[0] : null;
           if (!match) continue;
-          const current = item.bullets.split("\n").filter(Boolean);
+          if(section.type==="projects" && !item.description?.trim() && match.description &&
+             !negatedSkill.test(match.description) && missing.some(term=>keywordMatches(match.description,term))){
+            item.description=match.description;
+            added++;
+          }
+          const current = (item.bullets || "").split("\n").filter(Boolean);
           const groups = lines => section.type === "experience" && lines.length ? experienceGroups(lines) : [{heading:"",lines}];
-          const originals = groups(match.bullets.split("\n").filter(Boolean));
+          const originals = groups((match.bullets || "").split("\n").filter(Boolean));
           const restored = groups(current).flatMap(group => {
             const sameGroup = originals.filter(g=>g.heading===group.heading);
             const extra = sameGroup.length===1 ? sameGroup[0].lines.filter(line=>!current.includes(line) && !negatedSkill.test(line) &&
@@ -2800,6 +2847,152 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
     }});
   }
   return fixes;
+}
+
+// Compare with the local requirement, not the whole skills list. A phrase
+// such as "Tool (purpose)" is a stronger signal than a shared generic word.
+export function rankKeywordLines(rows,term,job,language){
+  const lang=baseLanguage(language) || "en";
+  const clauses=job.split(/[\n;,،]|(?<=[.!?])\s+/u).filter(line=>atsHas(line,term));
+  const stop=stopWordsFor(lang);
+  const context=new Set(keywordTokens(clauses.join(" "),lang).filter(w=>!stop.has(w) && !stopWords.has(w)));
+  const qualifiers=clauses.flatMap(line=>[...line.matchAll(/\(([^()]{2,80})\)/gu)].map(match=>match[1]));
+  const domain=detectDomain(term).id;
+  return rows.map(row=>{
+    const line=row.source;
+    const overlap=new Set(keywordTokens(line,lang).filter(w=>context.has(w))).size;
+    const sameDomain=domain!=="general" && detectDomain(line).id===domain;
+    const relates=qualifiers.some(phrase=>atsHas(line,phrase) || expandAtsTerm(line,phrase)!==line);
+    const rank=overlap+Number(sameDomain)*4+Number(relates)*10+(expandAtsTerm(line,term)!==line?100:0);
+    return {row,rank};
+  }).sort((a,b)=>b.rank-a.rank);
+}
+
+// A section choice supplies only the named terms. When the agent is unavailable,
+// keep the original action and result, and place the terms in that entry only.
+export function assignedKeywordLines(rows,terms,job,language){
+  if(!rows.length)return [];
+  const lang=baseLanguage(language) || "en";
+  const groups=new Map();
+  for(const term of terms){
+    const ranked=rankKeywordLines(rows,term,job,lang);
+    const score=choice=>choice.rank-(groups.get(choice.row)?.length || 0)*2;
+    const {row}=ranked.reduce((best,candidate)=>score(candidate)>score(best)?candidate:best);
+    if(!groups.has(row))groups.set(row,[]);
+    groups.get(row).push(originalCase(term,job));
+  }
+  return [...groups].map(([row,labels])=>{
+    let text=row.source.trim();
+    for(const term of labels)text=expandAtsTerm(text,term);
+    const additions=labels.filter(term=>!atsHas(text,term));
+    if(!additions.length)return {row,text};
+    if(row.type==="skills"){
+      const sep=text.includes("|")?" | ":text.includes("·")?" · ":lang==="ar"?"، ":", ";
+      return {row,text:[text,...additions].filter(Boolean).join(sep)};
+    }
+    const list=new Intl.ListFormat(lang).format(additions);
+    const focus={en:"Focus on",de:"Schwerpunkt",fr:"Domaine de travail",es:"Enfoque en",nl:"Focus op",
+      it:"Attività in",pt:"Foco em",pl:"Obszar pracy",hi:"मुख्य क्षेत्र",ar:"مجال التركيز",ja:"対象分野",zh:"工作领域"};
+    if(!text)return {row,text:(focus[lang]?focus[lang]+" ":"")+list};
+    const tool={de:"mit",fr:"avec",es:"con",it:"con",nl:"met",pt:"com",pl:"z użyciem",ar:"باستخدام"};
+    if(lang==="en"){
+      // Insert ahead of an outcome or purpose rather than qualifying the result.
+      const area=additions.every(t=>DOMAIN_RULES.some(rule=>rule.label.toLowerCase()===t.toLowerCase() ||
+        rule.id===t.toLowerCase()) || /^(?:sales|vertrieb|finance|marketing|operations|data quality|datenqualität)$/iu.test(t));
+      const split=text.search(/,\s+(?:resulting|raising|reducing|increasing|saving|improving|cutting)\b|\s+(?:to\s+(?=[a-z])|across\s+\d|for\s+\d)|[.!?](?=\s|$)/u);
+      const head=split<0?text:text.slice(0,split), tail=split<0?"":text.slice(split);
+      const connector=area?", with a focus on ":/\bwith\b/i.test(head)?" using ":" with ";
+      text=head+connector+list+tail;
+    }else if(lang==="de" && row.experienceStyle==="participle"){
+      text="Mit "+list+" "+text;
+    }else if(tool[lang]){
+      text=text.replace(/([.!?]?)$/u,(_,end)=>" "+tool[lang]+" "+list+end);
+    }else{
+      text=text.replace(/([.!?。]?)$/u,(_,end)=>" ("+list+")"+end);
+    }
+    return {row,text};
+  });
+}
+
+// Called only for a user's explicit keyword selection, never by Optimize.
+// Unmatched tools are proposed for confirmation in Skills. Other terms describe
+// the work being sought, without assigning duties to a former employer.
+const skillFamilies=[
+  /^(?:google cloud(?: platform)?|amazon web services|microsoft azure|azure|gcp|aws|cloud computing|infrastructure as code|iac|terraform|ansible|docker|kubernetes|linux|jenkins|git(?:lab|hub)?|ci\/cd)$/iu,
+  /^(?:tableau|looker(?: studio)?|power bi|qlik(?: sense)?|excel|google analytics|google sheets|metabase|grafana|spss|pandas)$/iu,
+  /^(?:sql|sql server|postgresql|mysql|oracle|mongodb|redis|snowflake|databricks|bigquery|spark|dbt|airflow|kafka|apache (?:spark|kafka|airflow))$/iu,
+  /^(?:python|java(?:script)?|typescript|react|angular|vue|node\.?js|html|css|php|ruby|swift|kotlin|rust|c\+\+|c#|\.net|selenium|playwright|postman|jira|figma|sap|salesforce)$/iu
+];
+const goalPhrases={
+  en:"Interested in roles focused on",de:"Berufliches Interesse an",fr:"Intérêt pour des postes axés sur",
+  es:"Interés en puestos centrados en",nl:"Interesse in functies gericht op",it:"Interesse per ruoli incentrati su",
+  pt:"Interesse em funções com foco em",pl:"Obszary zainteresowań zawodowych",ar:"اهتمامات مهنية في مجال",
+  hi:"पेशेवर रुचि के क्षेत्र",ja:"希望分野",zh:"求职方向",sv:"Yrkesintressen",da:"Faglige interesser",cs:"Profesní zájmy"
+};
+export function placeAutomaticKeywords(doc,job,terms){
+  const next=cloneResume(doc);
+  const lang=baseLanguage(doc.language || doc.sourceLanguage) || "en";
+  const skills=[], goals=[], groups=new Map();
+  const body=resumeText(next);
+  for(const term of new Set(terms)){
+    if(!term.trim() || atsHas(body,term))continue;
+    const label=originalCase(term,job), family=skillFamilies.findIndex(pattern=>pattern.test(term));
+    if(family===-1){goals.push(label);continue;}
+    skills.push(label);
+    if(!groups.has(family))groups.set(family,[]);
+    groups.get(family).push(label);
+  }
+  if(skills.length){
+    let block=next.sections.find(s=>s.visible && (s.type==="skills" || s.type==="custom" && /skill/i.test(s.title)));
+    if(!block){
+      block=newSection("skills",localizedSection("skills",lang));
+      next.sections.push(block);
+    }
+    const lines=block.text.split(/\r?\n/);
+    for(const [family,labels] of groups){
+      const index=lines.findIndex(line=>line.split(/[,;:|·،]/u).some(t=>skillFamilies[family].test(t.trim())));
+      const line=index<0?"":lines[index];
+      const sep=line.includes("|")?" | ":line.includes("·")?" · ":lang==="ar"?"، ":", ";
+      // Keep related terms together when the posting supplies their relationship.
+      const joined=labels.map(label=>escapeRe(label)).join("|");
+      const pair=job.match(new RegExp("("+joined+")\\s*\\(("+joined+")\\)","iu"));
+      const entries=pair && pair[1].toLowerCase()!==pair[2].toLowerCase()
+        ? [pair[0],...labels.filter(label=>![pair[1],pair[2]].some(v=>v.toLowerCase()===label.toLowerCase()))] : labels;
+      if(index<0)lines.push(entries.join(sep));
+      else lines[index]=[line.trimEnd(),...entries].join(sep);
+    }
+    block.text=lines.filter(Boolean).join("\n");
+  }
+  if(goals.length){
+    const prefix=goalPhrases[lang] || goalPhrases.en;
+    const end=["ja","zh"].includes(lang)?"。":".";
+    const existing=next.summary.trim();
+    const sentence=prefix+" "+new Intl.ListFormat(lang).format(goals)+end;
+    next.summary=existing ? existing+(/[.!?。؟]$/u.test(existing)?"":end)+" "+sentence : sentence;
+  }
+  return {doc:next,skills,goals};
+}
+
+// Keyword drafts may recover evidence from the source CV, but never change
+// the template, title, contact fields or introduce other missing requirements.
+export function restoreSelectedAtsTerms(doc,job,sourceCv,selected){
+  const requested=new Set(selected);
+  let next=doc;
+  let report=atsReport(next,job,{sourceCv});
+  const fixes=atsFixes(doc,job,{sourceCv,allowHeadline:false,individualSkills:true,includeAll:true});
+  for(const fix of fixes){
+    if(!/^(?:abbreviation-|restore-(?:bullets-|summary-|certification-)|skill-)/.test(fix.id))continue;
+    const candidate=fix.apply(next);
+    if(!candidate)continue;
+    const updated=atsReport(candidate,job,{sourceCv});
+    const gains=report.missing.filter(k=>updated.keywords.some(t=>t.term===k.term && t.inResume));
+    if(!gains.length || gains.some(k=>!requested.has(k.term)) || updated.score<report.score)continue;
+    if(report.keywords.some(k=>k.inResume && !updated.keywords.some(t=>t.term===k.term && t.inResume)))continue;
+    next=candidate;
+    report=updated;
+    if(!report.missing.some(k=>requested.has(k.term)))break;
+  }
+  return next;
 }
 
 // Prefer the exact score, then the smallest excess, then the smallest shortfall.
@@ -2974,7 +3167,7 @@ export function atsManualSuggestions(resume, description, {sourceCv = ""} = {}) 
 // ---------- Reuse an existing resume for a new job ----------
 // Tailors a resume the user already has (with their edits) to a new job description, without rebuilding it:
 // bullets and skill lines are reordered by relevance to the new job, the headline becomes the posting's exact title,
-// a generated "I am ..." summary opening is rewritten for the new job, and the bolded job terms are updated.
+// personal wording is cleaned without replacing the writer’s details, and the bolded job terms are updated.
 // Nothing is added from outside the resume and the original CV.
 export function retargetResume(doc, jobText, {sourceCv = "", targetTitle = "", jobTitle = ""} = {}) {
   const next = JSON.parse(JSON.stringify(doc));
@@ -3000,14 +3193,12 @@ export function retargetResume(doc, jobText, {sourceCv = "", targetTitle = "", j
   };
   next.personal.headline = newTitle ||
     (previousJobTitle && next.personal.headline === previousJobTitle ? ownHeadline() || next.personal.headline : next.personal.headline);
-  const lines = String(next.summary || "").split(/\r?\n/).filter(Boolean);
-  const role = targetTitle.trim() || ownHeadline() || doc.personal.headline || "professional";
-  const strengths = jobStrengths(next, jobText, role);
-  if (!lines.length) next.summary = localSummary(next, jobText);
-  else if (/^i am\b/i.test(lines[0])) {
-    lines[0] = summaryOpening(next.personal.name, role, strengths.length ? strengths : skillList(next).slice(0, 4));
-    next.summary = lines.join("\n");
-  }
+  next.sourceLanguage ||= detectLanguage(resumeText(doc));
+  next.postingLanguage=detectLanguage(jobText);
+  // A manually written introduction can include unique facts on its very first line.
+  if (!next.summary?.trim()) next.summary=localSummary(next,jobText);
+  else next.summary=next.summary.split(/(?<=[.!?])\s+|\n/u)
+    .map(line=>removeSummaryPronoun(line,next.language || next.sourceLanguage)).join(" ");
   const match = keywordCoverage(resumeText(next), jobText, {resume: next, sourceCv});
   const text = resumeText(next);
   const skillSet = new Set(skillList(next).map(skill => skill.toLowerCase()));
@@ -3578,9 +3769,16 @@ const roleAliases = new Map(Object.entries({
   qa:"quality assurance", hr:"human resources", ba:"business analyst", bi:"business intelligence",
   ux:"user experience", ui:"user interface", ml:"machine learning", ai:"artificial intelligence"
 }));
-const aliasPattern = new RegExp("\\b(" + [...roleAliases.keys()].join("|") + ")\\b", "gi");
+const aliasPattern = new RegExp("(?<![\\p{L}\\p{N}])(" + [...roleAliases.keys()].join("|") + ")(?![\\p{L}\\p{N}])", "giu");
 export function searchRole(value) {
-  return String(value || "").trim().replace(/\s+/g," ").replace(aliasPattern, token => roleAliases.get(token.toLowerCase()));
+  const title=String(value || "").trim().replace(/\s+/g," ");
+  return title.replace(aliasPattern, token => {
+    // DE, DA, DS and BA are useful standalone shortcuts. In a full job title
+    // they can be prepositions, country codes or product/module names.
+    const short=token.toLowerCase();
+    if(title.length!==token.length && ["de","da","ds","ba"].includes(short))return token;
+    return roleAliases.get(short);
+  });
 }
 // German job titles in English words, so "Softwareentwickler (m/w/d)" matches a "Software Engineer" search and
 // "Datenanalyst" matches "Data Analyst"; a German search finds English titles the same way. Gender endings
@@ -3642,14 +3840,14 @@ export function jobFit(job, doc, targetTitles) {
 
 // Titles employers use for the same kind of role, so a search also finds them.
 export const similarTitles = {
-  "data engineer": ["analytics engineer", "etl developer", "big data engineer", "databricks engineer", "azure data engineer"],
+  "data engineer": ["analytics engineer", "etl developer", "big data engineer"],
   "analytics engineer": ["data engineer", "bi engineer"],
   "data analyst": ["business analyst", "bi analyst", "reporting analyst"],
   "business analyst": ["data analyst", "business intelligence analyst"],
   "data scientist": ["machine learning engineer", "applied scientist"],
-  "machine learning engineer": ["ml engineer", "data scientist", "ai engineer"],
-  "artificial intelligence engineer": ["machine learning engineer", "mlops engineer", "data scientist"],
+  "artificial intelligence engineer": ["machine learning engineer", "mlops engineer", "ai developer"],
   "mlops engineer": ["machine learning engineer", "artificial intelligence engineer", "data scientist"],
+  "machine learning engineer": ["ai engineer", "data scientist", "ml engineer"],
   "software engineer": ["software developer", "backend engineer", "full stack developer"],
   "backend engineer": ["backend developer", "software engineer"],
   "frontend engineer": ["frontend developer", "react developer"],
@@ -3809,8 +4007,9 @@ export function cleanAiLetter(raw, {name = "", company = "", title = "", languag
   return {ok, letter:generatedText(letter), warnings, words};
 }
 
+// Search profile extracted locally from the selected résumé.
 const searchLevels=["Entry","Mid","Senior","Lead"];
-const searchTools=["SQL","Python","Airflow","dbt","Spark","Kafka","Tableau","Power BI","Excel","AWS","Azure","Google Cloud",
+const searchTools=["SQL","Python","Airflow","ETL","ELT","dbt","Spark","Kafka","Tableau","Power BI","Excel","AWS","Azure","Google Cloud",
   "BigQuery","Snowflake","Databricks","PostgreSQL","Git","Docker","Kubernetes","Terraform","Linux","Java","JavaScript",
   "TypeScript","React","Jenkins","Selenium","Postman","Figma","Salesforce","SAP","AutoCAD","Jira","Looker"];
 const searchLanguages={de:"German|Deutsch|Allemand|Alemán",en:"English|Englisch|Anglais|Inglés",
@@ -3841,33 +4040,31 @@ export function cvSearchTitle(value,companies=[]){
     const prefix=new RegExp("^"+escapeRe(company.trim())+"(?=$|[\\s|&:–—,-])[\\s|&:–—,-]*","iu");
     title=title.replace(prefix,"");
   }
-  title=searchRole(title).replace(/^(?:(?:working student|full[- ]time|part[- ]time)\s+)+/i,"");
+  title=searchRole(title.replace(/\b(ui|ux)\s*\/\s*(ui|ux)\b/gi,"$1 $2")).replace(/^(?:(?:working student|full[- ]time|part[- ]time)\s+)+/i,"");
   const parts=title.split(/\s+[&|]\s+/u).map(part=>part.trim()).filter(Boolean);
   if(parts.length>1){
     const roles=parts.filter(part=>employmentRoleRe.test(part));
     title=roles.find(part=>dataEngineeringRole.test(part)) || roles[0] || parts.at(-1);
   }
   title=title.replace(/\([^)]*\)|\[[^\]]*\]/g," ").replace(/\s+/g," ").trim();
-  // "Quality Assurance Analyst Software Test" is not a title any board uses: end it at the last job noun.
-  const nouns=[...title.matchAll(/\b(?:engineer|analyst|manager|developer|scientist|specialist|consultant|architect|designer|intern|director|lead|tester|sdet|administrator|coordinator|officer|technician|assistant|associate|executive|nurse|teacher|accountant)s?\b/giu)];
-  if(nouns.length){
-    const last=nouns.at(-1),end=last.index+last[0].length;
-    if(title.slice(end).trim() && !/^\s*(?:i{1,3}|iv|[1-4])\s*$/i.test(title.slice(end)))title=title.slice(0,end);
-  }
+  // Preserve specialisations on both sides of the occupation (Director of
+  // Operations, Consultant SAP MM, Chef de projet). Remove work-pattern metadata.
+  title=title.replace(/\s+[-–—]\s+(?:hybrid|remote|on[- ]?site|full[- ]time|part[- ]time)\b.*$/iu,"").trim();
   const words=title.match(/[\p{L}\p{N}+#.-]+/gu) || [];
   if(words.length>5){
     const normalized=normalizedRole(title);
     title=explicitSearchRoles.find(role=>(" "+normalized+" ").includes(" "+role+" ")) ||
       words.slice(-5).join(" ");
   }
-  const acronyms=new Set(["II","III","IV","AI","API","BI","CNC","ETL","HR","IT","ML","QA","SAP","SEO","SRE","UI","UX"]);
-  return title.trim().replace(/\p{L}[\p{L}\p{N}]*/gu,word=>acronyms.has(word.toUpperCase())?word.toUpperCase():
+  const acronyms=new Set(["II","III","IV","AI","API","BI","CNC","ETL","HR","IT","ML","QA","SAP","SEO","SRE","UI","UX","RN","CA","PHP","SQL","ERP","CRM","B2B","B2C","AWS","MM","FI","CO","SD"]);
+  const joiners=new Set(["de","da","des","du","di","of","and","und","für","en","et","del"]);
+  return title.trim().replace(/\p{L}[\p{L}\p{N}]*/gu,(word,i)=>i && joiners.has(word.toLowerCase())?word.toLowerCase():acronyms.has(word.toUpperCase())?word.toUpperCase():
     word.toUpperCase()===word || word.toLowerCase()===word
-      ? word[0].toUpperCase()+word.slice(1).toLowerCase():word).replace(/\bMlops\b/g,"MLOps").replace(/\bDevops\b/g,"DevOps");
+      ? word[0].toUpperCase()+word.slice(1).toLowerCase():word).replace(/\bMlops\b/g,"MLOps").replace(/\bDevops\b/g,"DevOps").replace(/\bS\s*\/?\s*4\s*hana\b/ig,"S/4HANA");
 }
 
-function cvSearchSkills(cv,roles,cvText,companies,previousSkills){
-  const sections=cv.sections.filter(section=>section.type==="skills" ||
+function cvSearchSkills(cv,roles,cvText,companies,previousSkills,withOccupations){
+  const sections=cv.sections.filter(section=>section.visible!==false).filter(section=>section.type==="skills" ||
     section.type==="custom" && /skill|kenntnisse|kompetenzen/i.test(section.title || ""));
   const skills=new Map(),explicit=new Set();
   const employers=companies.map(name=>atsNorm(name).trim()).filter(Boolean);
@@ -3897,66 +4094,185 @@ function cvSearchSkills(cv,roles,cvText,companies,previousSkills){
       push();
     }
   }
-  const bullets=roles.flatMap(role=>role.bullets || []).join(" ");
+  const bullets=[cv.summary,...roles.map(role=>role.bullets),...cv.sections.filter(s=>s.type==="projects")
+    .flatMap(s=>s.items || []).flatMap(item=>[item.description,item.bullets,item.link])].filter(Boolean).join(" ");
   const evidence=atsNorm(cvText);
   const isSkill=term=>term && !employers.some(name=>name===term || term.includes(" ") && name.startsWith(term+" "));
-  if(Array.isArray(previousSkills))return previousSkills.filter(term=>isSkill(atsNorm(term).trim()));
-  for(const term of [...explicit,...searchTools]){
+  if(Array.isArray(previousSkills))return previousSkills.filter(term=>typeof term==="string" && isSkill(atsNorm(term).trim()));
+  const inferred=withOccupations?occupationalTerms.filter(t=>t.length>=3):[];
+  for(const term of [...explicit,...searchTools,...inferred]){
     const normalized=atsNorm(term).trim();
     if(!isSkill(normalized) || skills.has(normalized))continue;
     const listed=explicit.has(term);
-    if(!listed && [...explicit].some(value=>atsHas(value,term)))continue;
+    if(!listed && ([...explicit].some(value=>atsHas(value,term)) ||
+      [...roles.map(r=>r.title),cv.personal.headline].some(title=>atsNorm(title || "").trim()===normalized) ||
+      [...skills.keys()].some(value=>value.replace(/s$/,"")===normalized.replace(/s$/,""))))continue;
     const short=normalized.match(/^apache (.+)$/)?.[1];
     const mentions=short && searchTools.some(tool=>tool.toLowerCase()===short)?short:normalized;
     const count=[...evidence.matchAll(new RegExp("(?<![\\p{L}\\p{N}])"+escapeRe(mentions)+"(?![\\p{L}\\p{N}])","gu"))].length;
-    if(listed || atsHas(bullets,term))skills.set(normalized,{term,count});
+    if(listed || atsHas(bullets,term))skills.set(normalized,{term:listed ? term : originalCase(term,bullets),count,listed});
   }
-  return [...skills.values()].sort((a,b)=>b.count-a.count).slice(0,15).map(({term})=>term);
+  return [...skills.values()].sort((a,b)=>Number(b.listed)-Number(a.listed) || b.count-a.count).slice(0,80).map(({term})=>term);
+}
+
+// Distinctive signals, grouped by occupation. Only identifiers from this public
+// vocabulary go to the matcher. Free-form CV text and skills stay in the browser.
+const jobSkillFamilies=[
+  ["ml","Machine Learning Engineer",/\b(?:machine learning|artificial intelligence|ai|ml|data scien\w+|mlops|ki|llm|genai|deep learning|nlp)\b/i,
+    ["machine learning","deep learning","PyTorch","TensorFlow","scikit-learn","XGBoost","NLP","computer vision","MLflow","MLOps","model training","model deployment"]],
+  ["gen","Generative AI Engineer",/\b(?:machine learning|artificial intelligence|ai|ml|data scien\w+|ki|llm|genai|nlp)\b/i,
+    ["LLM","RAG","LangChain","LangGraph","FAISS","transformers","vector search","generative AI","large language models","retrieval augmented generation","embeddings"]],
+  ["data","Data Engineer",/\b(?:data|etl|analytics|daten\w*|warehouse developer)\b/i,
+    ["ETL","ELT","Airflow","Databricks","Kafka","PySpark","dbt","data warehouse","data pipelines","lakehouse"]],
+  ["bi","Data Analyst",/\b(?:analytics|business intelligence|reporting|data|bi|daten\w*)\b/i,
+    ["Power BI","Tableau","Looker","dashboards","data visualization","DAX","Power Query","Qlik"]],
+  ["qa","Quality Assurance Engineer",/\b(?:quality assurance|qa|test\w*|sdet|softwaretest\w*)\b/i,
+    ["Selenium","Cypress","Appium","Playwright","test automation","test cases","regression testing","functional testing","API testing"]],
+  ["sap","SAP Consultant",/\b(?:sap|s4hana|erp)\b/i,
+    ["S/4HANA","SAP MM","SAP SD","SAP FI","SAP FICO","SAP CO","SAP BW","SAP HANA","SAP ECC","SAP PP","ABAP","SAP Basis","SAP rollout","SAP implementation"]],
+  ["cloud","DevOps Engineer",/\b(?:devops|cloud|platform|site reliability|sre|infrastructure)\b/i,
+    ["Terraform","Kubernetes","Ansible","Helm","GitOps","Argo CD","Prometheus","infrastructure as code"]],
+  ["frontend","Frontend Developer",/\b(?:software|frontend|front end|web|full stack|fullstack|ui)\b/i,
+    ["React","Vue","Angular","Next.js","CSS","Redux","Tailwind","HTML5"]],
+  ["ux","UX Designer",/\b(?:design\w*|ux|ui|user experience)\b/i,
+    ["Figma","wireframing","prototyping","usability testing","user research","design systems"]],
+  ["finance","Accountant",/\b(?:account\w*|bookkeep\w*|finance|financial|buchhalt\w*)\b/i,
+    ["general ledger","bank reconciliation","accounts payable","accounts receivable","bookkeeping","journal entries","month end close","Buchhaltung"]],
+  ["marketing","Digital Marketing Specialist",/\b(?:marketing|seo|paid search|growth|ppc)\b/i,
+    ["SEO","Google Ads","Google Analytics","paid search","Meta Ads","email marketing","search engine optimization"]],
+  ["supply","Supply Chain Planner",/\b(?:supply chain|logistics|inventory|planner|procurement|disponent\w*)\b/i,
+    ["demand forecasting","supply planning","inventory management","material planning","procurement","demand planning"]],
+  ["civil","Civil Engineer",/\b(?:site|civil|structural|construction|bauingenieur\w*)\b/i,
+    ["structural analysis","site supervision","reinforced concrete","civil engineering","STAAD","Civil 3D"]],
+  ["nurse","Registered Nurse",/\b(?:nurs\w*|pflege\w*|rn)\b/i,
+    ["nursing care","medication administration","wound care","patient assessment","patient care","Pflegeplanung","Wundversorgung"]]
+].map(([id,title,occupation,terms])=>({id,title,occupation,terms,patterns:terms.map(term=>
+  new RegExp("(?<![\\p{L}\\p{N}])"+escapeRe(term).replace(/ /g,"[\\s-]+")+"s?(?![\\p{L}\\p{N}])","iu"))}));
+
+function supportsOccupation(family,title){
+  return family.occupation.test(title) || (family.hits.length>=3 &&
+    ["ml","gen","data","cloud","qa"].includes(family.id) &&
+    /\b(?:software|backend|full[ -]?stack|python) (?:engineer|developer)\b/i.test(title));
+}
+
+function cvOccupationSignals(text){
+  return jobSkillFamilies.map(family=>{
+    const hits=family.patterns.flatMap((pattern,i)=>pattern.test(text)?[i]:[]);
+    return {...family,hits};
+  }).filter(({hits})=>hits.length>=2).sort((a,b)=>b.hits.length-a.hits.length);
+}
+
+// Use additional title families only when the listing itself backs the
+// relationship. A generic "Engineer" or a single shared tool is insufficient.
+export function cvListingMatcher(role,signals){
+  if(!signals)return null;
+  const groups=[];
+  for(const family of jobSkillFamilies){
+    const patterns=family.patterns.filter((_,i)=>signals.includes(family.id+i));
+    if(patterns.length>=2 && supportsOccupation({...family,hits:patterns},role))groups.push({family,patterns});
+  }
+  if(!groups.length)return null;
+  return (title,description)=>{
+    if(!/\b(?:engineers?|developers?|architects?|scientists?|analysts?|specialists?|consultants?|designers?|testers?|accountants?|planners?|nurses?|entwickler\w*|ingenieur\w*|berater\w*|fachkr[aä]ft\w*)\b/i.test(title))return false;
+    const body=title+" "+String(description || "").slice(0,6000);
+    return groups.some(({family,patterns})=>{
+      const sameField=family.occupation.test(title);
+      if(!sameField && !(["gen","ml"].includes(family.id) && /\b(?:software|python|backend|research|applied|computer vision|deep learning)\b/i.test(title)))return false;
+      let hits=0;
+      for(const pattern of patterns)if(pattern.test(body) && ++hits>=(sameField?2:3))return true;
+      return false;
+    });
+  };
 }
 
 const cvSearchInstitution=/\b(?:university|universit[äa]t|hochschule|college|institute|school|academy|akademie|srh|iit|nit|bits|tu|lmu|rwth|kit)\b/iu;
 const cvSearchTraineeRole=/\b(?:intern|internship|praktikant(?:in)?|praktikum|werkstudent(?:in)?|working student|trainee|apprentice)\b/iu;
 
-export function searchProfileFromCv(cvText,previousProfile) {
-  const cv=parseCv(cvText);
-  const roles=cv.sections.filter(section=>section.type==="experience").flatMap(section=>section.items || []);
+export function searchProfileFromCv(cvText,documentOrSavedProfile) {
+  // The local finder works from a mapped document. The original saved-search
+  // API accepts a previous profile with user-edited skill chips and filters.
+  const mapped=Array.isArray(documentOrSavedProfile?.sections);
+  const cv=mapped?documentOrSavedProfile:parseCv(cvText);
+  const previousProfile=mapped?null:documentOrSavedProfile;
+  const roles=cv.sections.filter(section=>section.visible!==false && section.type==="experience").flatMap(section=>section.items || []);
   const recency=role=>{
     const date=cvDateParts(role.end || role.start);
     return currentRole(role.end)?Infinity:(date.year || 0)*12+(date.month || 0);
   };
   const companies=experienceCompanies(cv);
-  // Only occupational titles are searchable: project, thesis or university lines that land in Experience
-  // ("Privacy-Preserving Recommendation System, SRH Berlin") return no jobs on any board.
-  const searchable=title=>{
-    if(!title || !employmentRoleRe.test(title))return false;
-    if((title.match(/[\p{L}\p{N}+#.-]+/gu) || []).length>5)return false;
+  // A dated employment field can identify a profession even when the general
+  // CV parser does not recognise its language or occupation. Never use free prose,
+  // contact details, school names or the employer as an outbound search title.
+  const searchable=(title,structured=false)=>{
+    if(!title || !/\p{L}/u.test(title) || title.length>80 ||
+       /@|https?:|www\.|\d{5}|[!?;]|(?:^|\s)\d{4}(?:$|\s)/iu.test(title))return false;
+    if((title.match(/[\p{L}\p{M}\p{N}+#.-]+/gu) || []).length>7)return false;
+    if(!employmentRoleRe.test(title) && (!structured || /\b(?:system|platform|prototype|framework|model|project|application|thesis|dissertation)\s*$/iu.test(title)))return false;
+    if(degreeRe.test(title) || cvSearchInstitution.test(title) ||
+       /\b(?:gmbh|inc|llc|ltd|plc|pvt|corp|corporation|limited|linkedin|github)\b/i.test(title) ||
+       /^(?:summary|profile|experience|professional experience|skills|about me|curriculum vitae|résumé|resume)$/iu.test(title))return false;
     cvPlaceNames.lastIndex=0;
-    return !cvPlaceNames.test(title) && !cvSearchInstitution.test(title);
+    return !cvPlaceNames.test(title) && !companies.some(name=>name.toLowerCase()===title.toLowerCase());
   };
-  const ownAll=[...roles].sort((a,b)=>recency(b)-recency(a))
-    .map(role=>cvSearchTitle(role.title,[role.company,...companies])).filter(searchable);
-  const headlineTitle=cvSearchTitle(cv.personal.headline,companies);
-  const headline=searchable(headlineTitle)?headlineTitle:"";
+  const cleanField=raw=>String(raw || "").split(/\s*[,|•·]\s*|\s+(?:at|bei|chez)\s+/iu)[0].trim();
+  const ownAll=[...roles].sort((a,b)=>recency(b)-recency(a)).flatMap(role=>{
+    const field=cleanField(role.title);
+    if(bulletRe.test(field) || /[.!?]$/.test(field) || field.length>120)return [];
+    const title=cvSearchTitle(field,[role.company,...companies]);
+    const structured=Boolean(role.company || role.start || role.end);
+    return searchable(title,structured)?[title]:[];
+  });
+  const headlineTitle=cvSearchTitle(cleanField(cv.personal.headline),companies);
+  const headline=searchable(headlineTitle,!ownAll.length || ownAll.includes(headlineTitle))?headlineTitle:"";
   // Past internships only lead the search when the CV has no other role to search for.
   const career=[...ownAll,headline].filter(title=>title && !cvSearchTraineeRole.test(title));
   const own=(career.length?ownAll.filter(title=>!cvSearchTraineeRole.test(title)):ownAll).slice(0,2);
-  const primary=(own[0] && !(headline && cvSearchTraineeRole.test(own[0]))?own[0]:"") || headline || own[0] || "";
+  const signals=cvOccupationSignals(companies.filter(Boolean).reduce((s,c)=>s.replaceAll(c," "),cvText));
+  const primary=(own[0] && !(headline && cvSearchTraineeRole.test(own[0]))?own[0]:"") || headline || own[0] || signals[0]?.title || "";
   const evidence=atsNorm(cvText);
   const related=primary && normalizedRole(primary)==="data engineer"
     ? ["Big Data Engineer",...(atsHas(evidence,"Databricks")?["Databricks Engineer"]:[]),...(atsHas(evidence,"Azure")?["Azure Data Engineer"]:[])]
     : [];
   const variants=(similarTitles[normalizedRole(primary)] || []).filter(title=>!["databricks engineer","azure data engineer"].includes(title));
-  const titles=expandTitles([primary,...related,...own.slice(1),headline,...variants.map(title=>cvSearchTitle(title))],false).slice(0,4);
+  const supported=signals.filter(f=>supportsOccupation(f,primary)).map(f=>f.title);
+  const titles=expandTitles([primary,...own.slice(1),...related,...supported,headline,...variants.map(title=>cvSearchTitle(title)),
+    ...signals.map(f=>f.title)],false).slice(0,4).map(title=>
+      title.replace(/^Generative artificial intelligence Engineer$/i,"Generative AI Engineer"));
+  const relatedTitles=Object.fromEntries(titles.map(title=>{
+    const family=normalizedRole(title);
+    const alternatives=similarTitles[family] || [];
+    const equivalent=new Set(alternatives.map(normalizedRole));
+    if(title===primary)for(const value of related)equivalent.add(normalizedRole(value));
+    for(const f of signals)if(supportsOccupation(f,title))equivalent.add(normalizedRole(f.title));
+    return [title,titles.filter(other=>other!==title && equivalent.has(normalizedRole(other)))];
+  }));
   const months=experienceMonthsFor(roles);
   const years=months?Math.floor(months/12):null;
   const level=months?searchLevels[months<24?0:months<60?1:months<96?2:3]:"";
   const languages=cv.sections.filter(section=>section.type==="languages").flatMap(section=>section.items || [])
     .map(({name,level})=>({name,level,code:languageCodeFor(name)})).filter(({name})=>name);
+  const skillSignals=signals.flatMap(f=>f.hits.map(i=>f.id+i));
+  const skills=cvSearchSkills(cv,roles,cvText,companies,previousProfile?.skills,mapped);
+  if(mapped)for(const f of signals)for(const i of f.hits){
+    const term=f.terms[i];
+    if(!skills.some(s=>s.toLowerCase()===term.toLowerCase()))skills.push(term);
+  }
+  // Automatic searches may use known job names only. Unrecognised free-form
+  // titles stay editable and require an explicit submission.
+  const knownTitles=new Set([...Object.keys(similarTitles),...Object.values(similarTitles).flat(),
+    ...jobSkillFamilies.map(f=>f.title),"SAP S/4HANA Consultant","Test Engineer","Registered Nurse",
+    "Warehouse Associate","Site Engineer","Civil Engineer","Accountant","Financial Analyst","Business Analyst",
+    "Marketing Manager","Human Resources Business Partner","Customer Service Representative","Cloud Engineer",
+    "Sales Executive","Backend Developer","Full Stack Developer","Software Tester","Automation Test Engineer"
+  ].map(normalizedRole));
+  const autoTitles=titles.filter(title=>knownTitles.has(normalizedRole(title).replace(/^(?:senior|junior|lead|principal|staff) /,"")) ||
+    /^(?:(?:senior|junior|lead|principal|staff) )?(?:(?:artificial intelligence|machine learning|ai|ml)(?:\s*(?:\/|&|and)\s*(?:machine learning|artificial intelligence|ai|ml))?|genai|mlops|llm) (?:engineer|developer)$/i.test(title));
   const previousLevel=previousProfile?.level;
   const estimatedPrevious=searchLevels[previousProfile?.years<2?0:previousProfile?.years<5?1:previousProfile?.years<8?2:3];
   const manualLevel=searchLevels.includes(previousLevel) && previousLevel!==estimatedPrevious;
-  return {titles:previousProfile?.titles || titles,canonicalTitle:previousProfile?.canonicalTitle || primary,revision:4,
-    years,level:manualLevel?previousLevel:level,skills:cvSearchSkills(cv,roles,cvText,companies,previousProfile?.skills),
+  return {titles:previousProfile?.titles || titles,relatedTitles,skillSignals,autoTitles,
+    canonicalTitle:previousProfile?.canonicalTitle || primary,revision:4,
+    years,level:manualLevel?previousLevel:level,skills:skills.slice(0,80),
     languages,location:cvContactLocation(cv.personal.location,companies)};
 }
 
@@ -3965,14 +4281,17 @@ export function jobMatchLevel(job) {
   if(/\b(?:lead|head of|director|principal|staff|executive)\b/i.test(title+" "+label.replace("Senior / lead","Senior")))return "Lead";
   if(/\b(?:senior|sr)\b/i.test(title+" "+label))return "Senior";
   if(/\b(?:junior|jr|entry|intern|graduate|trainee|associate|werkstudent)\b/i.test(title+" "+label))return "Entry";
+  if(/\bmid\b/i.test(title+" "+label))return "Mid";
   const minimum=String(job.experience || job.description || "").match(/\b(\d{1,2})(?:\s*[-–]\s*\d{1,2})?\s*\+?\s*(?:years?|yrs?|jahre?n?)\s*(?:of|experience|professional|Berufserfahrung|$)/i);
   if(minimum){
     const years=Number(minimum[1]);
-    return searchLevels[years<3?0:years<6?1:years<10?2:3];
+    return searchLevels[years<2?0:years<5?1:years<8?2:3];
   }
-  return "Mid";
+  return "";
 }
 
+// Exact skills stay local. Technical punctuation is significant (e.g. C# and C++),
+// while spelling variants of the same product can still match.
 export function jobMatch(job, profile, cvText) {
   const text=[job.title,job.description].filter(Boolean).join("\n");
   const evidence=atsNorm(cvText),profileSkills=atsNorm((profile.skills || []).join(" · "));
@@ -3997,7 +4316,7 @@ export function jobMatch(job, profile, cvText) {
   const level=jobMatchLevel(job);
   const candidateLevel=searchLevels.indexOf(profile.level);
   const difference=Math.abs(searchLevels.indexOf(level)-candidateLevel);
-  const seniority=difference===0?1:candidateLevel<0 || difference===1?.5:0;
+  const seniority=!level || candidateLevel<0?.5:difference===0?1:difference===1?.5:0;
   const languageMap={A1:1,A2:2,B1:3,B2:4,C1:5,C2:6};
   const requiredLanguages=Object.entries(searchLanguages).filter(([,names])=>{
     const language="(?:"+names+")";
@@ -4010,8 +4329,31 @@ export function jobMatch(job, profile, cvText) {
   const recent=Number.isFinite(age)?Math.max(0,(30-age)/30):0;
   const score=Math.round(keywordRatio*45+titleScore*25+seniority*15+(blocked.length?0:10)+recent*5);
   const reasons=[titleScore>=.75?"Title matches your CV":titleScore>=.4?"Related title":"",
-    level==="Mid"?"Mid level":level+" level",
+    level?level+" level":"",
     ...blocked.map(([,names])=>names.split("|")[0]+" requirement needs evidence"),
     Number.isFinite(age)?age===0?"Posted today":"Posted "+age+" day"+(age===1?"":"s")+" ago":""].filter(Boolean);
   return {score:!titleScore && keywordRatio<.2?Math.min(score,19):score,matched,missing,reasons};
+}
+
+function skillKey(value){
+  return atsNorm(String(value).normalize("NFKC").replace(/\bs[\s/-]*4[\s-]*hana\b/gi,"s4hana")).trim();
+}
+// Score actual postings with the editor evaluator. Never score a title-only stub.
+export function listingAtsMatch(job,doc,skills=[]) {
+  const description=String(job.description || "").trim();
+  if(!doc || description.length<40 || job.detailId && !job.fullText)return null;
+  const report=displayedAtsReport({...doc,postingCompany:job.company || "",postingLocation:job.location || ""},
+    description,{targetTitle:job.title || "",sourceCv:doc.sourceCv || ""});
+  const terms=items=>items.slice(0,12).map(k=>originalCase(k.term,description));
+  const hay=" "+skillKey([job.title,description].join(" "))+" ";
+  const exact=skills.filter(skill=>{
+    const term=skillKey(skill);
+    return term.length>=2 && hay.includes(" "+term+" ");
+  });
+  const hits=new Map();
+  for(const term of [...exact,...terms(report.keywords.filter(k=>k.inResume))]){
+    if(!hits.has(skillKey(term)))hits.set(skillKey(term),term);
+  }
+  return {score:report.score,exactSkills:exact.length,matched:[...hits.values()].slice(0,12),
+    missing:terms(report.missing).filter(term=>!hits.has(skillKey(term)))};
 }

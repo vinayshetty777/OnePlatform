@@ -115,6 +115,8 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
         with ZipFile(downloaded.value.path()) as archive:
             xml = ElementTree.fromstring(archive.read("word/document.xml"))
             word = normalize(" ".join("".join(paragraph.itertext()) for paragraph in xml.findall(".//{*}p")))
+        if not page.locator("#download-pdf").is_visible():
+            page.locator("#download-menu").click()
         with page.expect_download() as downloaded:
             page.locator("#download-pdf").click()
         encoded = base64.b64encode(Path(downloaded.value.path()).read_bytes()).decode()

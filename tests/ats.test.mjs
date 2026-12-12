@@ -174,6 +174,22 @@ test("details under a title are not joined into it", async () => {
   assert.equal(postingTitle("Head of Data and\nAnalytics (m/w/d)\nWho we are"), "Head of Data and Analytics (m/w/d)");
 });
 
+test("tailoring a typed introduction keeps the writer's facts and detects the source language", async () => {
+  const {emptyResume,retargetResume}=await import("../studio-core.mjs");
+  const draft=emptyResume();
+  draft.personal.name="Riley Chen";
+  draft.personal.headline="Reporting Analyst";
+  draft.summary="I am a reporting analyst supporting 22 local charities. I have overall Four years of experience validating their financial reports.";
+  draft.sections.find(section=>section.type==="skills").text="SQL, Python";
+  const tailored=retargetResume(draft,"Data Engineer\nDevelop and run data pipelines with Python and SQL to process financial reports for charity partners.");
+  assert.equal(tailored.personal.headline,"Data Engineer");
+  assert.equal(tailored.summary,"A reporting analyst supporting 22 local charities. Four years of experience validating their financial reports.");
+  assert.equal(tailored.sourceLanguage,"en");
+  assert.equal(tailored.postingLanguage,"en");
+  assert.equal(draft.personal.headline,"Reporting Analyst");
+  assert.ok(draft.summary.startsWith("I am"));
+});
+
 test("an existing resume is tailored to a new job without losing edits or adding outside content", async () => {
   const {retargetResume, buildResume, resumeText: text} = await import("../studio-core.mjs");
   const {doc: original} = buildResume({cvText: sourceCv, jobText: job, pages: 2});

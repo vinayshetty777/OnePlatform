@@ -2,7 +2,7 @@
 const fields=[...document.querySelectorAll("textarea[data-posting-history]")];
 const account=await (document.querySelector(".op-header")?.accountReady ||
   fetch("/api/account",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null));
-if(account?.storageKey && fields.length){
+if(account?.storageKey && account.privacy?.rememberPostings!==false && fields.length){
   const headers={"X-Workspace-Account":account.storageKey};
   let writes=Promise.resolve();
   const closeAll=()=>document.querySelectorAll(".recent-postings").forEach(box=>{box.open=false;box.querySelector("div").replaceChildren();});
@@ -10,7 +10,7 @@ if(account?.storageKey && fields.length){
   addEventListener("blur",closeAll);
   for(const field of fields){
     const box=document.createElement("details"), summary=document.createElement("summary"), list=document.createElement("div");
-    box.className="recent-postings no-print";summary.textContent="Your recent job descriptions";
+    box.className="recent-postings no-print";summary.textContent="Recent descriptions · last 3 pastes saved";
     list.setAttribute("aria-live","polite");box.append(summary,list);
     (field.closest("label")||field).after(box);
     field.addEventListener("paste",event=>{

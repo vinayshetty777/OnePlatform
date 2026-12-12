@@ -39,7 +39,6 @@ with worker() as (base, db), sync_playwright() as pw:
     assert len(searches)==1 and searches[0]["location"]==["Munich"] and searches[0]["country"]==["germany"], searches
     # Choose from identically named places, keeping the state on the wire.
     page.goto(base + "/us")
-    page.get_by_role("button", name="Search by title instead").click()
     page.locator("#role").fill("analyst")
     city_input.fill("Portland")
     city_input.press("Enter")
@@ -60,7 +59,6 @@ with worker() as (base, db), sync_playwright() as pw:
     # A mobile-sized viewport still offers the country-wide option and local cities.
     page.set_viewport_size({"width":390,"height":844})
     page.goto(base + "/fr")
-    page.get_by_role("button", name="Search by title instead").click()
     page.locator("#role").fill("analyst")
     page.get_by_role("button",name="Browse cities").click()
     expect(page.get_by_role("option",name="All cities",exact=True)).to_be_visible()
@@ -95,7 +93,6 @@ with worker() as (base, db), sync_playwright() as pw:
 
         page.route("**/api/jobs?*", respond)
         page.goto(base + "/" + country)
-        page.get_by_role("button", name="Search by title instead").click()
         page.locator("#role").fill("data")
         page.locator("#location").fill(city)
         page.locator("#entry-scope").select_option("entry")
@@ -106,13 +103,13 @@ with worker() as (base, db), sync_playwright() as pw:
             expect(page.locator("#results")).to_contain_text("Date unavailable")
         expect(page.locator("#posted")).to_be_hidden()
         expect(page.locator("#load-more")).to_be_enabled()
-        expect(page.locator("#coverage")).to_contain_text("rate limit")
+        expect(page.locator("#coverage")).not_to_contain_text("rate limit")
         assert len(queries) == 2, queries
         page.locator("#load-more").click()
         expect(page.locator("#results h3")).to_have_count(2)
         expect(page.locator("#load-more")).to_be_hidden()
-        page.locator("#source-detail summary").click()
-        expect(page.locator("#source-counts")).to_contain_text("6 fetched, 2 unique matches")
+        expect(page.locator("#source-detail,#source-counts")).to_have_count(0)
+        expect(page.locator("#coverage")).to_contain_text("2 relevant jobs")
         assert [q.get("after", [""])[0] for q in queries] == ["", "two", "three"]
         assert queries[2]["more"] == ["1"] and "more" not in queries[1]
         assert all(q["days"] == [days] and q["entry"] == ["1"] and q["location"] == [city] and
@@ -137,7 +134,6 @@ with worker() as (base, db), sync_playwright() as pw:
         route.fulfill(json={"jobs":[], "variants":variants, "widerJobs":[job] if variants else [], "checked":1})
     page.route("**/api/jobs?*", variant_result)
     page.goto(base + "/germany")
-    page.get_by_role("button", name="Search by title instead").click()
     expect(page.locator("#days")).to_have_value("30")
     page.locator("#role").fill("QA Engineer")
     page.locator("#days").select_option("7")

@@ -198,7 +198,7 @@ function setup(country="germany"){
   const env={DB:{prepare:q=>({bind:(...args)=>({all:()=>({results:db.prepare(q).all(...args)}),first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)})}),
     batch(writes){db.exec("BEGIN");try{for(const w of writes)w.run();db.exec("COMMIT");}catch(e){db.exec("ROLLBACK");throw e;}}},
     SUPABASE_URL:"https://identity.example",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",SUPABASE_ADMIN_KEY:"sb_secret_fixture"};
-  const request=(path,method="GET",body,auth=true)=>worker.fetch(new Request("https://example.com"+path,{method,headers:{cookie:auth?"__Host-role-desk-session="+token:"",origin:"https://example.com","Content-Type":"application/json","X-Data-Role-Desk":"session"},body:JSON.stringify(body)}),env);
+  const request=(path,method="GET",body,auth=true,extra={})=>worker.fetch(new Request("https://example.com"+path,{method,headers:{cookie:auth?"__Host-role-desk-session="+token:"",origin:"https://example.com","Content-Type":"application/json","X-Data-Role-Desk":"session",...extra},body:JSON.stringify(body)}),env);
   return {db,key,request,env,user,token};
 }
 test("both privacy notices work signed out and registration links to them",async()=>{
@@ -422,4 +422,94 @@ test("failed privacy email retries with the same id and expired personal data is
   await worker.scheduled({},env);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM privacy_mail").get().n,0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM privacy_activity WHERE event='old'").get().n,0);
+});
+
+test("privacy choices clear only my suggestions and block stale pastes",async()=>{
+  const {request,db,key}=setup();
+  const path="/api/profile/privacy-settings",headers={"X-Workspace-Account":key};
+  const choices={automaticSearch:false,rememberPostings:false};
+  const paste=()=>request("/api/posting-history","POST",{description:"sample"},true,headers);
+  assert.equal((await request(path,"GET",undefined,false)).status,401);
+  assert.equal((await request(path,"POST",choices,true,{...headers,origin:"https://other.invalid"})).status,403);
+  assert.equal((await request(path,"POST",choices,true,{"X-Workspace-Account":"other"})).status,409);
+  assert.equal((await request(path,"POST",{},true,headers)).status,400);
+  db.exec("INSERT INTO posting_history(account_key,description) VALUES('other','other')");
+  assert.deepEqual((await (await paste()).json()).descriptions,["sample"]);
+  assert.equal((await request(path,"POST",choices,true,headers)).status,200);
+  assert.deepEqual((await (await paste()).json()).descriptions,[]);
+  assert.equal(db.prepare("SELECT count(*) n FROM posting_history").get().n,1);
+  const data=await (await request("/api/profile/export")).json();
+  assert.equal(data.privacyPreferences.automaticSearch,false);
+  assert.deepEqual(data.recentJobDescriptions,[]);
+  assert.equal((await request(path,"POST",{rememberPostings:true,automaticSearch:true},true,headers)).status,200);
+  assert.deepEqual((await (await paste()).json()).descriptions,["sample"]);
+});
+
+test("erasure removes counters and preferences without touching another account",async t=>{
+  const {db,key,request}=setup();
+  for(const id of [key,"other"]){
+    db.prepare("INSERT INTO privacy_preferences VALUES(?,0,1,1)").run(id);
+    db.prepare("INSERT INTO job_provider_budget VALUES(?,'2026-01-01',4)").run("account:"+id);
+    for(const prefix of ["ai:","ai_resume_build_slow:"])db.prepare("INSERT INTO service_usage VALUES('2026-01-01',?,4)").run(prefix+id);
+  }
+  db.prepare("INSERT INTO confirmation_resends VALUES(?,1)").run(digest("alex@example.com"));
+  const data=await (await request("/api/profile/export")).json();
+  assert.equal(data.searchUsage.length,1);assert.equal(data.aiUsage.length,1);
+  t.mock.method(globalThis,"fetch",async()=>Response.json({}));
+  assert.equal((await request("/api/profile/delete","POST",{confirm:"DELETE"})).status,200);
+  for(const [table,column,count] of [["privacy_preferences","account_key",1],["service_usage","service",2],["job_provider_budget","provider",1]]){
+    const rows=db.prepare("SELECT "+column+" AS id FROM "+table).all();
+    assert.equal(rows.length,count);assert.ok(rows.every(r=>r.id.endsWith("other")));
+  }
+  assert.equal(db.prepare("SELECT count(*) n FROM confirmation_resends").get().n,0);
+});
+
+test("a stale profile cannot restore withdrawn sensitive answers",async()=>{
+  const {request}=setup();
+  const save=share=>request("/api/profile/details","PUT",{profile:{eeo:{share,notice:"voluntary-2026-12",ethnicity:"private"}}});
+  assert.equal((await save(true)).status,200);
+  assert.equal((await save(false)).status,200);
+  assert.equal((await save(true)).status,409);
+  assert.equal((await (await request("/api/profile/export")).json()).profile.eeo.ethnicity,"");
+});
+
+test("new user-linked tables require an export and retention review",()=>{
+  const {db}=setup();
+  const linked=db.prepare("SELECT DISTINCT m.name FROM sqlite_master m,pragma_table_info(m.name) p WHERE m.type='table' AND p.name IN ('user_id','account_key') ORDER BY m.name").all();
+  assert.deepEqual(linked.map(row=>row.name),[
+    "account_contacts","account_lifecycle","accounts","application_documents","application_sends",
+    "ats_free_checks","auto_apply_settings","copilot_tokens","cv_job_search_pages","email_sessions","job_profiles",
+    "posting_history","prepaid_orders","privacy_activity","privacy_consents","privacy_mail",
+    "privacy_preferences","registration_tokens","resume_previews","resume_projects","resume_versions","studio_documents"
+  ]);
+});
+
+test("production search CV survives ordinary profile changes and clears with its cursors on request",async()=>{
+  const {db,key,request}=setup();
+  const search={cvText:"Private CV",filters:{role:"Developer"}};
+  db.prepare("INSERT INTO job_profiles(account_key,body,updated_at) VALUES(?,?,1)").run(key,JSON.stringify({search}));
+  db.prepare("INSERT INTO cv_job_search_pages VALUES('secret-token',?,unixepoch()+60,'{}'),('other','other',unixepoch()+60,'{}')").run(key);
+  const read=async()=>await (await request("/api/profile/export")).json();
+  assert.equal((await request("/api/profile/details","PUT",{profile:{headline:"Developer"}})).status,200);
+  const before=await read();
+  assert.deepEqual(before.profile.search,search);
+  assert.equal(before.privacyPreferences.hasSavedSearch,true);
+  assert.equal(before.searchPageExpiry.length,1);
+  assert.ok(!JSON.stringify(before).includes("secret-token"));
+  assert.equal((await request("/api/profile/privacy-settings","POST",{clearSavedSearch:true},true,{"X-Workspace-Account":key})).status,200);
+  const after=await read();
+  assert.equal(after.profile.search,undefined);
+  assert.equal(after.profile.headline,"Developer");
+  assert.equal(after.privacyPreferences.hasSavedSearch,false);
+  assert.equal(db.prepare("SELECT token FROM cv_job_search_pages").get().token,"other");
+});
+
+test("production pagination tokens expire independently and disappear on account erasure",async t=>{
+  const {db,key,request,env}=setup();
+  db.prepare("INSERT INTO cv_job_search_pages VALUES('old',?,0,'{}'),('live',?,unixepoch()+900,'{}')").run(key,key);
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT token FROM cv_job_search_pages").get().token,"live");
+  t.mock.method(globalThis,"fetch",async()=>Response.json({}));
+  assert.equal((await request("/api/profile/delete","POST",{confirm:"DELETE"})).status,200);
+  assert.equal(db.prepare("SELECT count(*) n FROM cv_job_search_pages").get().n,0);
 });
