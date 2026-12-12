@@ -1,0 +1,61 @@
+// Run against the deployed endpoints without logging in, making a purchase or sending any email.
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {readFile} from "node:fs/promises";
+import {appOrigin,site} from "../search-visibility.mjs";
+const staging=process.argv.includes("--staging");
+const root=staging?"https://mono-release-one-platform-testing.vinayshetty7899.workers.dev":site;
+const application=staging?root:appOrigin;
+async function check(origin,path,expected=200,options={}){
+  const res=await fetch(origin+path,{redirect:"manual",signal:AbortSignal.timeout(20000),...options});
+  assert.equal(res.status,expected,origin+path+" HTTP "+res.status);
+  return res;
+}
+const sitemap=await (await check(root,"/sitemap.xml")).text();
+const paths=[...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([,value])=>{
+  const u=new URL(value);assert.equal(u.origin,site);return u.pathname;
+});
+assert.equal(paths.length,14);
+const robots=await (await check(root,"/robots.txt")).text();
+if(staging)assert.match(robots,/Disallow: \/\s*$/);
+else assert.ok(robots.includes("Sitemap: "+site+"/sitemap.xml"));
+for(const path of paths){
+  const r=await check(root,path);
+  const html=await r.text();
+  assert.ok(html.includes('rel="canonical" href="'+site+path+'"'),"Canonical on "+path);
+  assert.equal(/noindex/.test(r.headers.get("x-robots-tag")||""),staging,path);
+  assert.ok(html.includes("one-platform-icon-64.png?v=mono1"),"Favicon on "+path);
+  assert.ok(html.includes((path.startsWith("/guides")?"one-platform-guides":"one-platform-next-move")+".jpg?v=mono1"),path);
+  if(path==="/" && !staging)assert.ok(html.includes(appOrigin+"/register?next=%2Fresume-builder"));
+}
+console.log(root,paths.length+" canonical pages, robots and sitemap passed.");
+for(const origin of new Set([root,application])){
+  for(const name of ["favicon.ico","one-platform-icon-64.png","one-platform-icon-180.png","one-platform-next-move.jpg","one-platform-guides.jpg"]){
+    const res=await check(origin,(name==="favicon.ico"?"/":"/media/")+name+"?v=mono1");
+    const sha=value=>createHash("sha256").update(value).digest("hex");
+    assert.equal(sha(Buffer.from(await res.arrayBuffer())),sha(await readFile(new URL("../public/"+name,import.meta.url))),name);
+  }
+  console.log(origin,"5 matching brand assets.");
+}
+for(const path of ["/login","/register","/confirm-email","/resend-confirmation","/forgot-password"]){
+  const r=await check(application,path);
+  assert.match(r.headers.get("x-robots-tag")||"",/noindex/,path);
+  if(!staging)assert.equal((await check(root,path,302)).headers.get("location"),appOrigin+path);
+}
+for(const path of ["/api/plan","/api/account"]){
+  await check(application,path,401);
+  if(!staging)await check(root,path,404);
+}
+for(const path of ["/plans","/profile"]){
+  const r=await check(application,path,302);
+  assert.equal(new URL(r.headers.get("location"),application).pathname,"/login");
+}
+console.log("Account, verification, recovery and signed-out data checks passed.");
+for(const [country,amount] of [["germany","17.99"],["india","399"],["us","19.99"]]){
+  const res=await check(root,"/",303,{method:"POST",headers:{Origin:root},body:new URLSearchParams({country})});
+  const price=res.headers.get("set-cookie").split(";")[0];
+  const html=await (await check(root,"/",200,{headers:{cookie:price,"Accept-Language":"en-US"}})).text();
+  assert.ok(html.includes(amount),country+" pricing");
+  assert.ok(html.includes((staging?"":appOrigin)+"/plans?market="),country+" plan link");
+}
+console.log("German, Indian and US pricing and plan handoffs passed.");

@@ -283,7 +283,11 @@ test("signup email previews cannot redeem a link before the recipient submits th
   const calls=[];
   env.localAuth={request:async(path,body)=>{
     calls.push({path,body});
-    return {ok:calls.length===1,status:calls.length===1?200:403};
+    if(calls.length===1)return {ok:true,status:200,data:{}};
+    if(calls.length===2)return {ok:true,status:200,data:{user:{
+      id:"dcc31b6b-2395-442c-816a-4f132e9bcf35",email:"confirmation@example.invalid",email_confirmed_at:"2026-01-01",
+    }}};
+    return {ok:false,status:403};
   }};
   const page=await worker.fetch(new Request(url),env);
   assert.equal(page.status,200);
@@ -297,11 +301,12 @@ test("signup email previews cannot redeem a link before the recipient submits th
   assert.equal((await submit("https://elsewhere.example",token)).status,403);
   assert.equal((await submit(origin,"invalid")).status,403);
   assert.equal(calls.length,0);
+  assert.equal((await submit(origin,token)).status,503);
   const confirmed=await submit(origin,token);
   assert.equal(confirmed.status,200);
   assert.match(await confirmed.text(),/Email confirmed/);
   assert.equal(confirmed.headers.get("Set-Cookie"),null);
-  assert.deepEqual(calls,[{path:"verify",body:{type:"signup",token_hash:proof}}]);
+  assert.deepEqual(calls,Array.from({length:2},()=>({path:"verify",body:{type:"signup",token_hash:proof}})));
   assert.equal((await submit(origin,token)).status,410);
 });
 

@@ -1,0 +1,93 @@
+import {guides} from "./search-guides.mjs";
+
+// Use one public origin. Never derive canonical URLs from visitor headers,
+// request parameters, account data or authenticated editor titles.
+export const site = "https://oneplatformcareers.com";
+export const appOrigin = "https://app.oneplatformcareers.com";
+export const socialImage = "/media/one-platform-next-move.jpg";
+const production = new Set([site,appOrigin]);
+const publicPages = new Map([
+  ["/", ["AI Resume Builder, ATS Checker & Job Search | One Platform",
+    "Find jobs that fit your skills, check your resume against a posting, tailor your CV and write a cover letter. Start with three free ATS checks per account."]],
+  ["/enhance-cv", ["Tailor Your CV to a Job Description | One Platform",
+    "Compare your CV with a job posting, review keyword suggestions and preview one tailored resume free. Edit individual sections and export PDF or Word with Pro."]],
+  ["/resume-builder", ["Online Resume Builder and CV Templates | One Platform",
+    "Build a resume from scratch. Choose a template, organize your experience and skills, preview the page layout and download a PDF or Word file with Pro."]],
+  ["/cover-letter", ["AI Cover Letter Generator for Job Applications | One Platform",
+    "Draft a cover letter from your resume and the job description. Choose the company, language and length, edit each paragraph and export your letter with Pro."]],
+  ["/jobs", ["AI Job Search by Resume, Skills and Location | One Platform",
+    "Search jobs by title or use your CV to rank matches. Filter by country, region, experience and posting date, then tailor a resume and cover letter for a role."]],
+  ["/tools/ats-checker", ["Free ATS Resume Checker and Job Match Score | One Platform",
+    "Check how your resume matches a job description. See what affects your ATS score, review missing keywords and get three free checks when you sign up."]],
+  ["/tools/interview-prep", ["Interview Preparation and STAR Answer Practice | One Platform",
+    "Prepare for a job interview using your resume and the job description. Practise role-specific questions and build STAR answers from your own experience."]],
+  ...Object.entries(guides).map(([path,g])=>[path,[g.title,g.description]])
+]);
+export const listing = path=>publicPages.get(path);
+export function publicHost(url,env){
+  return production.has(url.origin) && !(env.STRIPE_MODE==="live" && env.PUBLIC_LAUNCH!=="open");
+}
+
+export function discovery(request,url,env){
+  if(!["/robots.txt","/sitemap.xml"].includes(url.pathname) || !["GET","HEAD"].includes(request.method))return null;
+  const live=publicHost(url,env);
+  const robots=url.pathname==="/robots.txt";
+  if(!robots && env.STRIPE_MODE==="live" && env.PUBLIC_LAUNCH!=="open"){
+    return new Response(null,{status:503,headers:{"X-Robots-Tag":"noindex","Retry-After":"3600"}});
+  }
+  if(!robots && live && url.origin!==site)return Response.redirect(site+"/sitemap.xml",301);
+  const headers={
+    "Content-Type":(robots?"text/plain":"application/xml")+"; charset=utf-8",
+    "Cache-Control":live?"public, max-age=300":"no-store",
+    "X-Content-Type-Options":"nosniff"
+  };
+  if(!live)headers["X-Robots-Tag"]="noindex";
+  // Let search crawlers read noindex on sign-in and private HTML. API data
+  // is separately access-controlled. Search crawlers share the same rules.
+  const body=robots ? (live
+    ? "User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: "+site+"/sitemap.xml\n"
+    : "User-agent: *\nDisallow: /\n")
+    : '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
+      [...publicPages.keys()].map(path=>"  <url><loc>"+site+path+"</loc></url>").join("\n")+"\n</urlset>\n";
+  return new Response(request.method==="HEAD"?null:body,{headers});
+}
+
+const name="One Platform";
+export const escape=value=>value.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const label=title=>title.replace(/\s*[|·–—-]\s*One Platform(?: Careers)?$/i,"");
+export function searchHead(path,env,indexable){
+  const [title,description]=listing(path);
+  const url=site+path;
+  const guide=path.startsWith("/guides/");
+  const org={"@type":"Organization","@id":site+"/#organization",name,url:site+"/",logo:site+"/media/one-platform-icon-180.png"};
+  const website={"@type":"WebSite","@id":site+"/#website",name,alternateName:"One Platform Careers",url:site+"/",publisher:{"@id":org["@id"]}};
+  const page={"@type":path==="/guides"?"CollectionPage":"WebPage","@id":url+"#webpage",url,name:title,
+    description,inLanguage:"en",isPartOf:{"@id":website["@id"]}};
+  const graph=[org,website,page];
+  if(path!=="/"){
+    const trail=[["/",name],...(guide?[["/guides","Guides"]]:[]),[path,label(title)]];
+    page.breadcrumb={"@id":url+"#breadcrumb"};
+    graph.push({"@type":"BreadcrumbList",...page.breadcrumb,itemListElement:trail.map(([part,text],i)=>({
+      "@type":"ListItem",position:i+1,name:text,item:site+part
+    }))});
+  }
+  if(guide){
+    page.mainEntity={"@id":url+"#article"};
+    graph.push({"@type":"Article",...page.mainEntity,headline:label(title),description,inLanguage:"en",
+      image:[site+"/media/one-platform-guides.jpg"],mainEntityOfPage:{"@id":page["@id"]},author:{"@id":org["@id"]},publisher:{"@id":org["@id"]}});
+  }
+  const ld=JSON.stringify({"@context":"https://schema.org","@graph":graph}).replaceAll("<","\\u003c");
+  const tags=['<title>'+escape(title)+'</title>','<meta name="description" content="'+escape(description)+'">',
+    '<link rel="canonical" href="'+url+'">',
+    '<meta name="robots" content="'+(indexable?"index,follow,max-image-preview:large":"noindex,nofollow")+'">',
+    '<script type="application/ld+json">'+ld+'</script>'];
+  if(path==="/"){
+    tags.push('<link rel="modulepreload" href="/cv-assets/reel-wall.js">',
+      '<link rel="preload" as="image" href="/cv-assets/reel-0.jpg" fetchpriority="high">');
+    if(indexable)for(const [field,token] of [["google-site-verification",env.GOOGLE_SITE_VERIFICATION],["msvalidate.01",env.BING_SITE_VERIFICATION]]){
+      if(typeof token==="string" && /^[\w-]{10,160}$/.test(token))
+        tags.push('<meta name="'+field+'" content="'+token+'">');
+    }
+  }
+  return tags.join("\n");
+}

@@ -62,9 +62,23 @@ with worker(capture_mail=True) as (base, db), sync_playwright() as pw:
     page.locator("#country").select_option("gh")
     page.get_by_role("button", name="Register", exact=True).click()
     page.wait_for_url("**/verify-email*")
+    first_code = received_code()
+    with closing(sqlite3.connect(db)) as conn:
+        old_hash, = conn.execute("SELECT code_hash FROM local_pending_signups WHERE email=?", (email,)).fetchone()
+    (inbox.parent / "signup-reject-once").touch()
+    page.get_by_role("button", name="Send a fresh code").click()
+    expect(page.get_by_role("alert")).to_contain_text("We couldn’t send a fresh code")
+    assert received_code() == first_code
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT code_hash FROM local_pending_signups WHERE email=?", (email,)).fetchone() == (old_hash,)
+    page.get_by_role("button", name="Send a fresh code").click()
+    expect(page.get_by_role("status")).to_contain_text("A fresh code is on its way.")
     code = received_code()
-    wrong_code = f"{(int(code)+1)%100000000:08d}"
-    page.get_by_label("Verification code").fill(wrong_code)
+    assert code != first_code
+    page.get_by_role("button", name="Send a fresh code").click()
+    expect(page.get_by_role("alert")).to_contain_text("Please wait two minutes")
+    assert received_code() == code
+    page.get_by_label("Verification code").fill(first_code)
     page.get_by_role("button", name="Verify email").click()
     expect(page.get_by_role("alert")).to_contain_text("didn’t match")
     page.get_by_label("Verification code").fill(code)
@@ -139,4 +153,4 @@ with worker(capture_mail=True) as (base, db), sync_playwright() as pw:
         reset.wait_for_url("**/home")
         assert reset.evaluate("async () => (await (await fetch('/api/account')).json()).storageKey") == account["storageKey"]
     browser.close()
-    print("Registration, verification, duplicate registration, emailed reset, session revocation, sign-in and support passed.")
+    print("Registration, failed and successful resend, code verification, emailed reset, session revocation, sign-in and support passed.")

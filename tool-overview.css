@@ -9,7 +9,16 @@
 .guide-hero{display:grid;grid-template-columns:1.08fr 1fr;align-items:center;gap:clamp(18px,5vw,68px);padding:clamp(22px,4vw,52px);background:var(--tint);border-radius:24px}
 .guide-intro .guide-name{font-size:.87rem;font-weight:700;color:var(--ink);margin:0 0 14px}
 .guide-intro :is(h1,h2){color:var(--ink);font:500 clamp(2.4rem,4.8vw,4.5rem)/1.02 Georgia,serif;letter-spacing:-.048em;max-width:17ch;margin:0 0 16px}
-.guide-intro p:last-child{max-width:48ch;color:var(--muted)}
+.guide-intro .guide-description{max-width:48ch;color:var(--muted)}
+.guide-intro .guide-preview-link{display:inline-flex;align-items:center;margin-top:18px;padding:12px 18px;min-height:44px;background:var(--ink);color:#fff;border-radius:26px;font-size:.92rem;font-weight:600;line-height:1.35;text-decoration:none}
+.guide-intro .guide-preview-link:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:.2em}
+.guide-takeaway{display:grid;grid-template-columns:1fr 1.65fr;gap:clamp(20px,4vw,48px);margin-top:clamp(32px,5vw,56px);border-top:1px solid var(--detail);padding-top:clamp(24px,4vw,44px)}
+.guide-takeaway h2{color:var(--ink);font-size:clamp(1.55rem,2.7vw,2.1rem);font-weight:550;letter-spacing:-.04em;line-height:1.12;text-wrap:balance}
+.guide-takeaway p{max-width:65ch;color:var(--muted);line-height:1.65}
+.guide-takeaway ul{display:flex;flex-wrap:wrap;column-gap:24px;padding:0;list-style:none;margin:12px 0 0}
+.guide-takeaway a{display:inline-block;padding:11px 0;min-height:44px;color:var(--ink);text-underline-offset:.24em;font-size:.92rem;font-weight:600}
+.guide-takeaway a:is(:hover,:focus-visible){text-decoration-thickness:2px}
+@media(max-width:780px){.guide-takeaway{grid-template-columns:1fr;gap:14px}}
 .guide-example{min-width:0;border:1px solid var(--detail);border-radius:15px;background:#ffffff61;padding:12px;box-shadow:0 5px 16px #18352d09}
 .guide-example-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:0 0 10px}
 .guide-example-head>span,.guide-switch legend{font-size:.8rem;font-weight:700;color:var(--muted)}
@@ -67,9 +76,9 @@
 #preview-build input,#preview-build textarea{display:block;max-width:100%;margin-top:.25rem;padding:.55rem;font:inherit}
 #preview-build button,#preview-upgrade{justify-self:start;padding:.65rem 1rem}
 #preview-build[hidden]{display:none}
-#free-result:not(:empty){background:white;padding:clamp(1rem,4vw,3rem);margin-block:1rem;overflow-wrap:anywhere}
 
-.tool-guide #preview-build{max-width:42rem}.tool-guide #preview-build input,.tool-guide #preview-build textarea{width:100%;border:1px solid #9aafa0;border-radius:6px;background:white;color:#16382b;font:inherit}.tool-guide #preview-build label,.tool-guide #preview-build summary{font-weight:600}.tool-guide #preview-build button,#preview-upgrade:not([hidden]){display:inline-block;background:#174e3c;color:white;border:0;border-radius:7px;font:inherit;font-weight:650;text-decoration:none}.tool-guide #free-result:not(:empty){border:1px solid #d5ddd2;border-radius:8px;line-height:1.55}.tool-guide #free-result h2,.tool-guide #free-result h3{color:#174e3c}
+
+.tool-guide #preview-build{max-width:42rem}.tool-guide #preview-build input,.tool-guide #preview-build textarea{width:100%;border:1px solid #9aafa0;border-radius:6px;background:white;color:#16382b;font:inherit}.tool-guide #preview-build label,.tool-guide #preview-build summary{font-weight:600}.tool-guide #preview-build button,#preview-upgrade:not([hidden]){display:inline-block;background:#174e3c;color:white;border:0;border-radius:7px;font:inherit;font-weight:650;text-decoration:none}
 
 .free-preview-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:start;gap:clamp(16px,3vw,32px)}
 .free-preview-form{min-width:0;padding:clamp(16px,3vw,30px);background:#fffdf7;border:1px solid #cbd6c8;border-radius:16px}
@@ -86,3 +95,4 @@
 #preview-message:not(:empty){margin-top:.75rem}
 @media(max-width:780px){.free-preview-layout{grid-template-columns:1fr}}
 @media(max-width:640px){.guide-switch span{min-height:44px}}
+#free-result:not(:empty){background:white;padding:clamp(1rem,4vw,3rem);margin-block:1rem;overflow-wrap:anywhere}

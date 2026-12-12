@@ -73,7 +73,7 @@ export function localAccounts() {
       },
       batch(writes) {
         db.exec("BEGIN");
-        try { for (const write of writes) write.run(); db.exec("COMMIT"); }
+        try { const results=writes.map(write=>write.run()); db.exec("COMMIT"); return results; }
         catch (error) { db.exec("ROLLBACK"); throw error; }
       },
     },
@@ -101,6 +101,26 @@ export function localAccounts() {
           return {status:503};
         }
         return {status:200,ticket};
+      },
+      async resendRegistration(ticket,sendCode) {
+        const ticketHash=digestText(ticket);
+        const row=db.prepare("SELECT email,country,code_hash FROM local_pending_signups WHERE ticket_hash=? AND expires>unixepoch()").get(ticketHash);
+        if(!row)return 410;
+        const bucket="resend:"+ticketHash;
+        const claim=db.prepare("INSERT INTO confirmation_resends(bucket,sent) VALUES(?,unixepoch()) ON CONFLICT(bucket) DO UPDATE SET sent=excluded.sent WHERE confirmation_resends.sent<=unixepoch()-120 RETURNING sent").get(bucket);
+        if(!claim)return 429;
+        let code,hash;
+        do {
+          code=String(randomInt(100000000)).padStart(8,"0");
+          hash=digestText(ticket+code);
+        }while(hash===row.code_hash);
+        if(await sendCode(row.email,row.country,code,randomUUID())!=="accepted"){
+          db.prepare("DELETE FROM confirmation_resends WHERE bucket=? AND sent=?").run(bucket,claim.sent);
+          return 503;
+        }
+        const updated=db.prepare("UPDATE local_pending_signups SET code_hash=?,expires=unixepoch()+? WHERE ticket_hash=? AND code_hash=?")
+          .run(hash,signupVerificationMinutes*60,ticketHash,row.code_hash);
+        return updated.changes?200:410;
       },
       confirmRegistration(ticket,code) {
         const ticketHash=digestText(ticket);

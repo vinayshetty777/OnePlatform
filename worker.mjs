@@ -2,6 +2,8 @@ import {boardRows,discoverBoards} from "./job-ats-registry.mjs";
 import {additionalConnectors,remoteEligible,xmlJobs} from "./job-source-connectors.mjs";
 import {documentLanguage,languageName,languageAttributes} from "./document-language.mjs";
 import {detectLanguage,styleGuidance} from "./global-language.mjs";
+import {guides} from "./search-guides.mjs";
+import {explainers} from "./public-explainers.mjs";
 import {reserveCall,UsageLimitError,alertOperator,alertSlowBuild,flushAlerts,mailEvent} from "./service-ops.mjs";
 import {completeDraft,defaultDraftModel,draftingProvider,buildModelStats,checkModelHealth} from "./ai-drafting.mjs";
 import {routeModel,atsReviewDeadlines,ModelUnavailable} from "./ai-models.mjs";
@@ -421,8 +423,14 @@ function previewCountry(req){
   const country=readCookie(req,PRICING_COOKIE);
   return Object.hasOwn(countryNames,country)?country:null;
 }
-function publicPricingPage(body){
+function publicDocument(body){
   const response=html(body);
+  // Consumed and removed by the metadata wrapper. A workspace can share its URL with a public overview.
+  response.headers.set("X-Public-Document","1");
+  return response;
+}
+function publicPricingPage(body){
+  const response=publicDocument(body);
   response.headers.set("Referrer-Policy","same-origin");
   return response;
 }
@@ -3415,9 +3423,29 @@ export default {
         (path.endsWith("/") || path !== path.toLowerCase())) {
       return Response.redirect(new URL(path.toLowerCase().replace(/\/+$/, "") + url.search, url).href, 301);
     }
+    if (req.method === "GET" && (path === "/guides" || path.startsWith("/guides/") || path.startsWith("/tools/"))) {
+      const pages=path.startsWith("/tools/") ? explainers : guides;
+      if(Object.hasOwn(pages,path))return publicDocument(pages[path].html);
+      return html('<!doctype html><html lang="en"><title>Page not found | One Platform</title><h1>Page not found</h1><a href="/guides">Browse guides</a></html>',404);
+    }
     if (req.method === "GET" && path.startsWith("/cv-assets/")) {
       const name = path.slice("/cv-assets/".length);
       if (!Object.hasOwn(CV_ASSETS,name)) return json({error:"File not found."},404);
+      const binary = {jpg:"image/jpeg", mp4:"video/mp4", woff2:"font/woff2"}[name.split(".").pop()];
+      if(binary){
+        const etag=CV_ASSET_TAGS[name];
+        const headers={"Content-Type":binary,ETag:etag,"Cache-Control":"public, max-age=3600","Accept-Ranges":"bytes"};
+        if(req.headers.get("If-None-Match")===etag) return new Response(null,{status:304,headers});
+        const bytes=Uint8Array.from(atob(CV_ASSETS[name]),c=>c.charCodeAt(0));
+        const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.get("Range")||"");
+        if(range){
+          const start=Number(range[1]), end=Math.min(Number(range[2]||bytes.length-1),bytes.length-1);
+          if(start>end)return new Response(null,{status:416,headers:{"Content-Range":"bytes */"+bytes.length}});
+          headers["Content-Range"]="bytes "+start+"-"+end+"/"+bytes.length;
+          return new Response(bytes.slice(start,end+1),{status:206,headers});
+        }
+        return new Response(bytes,{headers});
+      }
       const type = name.endsWith(".css") ? "text/css" : name.endsWith(".json") ? "application/json" : "text/javascript";
       const etag = CV_ASSET_TAGS[name];
       const assetHeaders = {...headers,"Cache-Control":"public, no-cache",ETag:etag,"Content-Type":type + "; charset=utf-8"};
@@ -3443,7 +3471,7 @@ export default {
         if(result.status>=500)await alertOperator(env,"payment_webhook_failed");
         return result;
       }
-      if(path==="/confirm-email")return await confirmSignup(req,env,url);
+      if(path==="/confirm-email")return await confirmSignup(req,env,url,ctx);
       if(path==="/resend-confirmation")return await resendConfirmation(req,env,url);
       const user = await currentUser(req,env);
       if(user.id && env.AI_USER_DAILY_CALL_LIMIT)env={...env,aiAccount:await accountKey(user)};
@@ -3490,7 +3518,9 @@ export default {
         let page=TOOL_OVERVIEW_PAGE.replace("__TOOL_NAME__",overviewTitle(tool)).replace("__TOOL_OVERVIEW__",()=>intro);
         if(!account){
           const target=new URLSearchParams({next:safeSearchPath(path+url.search,url.origin)||tool});
-          page=page.replace(/(<div id="op-account-menu">).*?<\/div>/,()=>`<div id="op-account-menu"><a class="op-profile" href="/login?${escapeHtml(target.toString())}">Log in</a><a class="op-profile" href="/register?${escapeHtml(target.toString())}">Register</a></div>`).replace('href="/home"','href="/"');
+          page=page.replace(/(<div id="op-account-menu">).*?<\/div>/,()=>`<div id="op-account-menu"><a class="op-profile" href="/login?${escapeHtml(target.toString())}">Log in</a><a class="op-profile" href="/register?${escapeHtml(target.toString())}">Register</a></div>`).replace('href="/home"','href="/"')
+            .replaceAll('href="/ats-checker"','href="/tools/ats-checker"')
+            .replaceAll('href="/jobs/prep"','href="/tools/interview-prep"');
         }else page=page.replace('<span id="account"></span>',()=>'<span id="account">'+escapeHtml(account.display_name)+'</span>');
         return account?html(page):publicPricingPage(page);
       }

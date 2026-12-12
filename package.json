@@ -1,9 +1,12 @@
 {
   "type": "module",
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
     "bidi-js": "^1.1.0",
     "esbuild": "^0.28.2",
     "fflate": "0.8.3",
+    "framer-motion": "^15.0.2",
     "franc": "^6.2.0",
     "html2canvas": "^1.4.1",
     "iso-639-3": "^3.0.1",
@@ -11,6 +14,8 @@
     "pagedjs": "0.4.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "stopwords-iso": "^1.1.0"
   },
   "scripts": {

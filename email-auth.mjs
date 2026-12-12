@@ -47,7 +47,7 @@ function emailAuthProvider(env) {
 
 // Mail scanners can follow GET links before the recipient. Only an explicit
 // confirmation POST may redeem the one-time token held in the URL fragment.
-async function confirmSignup(req,env,url) {
+async function confirmSignup(req,env,url,ctx) {
   const provider=emailAuthProvider(env);
   if(!provider)return welcome('<h2>Email confirmation is unavailable</h2><p>Please try again shortly.</p>',503);
   if(req.method==="GET"){
@@ -77,16 +77,19 @@ async function confirmSignup(req,env,url) {
   if(!verified.ok && verified.status>=500)return welcome('<h2>Confirmation is temporarily unavailable</h2><p>Open your email link again in a moment.</p>',503);
   if(!verified.ok)return welcome('<h2>This confirmation link has expired or was already used</h2><p><a href="/login">Log in if you already confirmed</a> or <a href="/resend-confirmation">request a fresh confirmation email</a>.</p>',410);
   const identity=verified.data?.user;
-  if(identity?.email_confirmed_at && /^[0-9a-f-]{36}$/i.test(identity.id) && identity.email){
-    const id="email:"+identity.id,key=await accountKey({id});
-    if(!env.FINANCE_DB || !await env.FINANCE_DB.prepare("SELECT 1 FROM erased_identities WHERE account_key=?").bind(key).first()){
-      const meta=identity.user_metadata||{},country=Object.hasOwn(countryNames,meta.country)?meta.country:"germany";
-      await env.DB.batch([
-        PrivacyMail.enqueue(env,{id:"welcome-"+key,key,event:"welcome",email:identity.email,country},"NOT EXISTS(SELECT 1 FROM accounts WHERE user_id=?)",[id]),
-        env.DB.prepare("INSERT OR IGNORE INTO accounts(user_id,display_name,country) VALUES(?,?,?)").bind(id,String(meta.display_name||"Job seeker").slice(0,80),country),
-        env.DB.prepare("INSERT OR IGNORE INTO account_contacts(user_id,email) VALUES(?,?)").bind(id,identity.email)]);
-    }
-  }
+  if(!identity?.email_confirmed_at || !/^[0-9a-f-]{36}$/i.test(identity.id) || !identity.email)
+    return welcome('<h2>Email confirmation could not be verified</h2><p><a href="/login">Try logging in</a> or <a href="/resend-confirmation">request a fresh confirmation email</a>.</p>',503);
+  const id="email:"+identity.id,key=await accountKey({id}),welcomeId="welcome-"+key;
+  if(env.FINANCE_DB && await env.FINANCE_DB.prepare("SELECT 1 FROM erased_identities WHERE account_key=?").bind(key).first())
+    return welcome('<h2>This account is unavailable</h2><p><a href="/support">Contact support</a> for help.</p>',410);
+  const meta=identity.user_metadata||{},country=Object.hasOwn(countryNames,meta.country)?meta.country:"germany";
+  await env.DB.batch([
+    PrivacyMail.enqueue(env,{id:welcomeId,key,event:"welcome",email:identity.email,country},"NOT EXISTS(SELECT 1 FROM accounts WHERE user_id=?)",[id]),
+    env.DB.prepare("INSERT OR IGNORE INTO accounts(user_id,display_name,country) VALUES(?,?,?)").bind(id,String(meta.display_name||"Job seeker").slice(0,80),country),
+    env.DB.prepare("INSERT OR IGNORE INTO account_contacts(user_id,email) VALUES(?,?)").bind(id,identity.email)]);
+  const delivery=PrivacyMail.deliver(env,welcomeId).catch(()=>console.error("Welcome email remains queued for delivery"));
+  if(ctx?.waitUntil)ctx.waitUntil(delivery);
+  else await delivery;
   return welcome('<h2>Email confirmed</h2><p>Your One Platform account is ready. Sign in with the password you chose.</p><a class="primary" href="/login">Log in</a>');
 }
 
@@ -169,7 +172,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
 
 function checkEmailPage(next) {
   const login = "/login" + (next ? "?" + new URLSearchParams({next}) : "");
-  return welcome(`<h2>Check your email</h2><p class="detail">Use the confirmation link within ${signupVerificationMinutes} minutes, then log in. If it expires, <a href="/resend-confirmation">request a fresh confirmation email</a>.</p>
+  return welcome(`<h2>Check your email</h2><p class="detail">Use the confirmation link within ${signupVerificationMinutes} minutes, then log in. If it doesn’t arrive or the link expires, <a href="/resend-confirmation">request a fresh confirmation email</a>.</p>
     <a class="primary" href="${escapeHtml(login)}">Log in</a>`);
 }
 
@@ -188,7 +191,7 @@ function recoveryForm(req,title,detail,action,inputs,button,{status=200,message=
 
 function passwordRequestPage(req,email="",existing=false,next="",message="",status=existing?409:200){
   return recoveryForm(req,existing?"An account with this email already exists.":"Reset your password",
-    existing?"Log in with your password, or reset it by email to regain access.":"Enter your account email to request a password reset link.",
+    existing?'Log in, reset your password, or <a href="/resend-confirmation">request a fresh confirmation email</a> if you haven’t verified your address.':"Enter your account email to request a password reset link.",
     "/forgot-password",`<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" value="${escapeHtml(email)}" required>`,
     "Email me a password reset link",{status,message,next});
 }
@@ -197,18 +200,26 @@ async function resendConfirmation(req,env,url){
   const form=(message="",status=200)=>recoveryForm(req,"Request a confirmation email","Enter the address you registered with.",
     "/resend-confirmation",'<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>',
     "Send confirmation email",{message,status});
+  const provider=emailAuthProvider(env);
+  if(!provider)return form("Email delivery is temporarily unavailable. Please try again later.",503);
+  if(provider.resendRegistration)return navigation(url,"/verify-email");
   if(req.method==="GET")return form();
   if(req.method!=="POST" || req.headers.get("Origin")!==url.origin || !req.headers.get("Content-Type")?.startsWith("application/x-www-form-urlencoded"))return form("Open this form again to continue.",403);
   const raw=await req.text(),fields=new URLSearchParams(raw),csrf=readCookie(req,FORM_COOKIE),email=(fields.get("email")||"").trim().toLowerCase();
   if(raw.length>1024 || !/^[a-f0-9]{64}$/.test(csrf) || csrf!==fields.get("auth_form"))return form("Refresh this page and try again.",403);
   if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return form("Enter a valid email address.",400);
-  const provider=emailAuthProvider(env);
-  if(!provider || provider.beginRegistration)return welcome('<h2>Verify your registration</h2><p><a href="/register">Return to registration</a> to request a code.</p>');
   const bucket=await tokenDigest(email);
   const allowed=await env.DB.prepare("INSERT INTO confirmation_resends(bucket,sent) SELECT ?,unixepoch() WHERE (SELECT COUNT(*) FROM confirmation_resends WHERE sent>unixepoch()-3600)<120 ON CONFLICT(bucket) DO UPDATE SET sent=excluded.sent WHERE confirmation_resends.sent<unixepoch()-120 RETURNING sent").bind(bucket).first();
   if(allowed){
-    const result=await emailAuthRequest(provider,"resend",{type:"signup",email});
-    if(result.status>=500)return form("Email delivery is temporarily unavailable. Please try again in a few minutes.",503);
+    const redirect=new URL("/login",url);
+    const result=await emailAuthRequest(provider,"resend?"+new URLSearchParams({redirect_to:redirect.href}),{
+      type:"signup",email,code_challenge:await pkceChallenge(randomToken()),code_challenge_method:"s256"
+    });
+    if(result.status===429 || result.status>=500){
+      await env.DB.prepare("DELETE FROM confirmation_resends WHERE bucket=? AND sent=?").bind(bucket,allowed.sent).run();
+      if(result.status===429)return form("Too many email requests. Please try again in a few minutes.",429);
+      return form("Email delivery is temporarily unavailable. Please try again in a few minutes.",503);
+    }
   }
   return welcome('<h2>Check your inbox</h2><p>If this address has a pending registration, use the most recent One Platform confirmation email within 30 minutes.</p><p><a href="/login">Log in</a></p>');
 }
@@ -276,9 +287,9 @@ async function passwordRecovery(req,env,url){
     if(!/^[a-f0-9]{64}$/.test(verifier))return expired();
     const grant=await emailAuthRequest(provider,"token?grant_type=pkce",{auth_code:code,code_verifier:verifier});
     if(!grant.ok || !grant.data?.access_token || !/^[a-f0-9-]{36}$/i.test(grant.data.user?.id||""))return expired();
-    await env.DB.prepare("DELETE FROM email_sessions WHERE user_id=?").bind("email:"+grant.data.user.id).run();
     const updated=await emailAuthRequest(provider,"user",{password},"PUT",grant.data.access_token);
     if(!updated.ok)return passwordRequestPage(req,"",false,"","Your password could not be changed. Request a new link and choose a different password.",updated.status>=500?503:400);
+    await env.DB.prepare("DELETE FROM email_sessions WHERE user_id=?").bind("email:"+grant.data.user.id).run();
   }
   const success=welcome('<h2>Your password has been reset</h2><p><a class="primary" href="/login">Log in with your new password</a></p>');
   return attachCookie(success,sessionCookie(RESET_CODE_COOKIE,"",0));
@@ -289,20 +300,31 @@ async function pkceChallenge(verifier){
   return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
 
-function signupCodePage(req,next,message="",status=200){
+function signupCodePage(req,next,message="",status=200,resent=false){
   const cookie=readCookie(req,FORM_COOKIE);
   const csrf=/^[a-f0-9]{64}$/.test(cookie)?cookie:randomToken();
   const again="/register"+(next?"?"+new URLSearchParams({next}):"");
   const page=welcome(`<h2>Verify your email</h2>
     <p class="detail">Enter the 8-digit code from One Platform within ${signupVerificationMinutes} minutes of registration.</p>
-    ${message?'<p class="error" role="alert">'+escapeHtml(message)+'</p>':""}
+    ${message?`<p class="${resent?"detail":"error"}" role="${resent?"status":"alert"}">${escapeHtml(message)}</p>`:""}
     ${status===410?"":`<form method="post" action="/verify-email">
       <input type="hidden" name="auth_form" value="${csrf}"><input type="hidden" name="next" value="${escapeHtml(next)}">
       <label for="code">Verification code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
-      <div class="actions"><button class="primary" type="submit">Verify email</button></div></form>`}
+      <div class="actions"><button class="primary" type="submit">Verify email</button></div></form>
+      <form method="post" action="/verify-email">
+        <input type="hidden" name="auth_form" value="${csrf}"><input type="hidden" name="next" value="${escapeHtml(next)}">
+        <button type="submit" name="intent" value="resend">Send a fresh code</button></form>`}
     <p><a href="${escapeHtml(again)}">Register again for a new code</a> · <a href="/login">Log in</a></p>`,status);
   page.headers.set("Referrer-Policy","same-origin");
   return attachCookie(page,sessionCookie(FORM_COOKIE,csrf,signupVerificationMinutes*60));
+}
+
+function sendSignupCode(env,email,country,code,id){
+  const german=country==="germany";
+  return sendServiceMail(env,{to:email,id:"signup-code-"+id,
+    message:serviceMessage({subject:german?"E-Mail-Adresse für One Platform bestätigen":"Verify your One Platform email",language:german?"de":"en",
+      paragraphs:german?[`Ihr Bestätigungscode: ${code}`,`Geben Sie diesen Code innerhalb von ${signupVerificationMinutes} Minuten im Registrierungsformular ein.`]:
+        [`Your verification code is ${code}.`,`Enter it on the registration page within ${signupVerificationMinutes} minutes.`]})});
 }
 
 async function verifyLocalRegistration(req,env,url,user,ctx){
@@ -318,6 +340,14 @@ async function verifyLocalRegistration(req,env,url,user,ctx){
   if(raw.length>2000)return json({error:"Form too long."},413);
   const fields=new URLSearchParams(raw),csrf=readCookie(req,FORM_COOKIE),destination=safeSearchPath(fields.get("next"),url.origin);
   if(!/^[a-f0-9]{64}$/.test(csrf)||fields.get("auth_form")!==csrf)return signupCodePage(req,destination,"Refresh the form and try again.",403);
+  if(fields.get("intent")==="resend"){
+    const state=await env.localAuth.resendRegistration(ticket,(email,country,code,id)=>sendSignupCode(env,email,country,code,id));
+    if(state===410)return expired(destination);
+    if(state===429)return signupCodePage(req,destination,"Please wait two minutes before requesting another code.",429);
+    if(state!==200)return signupCodePage(req,destination,"We couldn’t send a fresh code. Try again or use the code you already received.",503);
+    return attachCookie(signupCodePage(req,destination,"A fresh code is on its way. Use the latest email.",200,true),
+      sessionCookie(SIGNUP_COOKIE,ticket,signupVerificationMinutes*60));
+  }
   const code=(fields.get("code")||"").trim();
   if(!/^[0-9]{8}$/.test(code))return signupCodePage(req,destination,"Enter the 8-digit code from your email.",400);
   const result=env.localAuth.confirmRegistration(ticket,code);
@@ -414,11 +444,7 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
       return emailPage(req,env,mode,next,"Enter a display name and choose a country.",400,fields);
     }
     if(provider.beginRegistration){
-      const german=country==="germany";
-      const result=await provider.beginRegistration(email,password,name,country,(code,id)=>sendServiceMail(env,{to:email,id:"signup-code-"+id,
-        message:serviceMessage({subject:german?"E-Mail-Adresse für One Platform bestätigen":"Verify your One Platform email",language:german?"de":"en",
-          paragraphs:german?[`Ihr Bestätigungscode: ${code}`,`Geben Sie diesen Code innerhalb von ${signupVerificationMinutes} Minuten im Registrierungsformular ein.`]:
-            [`Your verification code is ${code}.`,`Enter it on the registration page within ${signupVerificationMinutes} minutes.`]})}));
+      const result=await provider.beginRegistration(email,password,name,country,(code,id)=>sendSignupCode(env,email,country,code,id));
       if(result.status===429)return emailPage(req,env,mode,next,"Too many requests. Try again shortly.",429,fields);
       if(result.status===409)return passwordRequestPage(req,email,true,next);
       if(result.status!==200)return emailPage(req,env,mode,next,"We couldn’t send your verification email. Please try again.",503,fields);

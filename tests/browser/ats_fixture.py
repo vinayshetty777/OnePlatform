@@ -21,25 +21,47 @@ def worker(*, live_openai=False, mail_sink=False, capture_mail=False, hosted_con
         const env = localAccounts();
         if (process.argv.includes("india-upi")) Object.assign(env,{STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_INDIA_UPI_CONFIGURATION:"pmc_IndiaFixture"});
         if (process.argv.includes("hosted-confirmation")) {
-          let confirmed=false;
+          const {writeFileSync}=await import("node:fs");
+          const {join}=await import("node:path");
+          let confirmed=false,origin,token,resendFailed=false;
+          const identity={id:"dcc31b6b-2395-442c-816a-4f132e9bcf35",email:"qa@example.invalid",
+            user_metadata:{country:"germany",display_name:"Mail QA"}};
+          const delivered=proof=>{
+            token=proof;
+            writeFileSync(join(process.env.LOCALAPPDATA,"hosted-confirmation.txt"),origin+"/confirm-email#"+proof);
+          };
           env.localAuth={request:async(path,body)=>{
-            if(path==="verify" && body.type==="signup" && body.token_hash==="browser-confirmation-fixture" && !confirmed){
-              confirmed=true;return {ok:true,status:200,data:{}};
+            if(path.startsWith("signup?") && body.email===identity.email){
+              origin=new URL(new URLSearchParams(path.split("?")[1]).get("redirect_to")).origin;
+              delivered("original-browser-confirmation");
+              return {ok:true,status:200,data:{user:{...identity,identities:[{id:identity.id}]}}};
             }
-            if(path==="resend")return {ok:true,status:200,data:{}};
+            if(path==="verify" && body.type==="signup" && token && body.token_hash===token && !confirmed){
+              confirmed=true;return {ok:true,status:200,data:{user:{...identity,email_confirmed_at:"2026-01-01"}}};
+            }
+            if(path==="resend?"+new URLSearchParams({redirect_to:origin+"/login"}) && body.code_challenge_method==="s256" && body.code_challenge?.length===43 && body.type==="signup" && body.email===identity.email){
+              if(!resendFailed){resendFailed=true;return {ok:false,status:503};}
+              if(!confirmed)delivered("resent-browser-confirmation");
+              return {ok:true,status:200,data:{}};
+            }
+            if(path==="token?grant_type=password" && confirmed && body.email===identity.email)
+              return {ok:true,status:200,data:{user:{...identity,email_confirmed_at:"2026-01-01"}}};
             return {ok:false,status:403,data:{}};
           }};
         }
         if (process.argv.includes("capture-mail")) {
-          const {writeFileSync}=await import("node:fs");
+          const {existsSync,unlinkSync,writeFileSync}=await import("node:fs");
           const {join}=await import("node:path");
           Object.assign(env,{RESEND_API_KEY:"fixture",SUPPORT_INBOX:"support@example.invalid"});
           globalThis.fetch=async (target,options)=>{
             if(target!=="https://api.resend.com/emails")throw Error("Unexpected request");
             const message=JSON.parse(options.body);
             if(!message.to.every(address=>address.endsWith("@example.invalid")))throw Error("Unexpected recipient");
-            if(options.headers["Idempotency-Key"].startsWith("signup-code-"))
+            if(options.headers["Idempotency-Key"].startsWith("signup-code-")){
+              const fail=join(process.env.LOCALAPPDATA,"signup-reject-once");
+              if(existsSync(fail)){unlinkSync(fail);return Response.json({}, {status:503});}
               writeFileSync(join(process.env.LOCALAPPDATA,"signup-email.txt"),message.text);
+            }
             if(options.headers["Idempotency-Key"].startsWith("password-reset-"))
               writeFileSync(join(process.env.LOCALAPPDATA,"reset-email.txt"),message.text);
             return Response.json({id:"simulated"});

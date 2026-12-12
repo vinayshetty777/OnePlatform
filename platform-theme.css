@@ -1,0 +1,95 @@
+@font-face{font-family:Inter;src:url(/cv-assets/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Instrument;src:url(/cv-assets/instrument.woff2) format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@media screen{
+  html:root{
+    --paper:#f8f8f8;--card:white;--ink:#131313;--soft:#565656;--faint:#696969;
+    --rule:#dedede;--rule-strong:#aaa;--green:#171717;--lime:#eee;
+    --accent:#161616;--line:#dedede;--muted:#646464;
+    font-family:Inter,Arial,sans-serif;background:#f7f7f7;color:#151515
+  }
+  html body,html body.guide-page,html body:has(.shell){background:#f8f8f8;color:#161616;font-family:Inter,Arial,sans-serif;letter-spacing:-.012em}
+  body header.op-header{font:500 14px/1.35 Inter,Arial,sans-serif;letter-spacing:-.025em;min-height:74px;padding:12px clamp(18px,3vw,54px);color:#151515;background:white;border-bottom:1px solid #e6e6e6}
+  header.op-header *{box-sizing:border-box}
+  header.op-header .op-brand,header.op-header .op-symbol{color:#111}
+  header.op-header .op-wordmark{display:block;color:#111;font:670 22px/1.2 Inter,Arial,sans-serif;letter-spacing:-1.1px}
+  header.op-header .op-wordmark small{display:none}
+  header.op-header .op-symbol{width:32px;height:36px;margin:-6px 6px 0 -3px}
+  header.op-header .op-tools a,header.op-header .op-user :is(a,button){border-radius:24px;color:#292929;font-weight:510;padding-inline:14px}
+  header.op-header :is(.op-tools a,.op-user a,.op-user button):is(:hover,:focus-visible){background:#f1f1f1;color:black}
+  header.op-header .op-tools a[aria-current=page],header.op-header .op-account-toggle{background:#151515;color:white;border:0}
+  header.op-header #op-account-menu{background:white;border:1px solid #ddd;border-radius:18px;padding:9px;min-width:180px;box-shadow:0 12px 40px #0001}
+  header.op-header #op-account-menu button{border-radius:12px}
+  body header.op-header .op-menu-toggle:not([hidden]){border-radius:50px;border-color:#ddd}
+  header.op-header :focus-visible{outline:2px solid #666}
+  :where(.workspace,.guide-page main,.shell,.desk-tabs,.search-panel,.mast,.editor-pane,.tool-guide,.interview-studio,main>.hero,main>.inputs,.plan-grid,.plans,.profile-nav){filter:grayscale(1)}
+  .workspace .feature{background:#171717;border-radius:24px}
+  .workspace .stage{background:radial-gradient(ellipse at center,#383838,transparent 70%)}
+  .workspace .stage .paper{box-shadow:0 24px 45px #0003}
+  .workspace .action,.workspace .search button,body .guide-actions a,body .shell .primary{border-radius:30px;font-family:Inter,Arial,sans-serif}
+  .workspace .tool{border-radius:18px;border:1px solid #ddd;box-shadow:0 3px 15px #00000004;background:white}
+  .workspace .tool .icon{border-radius:50%;background:#eee}
+  .workspace .tool:hover{border-color:#999;box-shadow:0 12px 25px #00000009}
+  .workspace .search{background:#eee;border-color:#ddd}
+  .workspace .section-title,body .mast h1,body main>.hero h1,.workspace .intro h1,.tool-guide .guide-intro :is(h1,h2){
+    font-family:Inter,Arial,sans-serif;font-weight:540;letter-spacing:-.062em;line-height:1.04
+  }
+  .workspace .intro h1{color:#fff}
+  .workspace .section-title{font-size:clamp(28px,3vw,40px)}
+  .guide-page main .tool-guide{font-family:Inter,Arial,sans-serif;--tint:#eee;--ink:#111;--muted:#555;--detail:#ccc}
+  .guide-page .guide-hero{background:linear-gradient(115deg,#fff,#eee);border:1px solid #e0e0e0}
+  .guide-page .guide-example{background:#f4f4f4;box-shadow:0 14px 35px #0001}
+  .guide-page .guide-paper{background:white}
+  body main>.hero{border-radius:20px}
+  body main>.search-panel,body main .inputs,body main .sheet:not(#sheet){border-color:#ddd}
+  body main .search-panel,body .studio .editor-pane,body .studio .enhance-editor #enhance-editor-nav{background:#fff}
+  body .studio .editor-pane{font-family:Inter,Arial,sans-serif}
+  .studio .editor-pane :is(button,input,textarea,select){border-radius:10px}
+  .studio .editor-pane .editor-tabs,.studio .editor-pane .editor-tabs button{border-radius:24px}
+  .studio .editor-pane .editor-tabs button[aria-selected=true]{background:#141414;color:white}
+  .studio .editor-pane .editor-tabs{background:#f3f3f3;border-color:#eee}
+  .studio .editor-pane :is(input,textarea,select):focus{outline:2px solid #333;outline-offset:1px}
+  .studio .editor-pane #enhance-editor-nav h1{letter-spacing:-.04em;font-size:1.45rem;font-weight:580}
+  body main .shell{background:white;border-color:#ddd}
+  body .shell .intro,body .shell:has(form) .intro{background:#131313;color:#fff}
+  body .shell:has(form) .intro:before{
+    width:110%;bottom:-55%;right:-30%;border-radius:50%;
+    transform:rotate(-30deg) scaleX(1.7);
+    background:repeating-radial-gradient(circle,transparent 0 11px,#ffffff40 12px,transparent 13px 18px)
+  }
+  body .shell .intro h1,body .shell:has(form) .intro h1{font-family:Inter,Arial,sans-serif;font-weight:570;letter-spacing:-.072em;color:white}
+  body .shell:has(form) .card h2{font-weight:560;letter-spacing:-.055em;font-size:clamp(32px,3vw,48px)}
+  .shell .intro p{font-size:17px;color:#ddd;line-height:1.55}
+  .shell .card form :is(input,select){border:1px solid #ccc;border-radius:10px;background:white}
+  .shell .card .primary{background:#111;font-weight:560;min-height:50px}
+  body :is(.shell,.guide-page,.workspace) :is(button,a,input,select){transition:background .18s,box-shadow .18s,transform .18s}
+  body .shell .card .primary:hover{background:#343434}
+}
+@media screen and (max-width:1180px){
+  header.op-header .op-tools a{font-size:13px;padding-inline:8px}
+}
+@media screen and (max-width:760px){
+  body header.op-header{min-height:64px;padding:8px 14px}
+  header.op-header .op-wordmark{font-size:19px}
+  .op-header .op-tools a{min-width:0}
+  header.op-header #op-main-menu{border-color:#ddd;gap:4px;padding-block:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  header.op-header:has(.op-menu-toggle[aria-expanded=false]) #op-main-menu{display:none}
+  header.op-header #op-main-menu a{justify-content:center;text-align:center;background:#f5f5f5}
+  header.op-header #op-main-menu a[aria-current=page]{background:#151515;color:white}
+  .shell:has(form) .intro:before{display:none}
+}
+@media(prefers-reduced-motion:reduce){body :is(.shell,.guide-page,.workspace) :is(button,a,input,select){transition:none}}
+
+@media screen{
+  .shell .card form+p{margin-top:16px}
+  .shell .card form label{font-weight:550}
+  .shell .card .switch{padding-top:18px;border-top:1px solid #ddd}
+  .shell .card p{line-height:1.55}
+}
+
+@media screen and (prefers-reduced-motion:no-preference){
+  @keyframes op-login-lines{from{translate:-3% -2%}to{translate:3% 3%}}
+  body .shell:has(form) .intro:before{animation:op-login-lines 9s ease-in-out infinite alternate}
+  .shell .card form :is(input,select){transition:box-shadow .22s,border-color .22s}
+  .shell .card form :is(input,select):focus{box-shadow:0 0 0 4px #0001}
+  .shell .card .primary:active{transform:scale(.985)}
+}

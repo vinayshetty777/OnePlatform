@@ -64,7 +64,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     page.reload()
     assert_prices("IN")
     page.get_by_text("Tools", exact=True).first.click()
-    page.locator(".visitor-tools").get_by_role("link", name="Enhance CV").click()
+    page.locator(".navbar details").get_by_role("link", name="Enhance CV").click()
     paths = [("/enhance-cv", "Enhance CV"), ("/cover-letter", "Cover Letter"),
              ("/resume-builder", "Write a résumé from scratch"), ("/jobs", "Job Search")]
     for path, name in paths:
@@ -156,8 +156,13 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
         expect(page.locator(".tool-guide, #upgrade, a[href^='/plans']")).to_have_count(0)
     for path in ["/jobs", "/germany", "/india", "/us"]:
         page.goto(base + path)
+        expect(page.locator("#switch-search")).to_be_visible()
+        if page.locator("#cv-search").is_visible():
+            expect(page.locator("#cv-search-form")).to_be_visible()
+            page.locator("#switch-search").click()
         expect(page.locator("#job-search")).to_be_visible()
-        expect(page.locator(".tool-guide, .billing, a[href^='/plans']")).to_have_count(0)
+        expect(page.locator("#cv-paywall")).to_be_hidden()
+        expect(page.locator(".tool-guide, .billing, a[href^='/plans']:visible")).to_have_count(0)
     for path, selector in [("/ats-checker", "h1"), ("/jobs/prep", "main"), ("/profile#settings", "#settings")]:
         page.goto(base + path)
         expect(page.locator(selector)).to_be_visible()

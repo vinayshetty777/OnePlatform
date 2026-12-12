@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, readdir } from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import { createHash } from "node:crypto";
 import {POSTING_LIMIT} from "./posting-context.mjs";
@@ -46,9 +46,10 @@ async function toolPage(file) {
 const page = await toolPage("index.html");
 const profile = await toolPage("profile.html");
 const freeAts=await toolPage("ats-free.html"), plans=await toolPage("plans.html");
-const toolOverview=await toolPage("tool-overview.html");
+const motionAssets='<link rel="stylesheet" href="/cv-assets/platform-motion.css"><script defer src="/cv-assets/platform-motion.js"></script>';
+const toolOverview=(await toolPage("tool-overview.html")).replace("</head>",'<link rel="stylesheet" href="/cv-assets/platform-theme.css">'+motionAssets+'</head>');
 const home = await toolPage("home.html");
-const landing = (await readFile(new URL("landing.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
+const landing = (await readFile(new URL("landing.html", root), "utf8")).replaceAll("__BRAND_MARK__", () => brandMark).replace("</head>",motionAssets+"</head>");
 const welcome = await readFile(new URL("welcome.html", root), "utf8");
 const cv = await toolPage("cv.html");
 const resumeBuilderPage = await toolPage("resume-builder.html");
@@ -121,12 +122,28 @@ const {outputFiles:[unicodePdf]}=await bundle({entryPoints:["unicode-pdf.mjs"],a
 cvAssets["unicode-pdf.mjs"]=unicodePdf.text;
 await mkdir(new URL("dist/server/",root),{recursive:true});
 await writeFile(new URL("dist/server/global-language.mjs",root),globalLanguages.text);
+cvAssets["platform-theme.css"]=await readFile(new URL("platform-theme.css",root),"utf8");
+cvAssets["platform-motion.js"]=await readFile(new URL("platform-motion.mjs",root),"utf8");
+cvAssets["platform-motion.css"]=await readFile(new URL("platform-motion.css",root),"utf8");
+const {outputFiles:[reels]} = await bundle({
+  entryPoints:["reel-wall.jsx"], absWorkingDir:fileURLToPath(root), bundle:true,
+  format:"esm", minify:true, write:false, define:{"process.env.NODE_ENV":'"production"'}
+});
+cvAssets["reel-wall.js"]=reels.text;
+cvAssets["reel-wall.css"]=await readFile(new URL("reel-wall.css",root),"utf8");
+cvAssets["inter.woff2"]=await readFile(new URL(import.meta.resolve("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")),"base64");
+cvAssets["instrument.woff2"]=await readFile(new URL(import.meta.resolve("@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2")),"base64");
+for(const file of await readdir(new URL("public/reels/",root))){
+  if(/^\d+\.(jpg|mp4)$/.test(file)) cvAssets["reel-"+file]=await readFile(new URL("public/reels/"+file,root),"base64");
+}
 const assetTags = Object.fromEntries(Object.entries(cvAssets).map(([name,content]) =>
   [name, '"' + createHash("sha256").update(content).digest("hex") + '"']));
 await mkdir(new URL("dist/server/", root), { recursive: true });
 const previewImages = {};
 for (const [path, file, type] of [
   ["/media/one-platform-next-move.jpg", "one-platform-next-move.jpg", "image/jpeg"],
+  ["/media/one-platform-guides.jpg", "one-platform-guides.jpg", "image/jpeg"],
+  ["/media/one-platform-icon-180.png", "one-platform-icon-180.png", "image/png"],
   ["/favicon.ico", "favicon.ico", "image/x-icon"],
   ["/media/one-platform-icon-64.png", "one-platform-icon-64.png", "image/png"],
 ]) {
@@ -149,7 +166,7 @@ await writeFile(new URL("dist/server/certificate-images.mjs",root),cvAssets["cer
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
 await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
-for(const module of ["service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
+for(const module of ["search-guides.mjs","search-visibility.mjs","public-explainers.mjs","service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/cv-upload.mjs",root),await readFile(new URL("cv-upload.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));

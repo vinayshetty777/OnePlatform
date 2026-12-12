@@ -1,0 +1,42 @@
+"""Smoke-test server-rendered public content without executing scripts or signing in."""
+from urllib.parse import parse_qs, urlparse
+import xml.etree.ElementTree as ET
+from ats_fixture import worker
+from playwright.sync_api import sync_playwright
+
+with worker() as (base, _), sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="msedge")
+    context = browser.new_context(java_script_enabled=False)
+    page = context.new_page()
+    sitemap = context.request.get(base + "/sitemap.xml")
+    assert sitemap.status == 200 and "noindex" in sitemap.headers["x-robots-tag"]
+    paths = [urlparse(loc.text).path for loc in ET.fromstring(sitemap.body()).iterfind(".//{*}loc")]
+    assert len(paths) >= 14
+    failures = []
+    for path in paths:
+        page.set_viewport_size({"width": 390, "height": 844})
+        response = page.goto(base + path)
+        assert response.status == 200 and "noindex" in response.headers["x-robots-tag"], path
+        assert page.locator("head link[rel=canonical]").count() == 1, path
+        assert page.locator("head meta[name=description]").count() == 1, path
+        assert page.locator("main").count() == 1, path
+        if path.startswith("/tools/"):
+            target = "/jobs/prep" if "interview" in path else "/ats-checker"
+            assert page.locator("header.top .pill").get_attribute("href") != path
+            for link in ("register", "login"):
+                url = page.locator(f'main a[href^="/{link}"]').get_attribute("href")
+                assert parse_qs(urlparse(url).query)["next"] == [target]
+        for width in (320, 390, 1366):
+            page.set_viewport_size({"width": width, "height": 880})
+            if not (page.locator("h1").count()==1 and page.locator("h1").is_visible()):
+                failures.append((path, width, "title"))
+            overflow = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+            if overflow > 1:
+                failures.append((path, width, "overflow", overflow))
+        if path == "/":
+            assert page.locator("#faq details").count() >= 3
+            assert page.locator("#templates a").first.is_visible()
+            assert page.locator(".first-cover img").is_visible()
+    browser.close()
+    assert not failures, failures
+    print(f"{len(paths)} anonymous pages checked at 320, 390 and 1366 pixels without JavaScript.")

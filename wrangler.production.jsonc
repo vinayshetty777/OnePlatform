@@ -6,7 +6,10 @@
   "workers_dev": false,
   "observability":{"enabled":true,"logs":{"enabled":true,"invocation_logs":false}},
   "preview_urls": false,
-  "routes": [{"pattern":"app.oneplatformcareers.com","custom_domain":true}],
+  "routes": [
+    {"pattern":"app.oneplatformcareers.com","custom_domain":true},
+    {"pattern":"oneplatformcareers.com/*","zone_name":"oneplatformcareers.com"}
+  ],
   "triggers": {"crons":["*/15 * * * *"]},
   "build": {"command":"node build.mjs"},
   "d1_databases": [{

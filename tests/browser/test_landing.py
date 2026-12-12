@@ -1,15 +1,58 @@
 from common import BASE, OUT  # sets up the Playwright path first
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 fails, errors = [], []
 def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + detail if detail else "")); fails.append(name) if not ok else None
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge")
+    phone=b.new_page(viewport={"width": 390, "height": 844}, reduced_motion="no-preference")
+    phone.goto(BASE + "/", wait_until="domcontentloaded")
+    assert not phone.locator("html.entering, .loading-ui").count()
+    expect(phone.locator("#landing-title")).to_be_in_viewport()
+    phone.wait_for_selector(".reel-playback")
+    x=phone.locator("a.reel").first.bounding_box()["x"]
+    phone.wait_for_function("x=>document.querySelector('a.reel').getBoundingClientRect().x>x+12",arg=x,timeout=5000)
+    assert phone.locator(".wall video:playing").count()<=1
+    phone.close()
     page = b.new_page(viewport={"width": 1400, "height": 900})
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto(BASE + "/"); page.wait_for_selector("#hero-sheet")
-    page.wait_for_timeout(500)
+    page.goto(BASE + "/?intro=1"); page.wait_for_selector("#hero-sheet")
+    page.wait_for_selector(".skip-intro")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".loading-ui", state="detached")
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    assert not page.locator("html.entering, .loading-ui").count()
+    expect(page.locator("#landing-title")).to_be_visible()
+    expect(page.locator(".hero-buttons a").first).to_be_in_viewport()
+    page.wait_for_selector(".reel-playback")
+    check("split hero and tool shortcuts",page.locator(".showcase .op-ribbon").count()==1 and page.locator(".quick-tools a").count()==4)
+    check("template stage beside headline",page.locator(".wall").bounding_box()["x"] >= page.locator("#landing-title").bounding_box()["x"]+page.locator("#landing-title").bounding_box()["width"])
+    check("one set of sixteen links", page.locator("a.reel[aria-label]").count() == 16)
+    def first_x():
+        return page.locator(".reel").first.bounding_box()["x"]
+    initial_x=first_x()
+    expect(page.locator(".reel-playback")).to_have_attribute("aria-label","Pause carousel")
+    page.wait_for_function("x=>document.querySelector('.reel').getBoundingClientRect().x>x+15",arg=initial_x,timeout=3000)
+    page.locator(".wall").hover()
+    initial_x=first_x()
+    page.wait_for_function("x=>document.querySelector('.reel').getBoundingClientRect().x>x+12",arg=initial_x,timeout=3000)
+    expect(page.locator(".showcase .reel-controls,.showcase .use-reel")).to_have_count(0)
+    assert "Folio" not in page.locator(".showcase").inner_text() and "Drag to explore" not in page.locator(".showcase").inner_text()
+    page.get_by_role("button", name="Pause carousel").click()
+    page.wait_for_function("document.querySelector('.reel-orbit').getAnimations()[0].playState==='paused' && !document.querySelector('.reel-orbit').getAnimations()[0].pending")
+    still_x=first_x()
+    page.wait_for_timeout(260)
+    assert abs(first_x()-still_x)<1
+    page.screenshot(path=str(OUT/"landing-hero.png"))
+    # A link with an href defaults to tabIndex=0, even before its first carousel turn.
+    card=page.locator('a.reel:not([tabindex="-1"])')
+    expect(card).to_have_count(1)
+    assert card.evaluate("link=>link.tabIndex===0")
+    chosen=card.get_attribute("href")
+    card.click()
+    check("opens the selected design", page.locator(".sample-dialog[open] a").get_attribute("href") == chosen)
+    page.keyboard.press("Escape")
     check("hero shows the exact title from the posting", page.locator("#hero-headline").inner_text() == "Senior Data Engineer (m/f/d)", page.locator("#hero-headline").inner_text())
     check("matched keywords highlighted", page.locator("#hero-bullets mark").count() >= 3)
     page.locator("#posting-editor summary").click()
@@ -56,16 +99,60 @@ with sync_playwright() as p:
     over = page.evaluate("() => { const s = document.getElementById('studio-sheet'); s.insertAdjacentHTML('beforeend', '<p>x</p>'.repeat(60)); document.getElementById('studio-size').dispatchEvent(new Event('input')); return 0; }")
     page.locator("[data-layout='split']").click()
     check("layout switch applies", page.locator("#studio-sheet").get_attribute("data-layout") == "split")
-    card = page.locator("#board .card").first; title = card.locator("b").inner_text()
-    card.locator("button[aria-label='Move right']").click()
-    check("tracker card moves", title in page.locator("[data-col='applied']").inner_text() or title in page.locator("[data-col='interview']").inner_text())
-    check("register links keep the auth query", page.locator("a.cta[href^='/register']").count() >= 4)
+    page.locator('.navbar .middle > a[href="#templates"]').click()
+    expect(page.locator("#gallery-title")).to_be_in_viewport()
+    page.wait_for_timeout(700)
+    gallery=page.locator(".design-wave a").first
+    initial_transform=gallery.evaluate("e=>e.style.transform")
+    page.wait_for_timeout(400)
+    assert gallery.evaluate("e=>e.style.transform")!=initial_transform
+    page.screenshot(path=str(OUT/"landing-wave.png"))
+    page.get_by_role("button", name="Pause gallery").click()
+    first=page.locator(".gallery-actions a").get_attribute("href")
+    page.get_by_role("button",name="Next design").click()
+    expect(page.locator(".gallery-actions a")).not_to_have_attribute("href",first)
+    page.locator(".gallery-actions a").click()
+    expect(page.locator(".sample-dialog[open] a")).to_have_attribute("href",page.locator(".gallery-actions a").get_attribute("href"))
+    page.keyboard.press("Escape")
+    check("register links keep the auth query", page.locator("a.cta").evaluate_all("""links=>links.filter(a=>new URL(a.href).pathname==='/register' && [location.origin,'https://app.oneplatformcareers.com'].includes(a.origin)).length""") >= 4)
     check("no page errors", not errors, "; ".join(errors[:2]))
     page.screenshot(path=str(OUT / "landing_full.png"), full_page=True)
-    m = b.new_page(viewport={"width": 390, "height": 844}); m.on("pageerror", lambda e: errors.append(str(e)))
+    m = b.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce"); m.on("pageerror", lambda e: errors.append(str(e)))
     m.goto(BASE + "/"); m.wait_for_selector("#hero-sheet"); m.wait_for_timeout(500)
+    check("template stage below phone headline",m.locator(".wall").bounding_box()["y"]>m.locator("#landing-title").bounding_box()["y"]+m.locator("#landing-title").bounding_box()["height"])
+    check("reduced motion skips the loader", m.locator(".loading-ui,video:playing").count() == 0)
+    # No key, mouse or touch input precedes this measurement.
+    expect(m.locator(".reel-playback")).to_have_attribute("aria-label","Pause carousel")
+    def mobile_x():
+        return m.locator(".reel").first.bounding_box()["x"]
+    x=mobile_x()
+    m.wait_for_function("x=>document.querySelector('.reel').getBoundingClientRect().x>x+16",arg=x,timeout=3000)
+    expect(m.locator(".wall video[src],video:playing")).to_have_count(0)
+    m.get_by_role("button",name="Pause carousel").click()
+    expect(m.get_by_role("button",name="Play carousel")).to_be_visible()
+    m.wait_for_timeout(200)
+    x=mobile_x()
+    m.wait_for_timeout(400)
+    assert abs(mobile_x()-x)<1
+    m.get_by_role("button",name="Play carousel").click()
+    m.wait_for_function("x=>document.querySelector('.reel').getBoundingClientRect().x>x+12",arg=x,timeout=3000)
+    print("PASS automatic reduced-motion glide, explicit pause and resume")
     w = m.evaluate("() => { scrollTo(200, 0); const x = scrollX; scrollTo(0, 0); return x; }")
     check("no sideways scrolling on a phone", w == 0, "scrollX=" + str(w))
     m.screenshot(path=str(OUT / "landing_mobile.png"), full_page=True)
+    m.locator(".navbar summary").click()
+    m.locator('.navbar details a[href="#templates"]').click()
+    expect(m.locator(".navbar details")).not_to_have_attribute("open","")
+    expect(m.locator("#gallery-title")).to_be_in_viewport()
+    expect(m.get_by_role("button",name="Pause gallery")).to_be_visible()
+    design=m.locator(".design-wave a").first
+    x=design.bounding_box()["x"]
+    m.wait_for_function("x=>document.querySelector('.design-wave a').getBoundingClientRect().x<x-5",arg=x,timeout=3000)
+    m.screenshot(path=str(OUT/"landing-wave-mobile.png"))
+    m.locator(".gallery-actions a").click()
+    expect(m.locator(".sample-dialog[open]")).to_be_visible()
+    m.keyboard.press("Escape")
     b.close()
 print("LANDING TEST PASSED" if not fails else "FAILURES: " + ", ".join(fails))
+
+assert not fails,fails

@@ -20,7 +20,7 @@ h1,h2,h3{letter-spacing:-.03em;line-height:1.08}
 header.top{position:sticky;top:0;z-index:40;backdrop-filter:saturate(1.4) blur(10px);background:#faf8f0d9;border-bottom:1px solid transparent;transition:border-color .2s}
 header.top.scrolled{border-color:var(--line)}
 header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:70px}
-.brand{font-size:21px;font-weight:800;letter-spacing:-.055em;text-decoration:none;display:flex;align-items:center;gap:3px;background:transparent}
+.brand{font-size:21px;font-weight:800;letter-spacing:-.055em;text-decoration:none;display:flex;align-items:center}
 .brand .op-symbol{color:#175443;flex:none;margin-right:0}
 .top nav{display:flex;align-items:center;gap:20px}.top nav a{font-weight:600;text-decoration:none;font-size:15px}.top nav .links a{opacity:.8}.top nav .links a:hover{opacity:1}
 .top nav .links{display:flex;gap:20px}
@@ -58,9 +58,9 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;g
 .paper-stack::after{content:"";position:absolute;top:-8px;right:13px;width:10px;height:30px;border:2px solid #aa864f;border-radius:8px;transform:rotate(12deg);box-shadow:inset 1px 0 #f4e3bf,1px 1px 1px #715c3430;pointer-events:none}
 #hero-sheet{--fs:12px;padding:clamp(18px,2.1vw,30px);border-radius:3px;border:1px solid #c4cfbb;background:#fffef9;box-shadow:0 6px 16px #28493823}
 #hero-sheet .who{margin-bottom:10px;padding-bottom:10px;border-bottom:1.5px solid var(--accent)}
-#hero-sheet .who h4{font-size:2.35em;text-transform:none;letter-spacing:-.04em;line-height:1.1}
+#hero-sheet .who h3{font-size:2.35em;text-transform:none;letter-spacing:-.04em;line-height:1.1}
 #hero-sheet .who .hl{font:650 1.05em/1.4 "Segoe UI",sans-serif}
-#hero-sheet h5{font:700 .8em/1.3 "Segoe UI",sans-serif;letter-spacing:.13em;color:#3d6350;border:0;margin:10px 0 4px}
+#hero-sheet h4{font:700 .8em/1.3 "Segoe UI",sans-serif;letter-spacing:.13em;color:#3d6350;border:0;margin:10px 0 4px}
 #hero-sheet li{margin-block:4px}
 #hero-sheet .role-line{flex-wrap:wrap;gap:2px 10px}
 #hero-sheet mark{background:#e2edbc;border-radius:2px}
@@ -105,12 +105,12 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;g
 /* Mini résumé sheet (shared by hero and layout studio) */
 .sheet{--accent:#1f5f5b;--fs:10.4px;background:var(--paper);color:#1f2a26;border-radius:6px;padding:20px 22px;font:var(--fs)/1.42 Georgia,serif;box-shadow:0 2px 0 #00000014,0 18px 40px #0000002e;position:relative;min-width:0;overflow:hidden}
 .sheet .who{text-align:center;margin-bottom:6px}
-.sheet .who h4{margin:0;font-size:1.9em;font-weight:normal;letter-spacing:.06em;text-transform:uppercase}
+.sheet .who h3{margin:0;line-height:1.42;font-size:1.9em;font-weight:normal;letter-spacing:.06em;text-transform:uppercase}
 .sheet .who .hl{color:var(--accent);font-size:1.12em;transition:color .3s}
 .sheet .who small{display:block;color:#56645e;font-size:.92em}
 .sheet[data-layout=left] .who{text-align:left}
 .sheet[data-layout=split] .who{display:grid;grid-template-columns:1.3fr 1fr;text-align:left;align-items:end;gap:10px}.sheet[data-layout=split] .who small{text-align:right}
-.sheet h5{margin:9px 0 4px;font-size:1.02em;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid #b9c4bd;color:#22302b}
+.sheet h4{margin:9px 0 4px;font-size:1.02em;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid #b9c4bd;color:#22302b}
 .sheet p{margin:0 0 3px}.sheet ul{margin:0;padding-left:1.15em}.sheet li{margin:0 0 2px;will-change:transform}
 .sheet mark{background:linear-gradient(transparent 55%,#d6fa94 55%);color:inherit;padding:0 1px;transition:background .3s}
 .sheet .role-line{display:flex;justify-content:space-between;gap:8px}.sheet .role-line em{color:#56645e}
@@ -120,7 +120,9 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 .block-head{max-width:760px;margin-bottom:34px}
 .block-head h2{font:normal clamp(34px,4.4vw,58px)/1.03 Georgia,serif;letter-spacing:-.045em;margin:12px 0 14px}
 .block-head p{color:var(--muted);font-size:18px;margin:0;max-width:60ch}
-.reveal{opacity:0;transform:translateY(24px);transition:opacity .7s,transform .7s cubic-bezier(.2,.8,.2,1)}.reveal.in{opacity:1;transform:none}
+/* Keep the copy readable before the observer runs, including without JavaScript. */
+.reveal.in{animation:section-arrive .7s cubic-bezier(.2,.8,.2,1)}
+@keyframes section-arrive{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
 /* ATS lab */
 .lab{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,48px);background:#fff;border:1px solid var(--line);border-radius:26px;padding:clamp(20px,3.5vw,40px)}
 .toggles{display:grid;gap:10px}
@@ -172,21 +174,13 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 .flow-steps{position:relative;padding-left:34px}
 .flow-steps::before{content:"";position:absolute;left:11px;top:8px;bottom:8px;width:2px;background:var(--line)}
 .flow-steps .line{position:absolute;left:11px;top:8px;width:2px;height:0;background:var(--deep2);transition:height .3s}
-.step{position:relative;padding:22px 0 48px;opacity:.45;transition:opacity .3s}
-.step.on{opacity:1}
+.step{position:relative;padding:22px 0 48px}
+.step p a{display:block;width:fit-content;margin-top:.5em}
+.step p a,.feature h3 a{text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}
+.step p a:hover,.feature h3 a:hover{text-decoration-thickness:2px}
 .step::before{content:attr(data-n);position:absolute;left:-34px;top:20px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:800;transition:all .3s}
 .step.on::before{background:var(--deep2);border-color:var(--deep2);color:#fff}
 .step h3{font:normal 28px/1.1 Georgia,serif;margin:0 0 8px}.step p{color:var(--muted);margin:0;max-width:52ch}
-/* Tracker */
-.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-.col{background:#eef2ea;border-radius:18px;padding:12px;min-height:220px;transition:background .2s,outline-color .2s;outline:2px dashed transparent}
-.col.drop{background:#e2ecd7;outline-color:#7fa385}
-.col h3{display:flex;justify-content:space-between;font-size:14px;margin:4px 4px 10px;letter-spacing:0;text-transform:uppercase}
-.col h3 span{background:#fff;border-radius:999px;padding:0 8px;font-size:12px}
-.card{background:#fff;border-radius:12px;padding:11px 12px;margin-bottom:8px;box-shadow:0 1px 3px #0001;cursor:grab;transition:transform .2s,box-shadow .2s;user-select:none}
-.card:active{cursor:grabbing}.card.dragging{opacity:.5;transform:rotate(2deg)}
-.card b{display:block;font-size:14px}.card small{color:var(--muted)}.card .moves{display:flex;gap:4px;margin-top:6px}
-.card .moves button{border:1px solid var(--line);background:#fff;border-radius:8px;font-size:12px;padding:2px 8px}
 /* Features */
 .features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .feature{position:relative;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:20px;padding:24px;transition:transform .25s}
@@ -215,9 +209,9 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 .company-footer h2{margin:0 0 12px;font:normal 26px/1.2 Georgia,serif}.company-footer p{max-width:56ch;margin:0 0 18px;color:var(--muted)}
 .company-footer address{display:grid;gap:9px;font-style:normal}.company-footer address a{overflow-wrap:anywhere}
 /* ---------- Responsive ---------- */
-@media(max-width:1020px){.lab,.morph,.studio,.flow{grid-template-columns:1fr}.controls,.flow-sticky{position:static}.features{grid-template-columns:repeat(2,minmax(0,1fr))}.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1020px){.lab,.morph,.studio,.flow{grid-template-columns:1fr}.controls,.flow-sticky{position:static}.features{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.top nav .links{display:none}.features,.plans,.final,.company-footer{grid-template-columns:1fr}.bar{grid-template-columns:110px 1fr 44px}.gauge-top .big{font-size:64px}.hero h1 em{white-space:normal}}
-@media(max-width:460px){.board{grid-template-columns:1fr}}
+
 @media screen and (max-width:640px){
   header.top .wrap{min-height:48px;padding-inline:12px;gap:8px}
   .top .brand .op-symbol{width:27px;height:30px}
@@ -236,45 +230,83 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 @media(max-width:760px){.site-footer .footer-columns{grid-template-columns:1fr}.site-footer section+section{padding-top:20px;border-top:1px solid #486b60}}
 .visitor-tools{position:relative}.visitor-tools summary{cursor:pointer;font-size:15px;font-weight:650;list-style:none;padding:.55rem .25rem}.visitor-tools summary::-webkit-details-marker{display:none}.visitor-tools summary::after{content:"▾";margin-left:.3em}
 .visitor-tools>div{position:absolute;top:100%;right:0;min-width:190px;padding:6px;display:grid;border:1px solid #c8d3c7;border-radius:12px;background:#fffef9;box-shadow:0 12px 26px #173a3020}.visitor-tools:not([open])>div{display:none}.visitor-tools>div a{padding:.6em .8em;border-radius:7px}.visitor-tools>div a:is(:hover,:focus-visible){background:#e5efde}
-@media(max-width:640px){
-  header.top .wrap{position:relative;flex-wrap:wrap}
-  .top nav{margin-inline-start:auto;gap:7px}
-  .visitor-tools{position:static}
-  .visitor-tools>div{inset-inline:12px;min-width:0;max-height:calc(100dvh - 105px);overflow-y:auto;overscroll-behavior:contain}
-}
-@media(max-width:350px){
-  header.top .wrap{padding-inline:10px}
-  .top nav{gap:4px}
-  .top .brand .op-wordmark{font-size:18px}
-  .top nav .cta{padding-inline:9px}
-}
+@media(max-width:580px){.top nav{gap:7px}.visitor-tools>div{right:-55px}.top .wrap{flex-wrap:wrap}}
 #tailored-example{scroll-margin-top:6rem}
 :where(a,button,summary,input):focus-visible{outline:3px solid #ae7612;outline-offset:3px}
 @media(max-width:640px){
   :where(a,button,summary){min-width:44px;min-height:44px}
   :where(a,summary){display:inline-flex;align-items:center}
 }
-</style></head>
+</style>
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/cv-assets/inter.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/cv-assets/instrument.woff2">
+<link rel="stylesheet" href="/cv-assets/reel-wall.css">
+<noscript><style>
+  main .hero,#lab,#bullets,#studio,.flow-sticky,.gallery-head p{display:none}
+  .flow{display:block}.flow .step{opacity:1;min-height:auto;padding-block:22px}
+  .static-templates{display:flex;justify-content:center;gap:3%;margin-block:24px}
+  .static-templates img{width:29%;height:auto;box-shadow:0 6px 24px #0001}
+</style></noscript>
+<script>
+if (new URLSearchParams(location.search).get("intro")==="1" && !matchMedia("(prefers-reduced-motion: reduce)").matches && !location.hash) {
+  document.documentElement.classList.add("entering");
+  setTimeout(()=>{if(!document.querySelector(".ring")) document.documentElement.classList.remove("entering");},5000);
+}
+</script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top" id="top"><div class="wrap">
-  <a class="brand" href="/">__BRAND_MARK__<span class="op-wordmark"><span>One Platform</span><small>for job application</small></span></a>
-  <nav aria-label="Visitor navigation">
-    <details class="visitor-tools"><summary>Tools</summary><div>
-      <a href="/enhance-cv">Enhance CV</a><a href="/cover-letter">Cover Letter</a><a href="/resume-builder">Write a résumé from scratch</a><a href="/jobs">Job Search</a>
-    </div></details>
-    <span class="links"><a href="#lab">ATS check</a><a href="#studio">Layouts</a><a href="#tracker">Tracker</a><a href="#plans">Plans</a></span>
-    <a href="/login__AUTH_QUERY__">Log in</a><a class="cta dark" href="/register__AUTH_QUERY__">Start free</a>
+  <a class="site-logo" href="/">__BRAND_MARK__<span class="brand-lines"><span>One Platform</span><small>For job applications</small></span></a>
+  <nav class="navbar" aria-label="Visitor navigation">
+    <div class="middle">
+      <details><summary>Tools</summary><div>
+        <a href="/tools/ats-checker">ATS Check</a><a href="/jobs">AI Job Search</a>
+        <a href="/enhance-cv">Enhance CV</a><a href="/cover-letter">Cover Letter</a>
+        <a href="/resume-builder">Résumé builder</a><a href="/tools/interview-prep">Interview prep</a><a href="/applications">Applications</a>
+        <a class="small-nav" href="#templates">Templates</a>
+        <a class="small-nav" href="#tailored-example">How it works</a>
+        <a class="small-nav" href="#plans">Pricing</a>
+      </div></details>
+      <a href="#templates">Templates</a><a href="#tailored-example">How it works</a><a href="#plans">Pricing</a>
+    </div>
+    <a href="/login__AUTH_QUERY__">Log in</a><a class="cta start" href="/register__AUTH_QUERY__">Get started <span aria-hidden="true">↗</span></a>
   </nav></div><div class="progress" id="progress" aria-hidden="true"></div>
 </header>
-
+<section class="showcase" aria-labelledby="landing-title">
+  <div class="showcase-text">
+    <div class="studio-label"><span aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> AI career studio</div>
+    <h1 id="landing-title">A résumé for <em>every role.</em></h1>
+    <p>Use One Platform to find jobs, tailor your résumé to a posting, check your ATS score and draft a cover letter.</p>
+    <div class="hero-buttons">
+      <a href="/register?next=%2Fresume-builder" class="cta">Build my résumé <span class="north" aria-hidden="true">↗</span></a>
+      <a class="check cta" href="/register?next=%2Fats-checker"><i aria-hidden="true"></i>Check ATS score</a>
+    </div>
+    <span class="hero-note">3 free ATS checks</span>
+  </div>
+  <div id="reel-root">
+    <a class="wall first-cover" href="/resume-builder" aria-label="View résumé templates in the builder">
+      <div class="camera"><div class="ring" style="--size:2.3">
+        <div class="reel" style="--pose:translate3d(0,0,-1800px)">
+          <img src="/cv-assets/reel-0.jpg" width="486" height="864" fetchpriority="high" alt="">
+        </div>
+      </div></div>
+    </a>
+  </div>
+</section>
+<script type="module" src="/cv-assets/reel-wall.js"></script>
+<nav class="quick-tools" aria-label="Explore One Platform tools">
+  <a href="/tools/ats-checker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8l-5-5v5h5M8 14l3 3 5-6"/></svg>ATS Check</a>
+  <a href="/jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6"/></svg>AI Job Search</a>
+  <a href="/enhance-cv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-9-9 6 0 9-3 9-9ZM19 2v6m-3-3h6"/></svg>Enhance CV</a>
+  <a href="/cover-letter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg>Cover Letter</a>
+</nav>
 <main id="main" class="wrap">
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero-grid">
     <div class="hero-copy">
       <p class="hero-kicker">Résumé studio</p>
-      <h1 id="hero-title">Give recruiters <em>a reason to <span>call.</span></em></h1>
-      <p class="lead">You’ve done work worth talking about. Bring your résumé and a job posting, and put the projects, skills, and results that fit the role right where a recruiter will see them.</p>
+      <h2 id="hero-title">Tailor your résumé to a job description.</h2>
+      <p class="lead">Choose a role and compare the original résumé with the tailored version. See which projects move up when the job calls for data pipelines or product experiments.</p>
       <div class="actions">
         <a class="cta" href="/register?next=%2Fats-checker">Check my résumé free <span aria-hidden="true">→</span></a>
         <a class="text" href="#tailored-example">See a tailored example</a>
@@ -296,13 +328,13 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
       </div></div>
       <div class="preview-desk"><div class="paper-stack">
         <article class="sheet" id="hero-sheet" data-layout="left" data-compact="true" aria-label="Sample résumé">
-          <div class="who"><div><h4>Alex Morgan</h4><div class="hl" id="hero-headline">Senior Data Engineer (m/f/d)</div></div><small>Berlin · alex@example.com · LinkedIn</small></div>
-          <h5>Summary</h5><p id="hero-summary">Builds streaming pipelines and reporting tools for retail teams.</p>
-          <h5>Experience</h5>
+          <div class="who"><div><h3>Alex Morgan</h3><div class="hl" id="hero-headline">Senior Data Engineer (m/f/d)</div></div><small>Berlin · alex@example.com · LinkedIn</small></div>
+          <h4>Summary</h4><p id="hero-summary">Builds streaming pipelines and reporting tools for retail teams.</p>
+          <h4>Experience</h4>
           <div class="role-line"><b>Data &amp; Analytics Engineer · Northbridge Market</b><em>2021 – Present</em></div>
           <ul id="hero-bullets"></ul>
           <button type="button" class="sheet-toggle" id="toggle-bullets" aria-expanded="false" aria-controls="hero-bullets">Show all 6 bullets</button>
-          <h5>Skills</h5><p id="hero-skills">Python, SQL, Kafka, Spark</p>
+          <h4>Skills</h4><p id="hero-skills">Python, SQL, Kafka, Spark</p>
         </article>
       </div></div>
       <div class="demo-controls">
@@ -322,13 +354,13 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 </section>
 <!-- ===================== ATS lab ===================== -->
 <section class="block" id="lab" aria-labelledby="lab-title">
-  <div class="block-head reveal"><span class="eyebrow">ATS score lab</span><h2 id="lab-title">What does the job ask for?</h2><p>Try six checks for wording and layout on this sample résumé. The score is One Platform’s own estimate. In the app, “Optimize to my target” applies the ones your own CV supports.</p></div>
+  <div class="block-head reveal"><span class="eyebrow">ATS score lab</span><h2 id="lab-title">How do edits affect your ATS score?</h2><p>Employers use applicant tracking systems (ATS) to manage applications. Try five edits on this sample résumé and see how each changes One Platform’s estimate of the match.</p></div>
   <div class="lab reveal">
     <div class="toggles" role="group" aria-label="Fixes to apply">
-      <label class="toggle"><input type="checkbox" data-fix="title"><span class="sw"></span><span><b>Use the posting's exact job title</b><small>“Senior Data Engineer (m/f/d)”, not a shortened guess.</small></span></label>
+      <label class="toggle"><input type="checkbox" data-fix="title"><span class="sw"></span><span><b>Name the target role in your headline</b><small>Keep your actual job titles in the experience section.</small></span></label>
       <label class="toggle"><input type="checkbox" data-fix="keywords"><span class="sw"></span><span><b>Add job keywords your CV already proves</b><small>Skills from your original CV that the posting asks for.</small></span></label>
       <label class="toggle"><input type="checkbox" data-fix="numbers"><span class="sw"></span><span><b>Put numbers in your bullets</b><small>“used by 40 managers”, “cut runtime by 30%”.</small></span></label>
-      <label class="toggle"><input type="checkbox" data-fix="layout"><span class="sw"></span><span><b>Single column, standard headings</b><small>Columns and creative headings confuse parsers.</small></span></label>
+      <label class="toggle"><input type="checkbox" data-fix="layout"><span class="sw"></span><span><b>Single column, standard headings</b><small>Make the reading order and section names clear.</small></span></label>
       <label class="toggle"><input type="checkbox" data-fix="openers"><span class="sw"></span><span><b>Replace weak openers</b><small>“Responsible for…” becomes what you actually did.</small></span></label>
     </div>
     <div class="gauge" aria-live="polite">
@@ -342,7 +374,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 
 <!-- ===================== Bullet morph ===================== -->
 <section class="block" id="bullets" aria-labelledby="morph-title">
-  <div class="block-head reveal"><span class="eyebrow">One bullet, three moves</span><h2 id="morph-title">Edit one experience bullet.</h2><p>Drag the slider. Each step is something the app does with you: match the job's words, add your real result, then tighten it. The AI suggests, you accept or keep your original.</p></div>
+  <div class="block-head reveal"><span class="eyebrow">One bullet, three moves</span><h2 id="morph-title">Write a stronger résumé bullet.</h2><p>Move the slider to compare the original line with a rewrite. Notice how naming the tool and describing the result gives a recruiter more to go on.</p></div>
   <div class="morph reveal">
     <div class="morph-side">
       <div class="pick" role="group" aria-label="Example bullet">
@@ -352,7 +384,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
       </div>
       <label for="morph-number" id="morph-q">How many people used the dashboards?</label>
       <input type="text" id="morph-number" maxlength="40" value="40 finance managers">
-      <p class="note">Your answer goes straight into step 2. The app asks questions like this for every bullet without a number, and only uses what you type.</p>
+      <p class="note">Try a different result in this example. In your own résumé, only use numbers you can explain in an interview.</p>
     </div>
     <div class="morph-card">
       <span class="eyebrow" style="color:#d6fa94" id="morph-step-name">Original</span>
@@ -365,7 +397,7 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 
 <!-- ===================== Layout studio ===================== -->
 <section class="block" id="studio" aria-labelledby="studio-title">
-  <div class="block-head reveal"><span class="eyebrow">Layout studio</span><h2 id="studio-title">Three clean layouts. One page or two, never three.</h2><p>Change the header, colour and type size and the page refits live. The builder fills a two-page résumé to at least one and a half pages, and trims the least relevant detail before it would spill onto a third.</p></div>
+  <div class="block-head reveal"><span class="eyebrow">Layout studio</span><h2 id="studio-title">Compare three résumé layouts.</h2><p>Switch the header, adjust the type size and add another role. Check how much space your experience takes before choosing a one-page or two-page résumé.</p></div>
   <div class="studio reveal">
     <div class="controls">
       <div><span class="control-label">Header</span><div class="seg" role="group" aria-label="Header layout">
@@ -386,40 +418,43 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 
 <!-- ===================== Workflow ===================== -->
 <section class="block" id="flow" aria-labelledby="flow-title">
-  <div class="block-head reveal"><span class="eyebrow">How it works</span><h2 id="flow-title">From job link to sent application in five steps.</h2></div>
+  <div class="block-head reveal"><span class="eyebrow">How it works</span><h2 id="flow-title">From job posting to application in five steps.</h2></div>
   <div class="flow">
     <div class="flow-sticky"><div class="flow-visual" aria-live="polite"><div><div class="icon" id="flow-icon">🔗</div><h3 id="flow-h">Paste</h3><p id="flow-p">A job link or the posting text.</p></div></div></div>
     <div class="flow-steps" id="flow-steps"><span class="line" id="flow-line"></span>
-      <div class="step" data-n="1" data-icon="🔗" data-h="Paste" data-p="A job link or the posting text."><h3>Paste the job</h3><p>Drop in a link from a job board or paste the posting. The title, company and location are read for you, including LinkedIn-style posts that hide the title in the first sentence.</p></div>
-      <div class="step" data-n="2" data-icon="🧵" data-h="Tailor" data-p="Your CV, rearranged for this job."><h3>Tailor from your CV, or an earlier résumé</h3><p>Upload any CV format, or start from a résumé you already tailored. Your edits are kept; the most relevant bullets and skills move up and the headline becomes the exact job title.</p></div>
-      <div class="step" data-n="3" data-icon="🎯" data-h="Check" data-p="Six ATS checks and a target you set."><h3>Check and raise the score</h3><p>Set a target, apply the fixes your CV supports, review AI rewrites one by one and add the numbers only you know.</p></div>
-      <div class="step" data-n="4" data-icon="📄" data-h="Export" data-p="PDF and Word, one or two pages."><h3>Export, plus a cover letter</h3><p>Print a clean PDF with no browser headers, download a Word file for portals that want .docx, and write a cover letter from the same project in one click.</p></div>
-      <div class="step" data-n="5" data-icon="📌" data-h="Track" data-p="Every application, its status and date."><h3>Track every application</h3><p>Each job is its own project with the exact résumé you sent. Mark it applied, interview, offer or rejected, and open the right version when the recruiter calls.</p></div>
+      <div class="step" data-n="1" data-icon="🔗" data-h="Paste" data-p="A job link or the posting text."><h3>Start with a job posting</h3><p>Paste a job link or the full description. Check the title, employer and location before you start writing.</p></div>
+      <div class="step" data-n="2" data-icon="🧵" data-h="Tailor" data-p="Your CV, rearranged for this job."><h3>Choose your strongest examples</h3><p>Upload your CV or open a saved résumé. Lead with work that shows you can handle the role’s main responsibilities. <a href="/guides/tailor-resume">How to tailor a résumé</a></p></div>
+      <div class="step" data-n="3" data-icon="🎯" data-h="Check" data-p="Review the match against your target."><h3>Check your ATS match</h3><p>Compare the posting’s keywords with your experience. Review each suggested rewrite and keep the details you can back up. <a href="/guides/ats-resume">How to read an ATS score</a></p></div>
+      <div class="step" data-n="4" data-icon="📄" data-h="Export" data-p="PDF and Word, one or two pages."><h3>Write a cover letter and export</h3><p>Choose one relevant achievement and explain what it means for this employer. With Pro, download your documents as PDF or Word files. <a href="/guides/cover-letter">How to write a cover letter</a></p></div>
+      <div class="step" data-n="5" data-icon="📌" data-h="Track" data-p="Every application, its status and date."><h3>Track your applications</h3><p>Submit through the employer’s application process, then update the status in One Platform. Reopen the posting and your saved documents when you prepare for an interview.</p></div>
     </div>
   </div>
 </section>
 
-<!-- ===================== Tracker ===================== -->
-<section class="block" id="tracker" aria-labelledby="tracker-title">
-  <div class="block-head reveal"><span class="eyebrow">Application tracker</span><h2 id="tracker-title">Your search, at a glance.</h2><p>Drag a card, or use its arrows. In the app, every card opens the résumé and posting you used for that job.</p></div>
-  <div class="board reveal" id="board">
-    <div class="col" data-col="saved"><h3>Tailored <span>0</span></h3></div>
-    <div class="col" data-col="applied"><h3>Applied <span>0</span></h3></div>
-    <div class="col" data-col="interview"><h3>Interview <span>0</span></h3></div>
-    <div class="col" data-col="offer"><h3>Offer <span>0</span></h3></div>
+<section class="block" id="templates" aria-labelledby="gallery-title" tabindex="-1">
+  <div class="gallery-head">
+    <span>Résumé templates</span>
+    <h2 id="gallery-title">Find your <em>style.</em></h2>
+    <p>Drag through the designs. Open any résumé for a closer look.</p>
   </div>
+  <div id="template-gallery"></div>
+  <noscript><div class="static-templates">
+    <img src="/cv-assets/reel-1.jpg" width="486" height="864" loading="lazy" alt="Sample résumé layout">
+    <img src="/cv-assets/reel-2.jpg" width="486" height="864" loading="lazy" alt="Second résumé layout">
+    <img src="/cv-assets/reel-3.jpg" width="486" height="864" loading="lazy" alt="Third résumé layout">
+  </div><a class="cta" href="/resume-builder">Explore the résumé builder</a></noscript>
 </section>
 
 <!-- ===================== Features ===================== -->
 <section class="block" aria-labelledby="features-title">
-  <div class="block-head reveal"><span class="eyebrow">Everything in one workspace</span><h2 id="features-title">Inside the workspace</h2></div>
+  <div class="block-head reveal"><span class="eyebrow">One Platform tools</span><h2 id="features-title">What are you working on?</h2></div>
   <div class="features">
-    <article class="feature reveal"><div class="glyph">⌘</div><h3>Any CV format in</h3><p>PDF, Word or pasted text, including two-column and icon-heavy CVs. Check the extracted text before you build.</p></article>
-    <article class="feature reveal"><div class="glyph">≡</div><h3>Exact job titles</h3><p>Seniority, specialisation and tags like “(m/f/d)” stay as the employer wrote them.</p></article>
-    <article class="feature reveal"><div class="glyph">✦</div><h3>AI that asks first</h3><p>Rewrites arrive as before-and-after suggestions. Anything that adds facts you never wrote is thrown out.</p></article>
-    <article class="feature reveal"><div class="glyph">⟲</div><h3>Reuse, don't restart</h3><p>Point an earlier résumé at a new posting. It becomes a new project; the original stays as it was.</p></article>
-    <article class="feature reveal"><div class="glyph">⇩</div><h3>PDF and Word</h3><p>One- or two-page PDFs without browser headers, and single-column .docx files that parsers read cleanly.</p></article>
-    <article class="feature reveal"><div class="glyph">✉</div><h3>Cover letter in one click</h3><p>Written from the same résumé and posting, addressed to the company it names, kept to one page.</p></article>
+    <article class="feature reveal"><div class="glyph" aria-hidden="true">✓</div><h3><a href="/tools/ats-checker">Free ATS checker</a></h3><p>Compare your résumé with a job description. See which keywords match and which sections need attention.</p></article>
+    <article class="feature reveal"><div class="glyph" aria-hidden="true">⌕</div><h3><a href="/jobs">AI job search</a></h3><p>Search by job title or use your CV to find roles. Filter by location, experience level and posting date.</p></article>
+    <article class="feature reveal"><div class="glyph" aria-hidden="true">✦</div><h3><a href="/enhance-cv">Enhance CV</a></h3><p>Adapt an existing résumé to a new role. Compare suggested edits with your original wording, section by section.</p></article>
+    <article class="feature reveal"><div class="glyph" aria-hidden="true">✉</div><h3><a href="/cover-letter">Cover letter builder</a></h3><p>Draft a letter from your résumé and the posting. Rewrite individual paragraphs while keeping the rest of the letter.</p></article>
+    <article class="feature reveal"><div class="glyph" aria-hidden="true">≡</div><h3><a href="/resume-builder">Résumé builder</a></h3><p>Start from scratch, add experience and education, then preview your résumé in different templates.</p></article>
+    <article class="feature reveal"><div class="glyph" aria-hidden="true">?</div><h3><a href="/tools/interview-prep">Interview prep</a></h3><p>Practise questions for the role. Use a project from your résumé to describe the situation, task, action and result.</p></article>
   </div>
 </section>
 
@@ -432,29 +467,29 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 
 <!-- ===================== FAQ ===================== -->
 <section class="block faq" id="faq" aria-labelledby="faq-title">
-  <div class="block-head reveal"><span class="eyebrow">Questions</span><h2 id="faq-title">Before you start</h2></div>
-  <details><summary>Will it make things up to match the job?</summary><p>No. Tailoring reorders and rewords what is already in your CV. Job keywords are only added when your original CV supports them, AI rewrites that add numbers or details you never wrote are discarded, and every AI change waits for your approval.</p></details>
-  <details><summary>What if the job link needs a login?</summary><p>Open the posting in your browser and paste the title, responsibilities and requirements into the job description. The title is detected either way, and you can always type it yourself.</p></details>
-  <details><summary>How is the ATS score worked out?</summary><p>Six weighted checks: job keywords (40), job title (10), standard sections (15), contact details and layout (15), achievement bullets (12) and length (8). You set a target and the optimizer applies the fixes your CV supports until it gets there.</p></details>
-  <details><summary>Can I keep a different résumé for each application?</summary><p>Yes. Every job you build or tailor for becomes its own project with its résumé, posting and status. Rebuilding for the same job updates that project instead of making copies.</p></details>
-  <details><summary>Which files can I upload and download?</summary><p>Upload a text-based PDF, a Word document or plain text up to 5 MB. Download a PDF through your browser's print dialog, or a Word (.docx) file.</p></details>
-  <details><summary>What do I get on the free plan?</summary><p>You can check your ATS score three times. A prepaid Pro pass gives you access to the résumé tools, cover letters, job search and interview prep.</p></details>
+  <div class="block-head reveal"><span class="eyebrow">Before you start</span><h2 id="faq-title">Frequently asked questions</h2></div>
+  <details><summary>What can I do for free?</summary><p>A free account includes three ATS checks and one tailored résumé preview. No payment card is required. You need a prepaid Pro pass to download your documents.</p></details>
+  <details><summary>What does my ATS score mean?</summary><p>One Platform estimates how closely your résumé matches a particular posting. The score considers job keywords, the job title, standard sections, contact details and layout, achievement bullets and length. Employers use their own screening criteria, so a high score cannot guarantee an interview.</p></details>
+  <details><summary>Should I add every missing keyword?</summary><p>Only add terms that describe your experience. If a job asks for SQL and you used it to build a report, explain what you queried and who used the report. Leave out tools you haven’t used, even if your score stays below your target.</p></details>
+  <details><summary>Which CV files can I upload?</summary><p>Upload a text-based PDF, a Word document (.docx) or a plain text file, or paste your CV. If you can’t select the text in a scanned PDF, use optical character recognition (OCR) first. Check the imported names, dates and job titles before tailoring.</p></details>
+  <details><summary>What if the job link needs a login?</summary><p>Open the listing in your browser and copy the job title, employer, responsibilities and requirements. Paste them into the job description field and check the title before building your résumé.</p></details>
+  <details><summary>Can I keep a different résumé for each application?</summary><p>Yes. Save a separate project for each job so you can find the posting, résumé and cover letter together. Update the application status after you submit and when you hear back.</p></details>
 </section>
 
 <section class="final reveal" aria-labelledby="final-title">
   <h2 id="final-title">Your next application, <span class="typed" id="typed">tailored</span></h2>
-  <div><p style="margin:0 0 16px;font-size:18px">It takes about two minutes to tailor your first résumé.</p><a class="cta dark magnetic" href="/register__AUTH_QUERY__">Start free →</a></div>
+  <div><p style="margin:0 0 16px;font-size:18px">Start with your CV and a job description.</p><a class="cta dark magnetic" href="/register__AUTH_QUERY__">Start free →</a></div>
 </section>
 </main>
 
 <footer class="site-footer"><div class="wrap">
 <div class="footer-columns">
-<section><h2>One Platform</h2>
+<section><h2 class="footer-brand">__BRAND_MARK__<span class="brand-lines"><span>One Platform</span><small>For job applications</small></span></h2>
 <p>Built in Berlin for people applying for jobs around the world. Keep the posting, the résumé you sent and your cover letter together, so you can find them again when a recruiter calls.</p>
 <a href="/login__AUTH_QUERY__">Sign in to your workspace &rarr;</a></section>
 <section><h3>Explore</h3><ul>
 <li><a href="#studio">Try the résumé layouts</a></li><li><a href="#lab">Check a sample résumé</a></li>
-<li><a href="#tracker">See the application tracker</a></li><li><a href="#faq">Common questions</a></li></ul></section>
+<li><a href="#templates">Browse résumé templates</a></li><li><a href="#faq">Common questions</a></li></ul></section>
 <section><h3>Contact support</h3><p>Need help with your account, billing, or a job listing? <a href="/support">Write to our support team</a>.</p>
 <address><a href="mailto:support@oneplatformcareers.com">support@oneplatformcareers.com</a>
 </address></section>
@@ -463,6 +498,9 @@ section.block{padding:clamp(64px,9vw,120px) 0 0}
 <script>
 (() => {
 const $ = id => document.getElementById(id);
+const tools = document.querySelector(".navbar details");
+document.addEventListener("click", event=>{if(!tools.contains(event.target) || event.target.closest("a")) tools.open=false;});
+document.addEventListener("keydown",event=>{if(event.key==="Escape" && tools.open){tools.open=false;tools.querySelector("summary").focus();}});
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
@@ -671,10 +709,10 @@ function studio() {
   $("studio-more-v").textContent = count;
   const size = +$("studio-size").value;
   $("studio-size-v").textContent = size + " pt";
-  sheet.innerHTML = '<div class="who"><div><h4>Alex Morgan</h4><div class="hl">Senior Data Engineer (m/f/d)</div></div><small>Berlin · alex@example.com · +49 30 1234567</small></div>' +
-    '<h5>Summary</h5><p>I am Alex Morgan, a data engineer with five years of experience in Kafka, Spark, dbt and Airflow, building pipelines teams rely on every day.</p>' +
-    "<h5>Experience</h5>" + ROLES.slice(0, count).map(([r, d, bs]) => '<div class="role-line"><b>' + r + "</b><em>" + d + "</em></div><ul>" + bs.map(b => "<li>" + esc(b) + "</li>").join("") + "</ul>").join("") +
-    "<h5>Education</h5><p><b>M.Sc. Computer Science</b>, TU Berlin · 2019</p><h5>Skills</h5><p>" + SKILLS.slice(0, 14).join(", ") + "</p>";
+  sheet.innerHTML = '<div class="who"><div><h3>Alex Morgan</h3><div class="hl">Senior Data Engineer (m/f/d)</div></div><small>Berlin · alex@example.com · +49 30 1234567</small></div>' +
+    '<h4>Summary</h4><p>I am Alex Morgan, a data engineer with five years of experience in Kafka, Spark, dbt and Airflow, building pipelines teams rely on every day.</p>' +
+    "<h4>Experience</h4>" + ROLES.slice(0, count).map(([r, d, bs]) => '<div class="role-line"><b>' + r + "</b><em>" + d + "</em></div><ul>" + bs.map(b => "<li>" + esc(b) + "</li>").join("") + "</ul>").join("") +
+    "<h4>Education</h4><p><b>M.Sc. Computer Science</b>, TU Berlin · 2019</p><h4>Skills</h4><p>" + SKILLS.slice(0, 14).join(", ") + "</p>";
   const frame = $("page-frame");
   sheet.style.setProperty("--fs", (size * frame.clientWidth / 794 * 96 / 72).toFixed(2) + "px");
   const fill = sheet.scrollHeight / frame.clientHeight;
@@ -713,29 +751,9 @@ function flow() {
   $("flow-line").style.height = Math.max(0, Math.min(box.height - 16, mid - box.top)) + "px";
 }
 
-/* ---------- Tracker ---------- */
-const CARDS = [["Senior Data Engineer (m/f/d)", "Acme GmbH · Berlin", "applied"], ["Product Analyst – Growth", "Northwind · Remote", "interview"],
-  ["BI Developer", "Kestrel · Munich", "saved"], ["Analytics Engineer", "Lumen · Hamburg", "applied"], ["Data Analyst", "Fable · Bengaluru", "saved"]];
-const COLS = ["saved", "applied", "interview", "offer"];
-function moveCard(card, col) { document.querySelector('[data-col="' + col + '"]').append(card); counts(); }
-function counts() { document.querySelectorAll(".col").forEach(c => c.querySelector("h3 span").textContent = c.querySelectorAll(".card").length); }
-CARDS.forEach(([t, c, col], i) => {
-  const card = document.createElement("div");
-  card.className = "card"; card.draggable = true; card.id = "card" + i;
-  card.innerHTML = "<b>" + esc(t) + "</b><small>" + esc(c) + '</small><div class="moves"><button type="button" aria-label="Move left">←</button><button type="button" aria-label="Move right">→</button></div>';
-  const [left, right] = card.querySelectorAll("button");
-  const shift = d => { const at = COLS.indexOf(card.parentElement.dataset.col); const to = COLS[Math.max(0, Math.min(3, at + d))]; moveCard(card, to); card.querySelector("button").focus(); };
-  left.onclick = () => shift(-1); right.onclick = () => shift(1);
-  card.addEventListener("dragstart", e => { card.classList.add("dragging"); e.dataTransfer.setData("text/plain", card.id); });
-  card.addEventListener("dragend", () => card.classList.remove("dragging"));
-  document.querySelector('[data-col="' + col + '"]').append(card);
+document.querySelector(".navbar details").addEventListener("click", event=>{
+  if(event.target.closest("a")) event.currentTarget.open=false;
 });
-document.querySelectorAll(".col").forEach(col => {
-  col.addEventListener("dragover", e => { e.preventDefault(); col.classList.add("drop"); });
-  col.addEventListener("dragleave", () => col.classList.remove("drop"));
-  col.addEventListener("drop", e => { e.preventDefault(); col.classList.remove("drop"); const card = $(e.dataTransfer.getData("text/plain")); if (card) moveCard(card, col.dataset.col); });
-});
-counts();
 
 /* ---------- Ambient effects ---------- */
 document.querySelectorAll(".feature").forEach(f => f.addEventListener("pointermove", e => {
@@ -745,8 +763,8 @@ if (!reduce && matchMedia("(pointer:fine)").matches) document.querySelectorAll("
   m.addEventListener("pointermove", e => { const r = m.getBoundingClientRect(); m.style.transform = "translate(" + ((e.clientX - r.left - r.width / 2) * 0.18) + "px," + ((e.clientY - r.top - r.height / 2) * 0.28) + "px)"; });
   m.addEventListener("pointerleave", () => { m.style.transform = ""; });
 });
-if(!reduce){
-  const io = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), {threshold:0.12});
+if(!reduce && "IntersectionObserver" in window){
+  const io = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { if (!e.target.matches(":focus-within")) e.target.classList.add("in"); io.unobserve(e.target); } }), {rootMargin:"0px 0px 48px"});
   document.querySelectorAll(".reveal").forEach(el => io.observe(el));
 }
 const WORDS = ["tailored", "ATS-ready", "on one page", "in Word too", "tracked"];

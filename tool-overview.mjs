@@ -6,32 +6,52 @@ import {cvUpload} from "./cv-upload.mjs";
 // Example copy belongs to the public preview. The editor loads the user's documents separately.
 const tools={
   "/enhance-cv":{
-    name:"Enhance CV",tone:"sage",headline:"Show the experience that fits.",
-    description:"Bring your résumé and a job posting. Compare the language, refine your bullets, and choose which projects earn a place on the page.",
+    name:"Enhance CV",tone:"sage",headline:"Tailor your CV to a job description.",
+    description:"Upload your CV and paste a job link or description. Preview one tailored résumé for free. With Pro, you can review each rewrite, adjust the layout and download a PDF or Word file.",
+    takeaway:{
+      heading:"Which job keywords belong on your CV?",
+      explanation:"Choose terms you can connect to a specific task. In the example, the analyst checked report totals with Finance. If a posting calls this “data validation”, the analyst can describe exactly what they validated. The same bullet gives no evidence that they designed the reporting system.",
+      links:[["/guides/tailor-resume","How to tailor a résumé"],["/ats-checker","Check your ATS match"]]
+    },
     example:"Experience excerpt",views:["Original","Tailored"],initial:1,
     samples:[
       '<small>Operations analyst</small><strong>Monthly reporting</strong><p>Prepared monthly reports in SQL and checked totals with Finance.</p>',
-      '<small>Applying for a reporting role</small><strong>Monthly reporting</strong><p>Built <mark>monthly SQL reports</mark> and worked with Finance to <mark>validate totals</mark> before publication.</p>'
+      '<small>Applying for a reporting role</small><strong>Monthly reporting</strong><p>Prepared <mark>monthly SQL reports</mark> and <mark>validated report totals</mark> with Finance.</p>'
     ]
   },
   "/cover-letter":{
-    name:"Cover Letter",tone:"clay",headline:"Make the case in your own words.",
-    description:"Turn your résumé and a job description into a letter for one employer. Choose the language, length and template, then edit the draft before downloading it.",
+    name:"Cover Letter",tone:"clay",headline:"Write a cover letter for a specific job.",
+    description:"Use your résumé and the job posting to draft a letter for one employer. Check the role and company, choose a language and length, then edit individual paragraphs before downloading.",
+    takeaway:{
+      heading:"How do you open a cover letter?",
+      explanation:"Pick one need from the posting and show where you have met it. For a support job focused on onboarding, a guide you wrote for first-time customers gives the reader a concrete example. In the closing, offer to walk the team through that guide.",
+      links:[["/guides/cover-letter","How to structure your letter"],["/enhance-cv","Tailor your CV to the same job"]]
+    },
     example:"Sample letter",views:["Opening","Closing"],initial:0,
     samples:[
-      '<small>Application for a support role</small><strong>Dear hiring team,</strong><p>In my last support role, I wrote guides for the questions customers asked most often. Your focus on helping people get started caught my attention.</p>',
+      '<small>Application for a support role</small><strong>Dear hiring team,</strong><p>Your team helps customers get started. In my last support role, I turned common setup questions into guides for first-time users.</p>',
       '<small>Application for a support role</small><p>I’d welcome the chance to show you one of those guides and discuss how I could help your customers.</p><strong class="guide-signature">Kind regards,<br>Alex Morgan</strong>'
     ]
   },
   "/resume-builder":{
-    name:"Write a résumé from scratch",tone:"blue",headline:"Build your résumé from a blank page.",
-    description:"Start with a template and add your experience, education and skills. Rearrange the sections, preview the layout, and export your finished résumé.",
+    name:"Write a résumé from scratch",tone:"blue",headline:"Build a résumé with an editable template.",
+    description:"Start with a blank résumé. Add experience, education, projects and skills, then move the strongest section up. Preview each page before exporting to PDF or Word.",
+    takeaway:{
+      heading:"What belongs first on your résumé?",
+      explanation:"Lead with the section that best demonstrates a requirement. For a project coordinator role, a course project where you scheduled volunteer shifts can come before an unrelated part-time job. Give the project a clear label and explain your role so the reader can tell what you did.",
+      links:[["/guides/ats-resume","How to format an ATS-friendly résumé"],["/enhance-cv","Start with an existing CV"]]
+    },
     example:"Sample layout",views:["One column","Two columns"],initial:0,
-    samples:["one","two"].map(layout=>'<small>Résumé layout</small><strong>Alex Morgan</strong><div class="guide-columns '+layout+'"><div><b>Experience</b><p>Project coordinator<br>Planning and delivery</p></div><div><b>Skills</b><p>Scheduling<br>Reporting</p></div></div>')
+    samples:["one","two"].map(layout=>'<small>Résumé layout</small><strong>Alex Morgan</strong><div class="guide-columns '+layout+'"><div><b>Experience</b><p>Project coordinator<br>Scheduled volunteer shifts</p></div><div><b>Skills</b><p>Scheduling<br>Excel</p></div></div>')
   },
   "/jobs":{
-    name:"Job Search",tone:"plum",headline:"Find openings where you want to work.",
-    description:"Start with a role or keyword, then narrow the listings by location and posting date. Open a job to take its requirements into your résumé or cover letter.",
+    name:"Job Search",tone:"plum",headline:"Find jobs that match your résumé.",
+    description:"Search by role or add a résumé to start with your job title and skills. Filter by country, city, experience level and posting date. With a résumé, you can sort jobs by ATS match.",
+    takeaway:{
+      heading:"How should you use a job match score?",
+      explanation:"The score estimates how closely your résumé matches the listing. For example, a product analyst opening might mention SQL and dashboards but also require experience designing experiments. Read the requirements before you choose a job. Open the listing to bring the posting into your résumé or cover letter.",
+      links:[["/guides/tailor-resume","Turn a posting into a tailored résumé"],["/cover-letter","Draft a cover letter"]]
+    },
     example:"Sample search",views:["All cities","Berlin"],initial:0,
     samples:[
       '<small>Product analyst · Germany</small><strong>Product Analyst</strong><p>Berlin · Hybrid</p><hr><strong>Junior Product Analyst</strong><p>Hamburg · On-site</p>',
@@ -89,12 +109,18 @@ export function renderOverview(path,{country,signedIn,locale}){
     </form><p id="preview-message" role="status"></p><article id="free-result"></article>
     <a hidden id="preview-upgrade" href="/plans">Unlock PDF download with Pro</a></section>
     <script type="module" src="/cv-assets/preview-build.js"></script>`:
-    path==="/enhance-cv"?'<a href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>':"";
+    path==="/enhance-cv"?'<a class="guide-preview-link" href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>':"";
   const heroHeading=freePreview?"h2":"h1";
   const hero=`<div class="guide-hero"><div class="guide-intro"><p class="guide-name">${tool.name}</p>
-    <${heroHeading}>${tool.headline}</${heroHeading}><p>${tool.description}</p></div>
+    <${heroHeading}>${tool.headline}</${heroHeading}><p class="guide-description">${tool.description}</p>${freePreview?"":preview}</div>
     <div class="guide-example"><div class="guide-example-head"><span>${tool.example}</span>
     ${radioGroup(tool.example+" view","sample",tool.views.map((v,i)=>[String(i),v]),String(tool.initial))}</div>
     ${tool.samples.map((s,i)=>`<div class="guide-paper" data-sample="${i}">${s}</div>`).join("")}</div></div>`;
-  return `<section class="tool-guide" data-tone="${tool.tone}">${freePreview?`<div class="free-preview-layout">${preview}${hero}</div>`:preview+hero}${renderPricing(country,{signedIn,locale})}</section>`;
+  const {heading,explanation,links}=tool.takeaway;
+  const takeaway=`<section class="guide-takeaway" aria-labelledby="guide-question">
+    <h2 id="guide-question">${heading}</h2>
+    <div><p>${explanation}</p>
+      <ul>${links.map(([href,label])=>`<li><a href="${href}">${label}<span aria-hidden="true"> →</span></a></li>`).join("")}</ul>
+    </div></section>`;
+  return `<section class="tool-guide" data-tone="${tool.tone}">${freePreview?`<div class="free-preview-layout">${preview}${hero}</div>`:hero}${renderPricing(country,{signedIn,locale})}${takeaway}</section>`;
 }
