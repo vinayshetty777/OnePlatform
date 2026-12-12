@@ -36,7 +36,8 @@ export async function regionalJobPage(origin,query,after,fetchPage,cacheResults=
     const next=pageState?crypto.randomUUID():null;
     if(next)await write(prefix+"position/"+next,pageState,21600);
     const page={...result,next,total:result.jobs.length};
-    if(cacheResults && !Object.values(result.sourceMetrics || {}).some(source=>source.skipped?.includes("budget") || source.skipped?.includes("paid-call")))
+    // A page answered before a slow source finished is not cached, so the next request picks that source up.
+    if(cacheResults && !result.late && !Object.values(result.sourceMetrics || {}).some(source=>source.skipped?.includes("budget") || source.skipped?.includes("paid-call")))
       await write(key,page,result.failed?60:300);
     return page;
   })();

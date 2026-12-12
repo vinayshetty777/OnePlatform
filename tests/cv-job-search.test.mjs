@@ -266,6 +266,26 @@ test("a slow role misses the deadline, finishes in the background and is returne
   assert.equal(calls,2,"the stored background result is reused, not fetched again");
 });
 
+test("a role answered while JSearch is still running is asked again on the follow-up request",async t=>{
+  const {DB}=setup(t),built={cvHash:"hash",cvText:cv,profile:searchProfileFromCv(cv),updatedAt:1};
+  built.profile.titles=["Data Engineer"];
+  const calls=[];
+  const listing=(name,i)=>({...job(),title:"Data Engineer",company:name+" "+i,location:"London",url:"https://example.invalid/"+name+"/"+i});
+  const runner={db:DB,key:"late-source",search:built,filters:{country:"gb",cities:["London"]},free:false,deadlineMs:3000,
+    core:{jobMatch,cvSearchTitle,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},
+    fetchPage:async position=>{
+      calls.push(position);
+      return calls.length===1?{jobs:[listing("Free",1)],late:true}:{jobs:[listing("Free",1),listing("JSearch",2)]};
+    }};
+  const first=await runCvSearch(runner);
+  assert.deepEqual(first.jobs.map(item=>item.company),["Free 1"]);
+  assert.equal(first.pending,1);
+  const second=await runCvSearch({...runner,after:first.next});
+  assert.deepEqual(second.jobs.map(item=>item.company),["JSearch 2"],"the follow-up adds only the new jobs");
+  assert.equal(calls[1].refresh,1);
+  assert.equal(second.pending,0);
+});
+
 test("an empty CV search retries only the canonical title country-wide and keeps that scope on continuation",async t=>{
   const {DB}=setup(t);
   const profile=searchProfileFromCv(compoundTitleCv);

@@ -362,3 +362,27 @@ test("with PAID_SOURCES_ALWAYS, Google Jobs starts before free boards finish and
   assert.ok(order.indexOf("searchapi")>-1);
   assert.ok(page.jobs.some(job=>job.url==="https://openings.example/7"));
 });
+
+test("past the search deadline a slow paid source finishes in the background and the next search reads its cache",async t=>{
+  const {DB}=jobSourceDb(t);
+  let calls=0;
+  const background=[];
+  const slow=async()=>{calls++;await new Promise(resolve=>setTimeout(resolve,300));return [{title:"Data Engineer"}];};
+  const sources=[{name:"googleJobs",fetch:(_,track)=>track(slow)},{name:"arbeitnow",fetch:(_,track)=>track(async()=>[{title:"Free"}])}];
+  const base={DB,SEARCHAPI_API_KEY:"fixture",PAID_SOURCES_ALWAYS:"1"};
+  const consumed=[];
+  const first=jobSourceRun({...base,jobSearchDeadline:Date.now()+100,jobSearchWaitUntil:promise=>background.push(promise)},"DE",["late"]);
+  const startedAt=Date.now();
+  await first.run(sources,(source,result)=>consumed.push(source.name+":"+result.status),()=>consumed.length);
+  assert.ok(Date.now()-startedAt<250,"the search answers at the deadline");
+  assert.equal(first.late,true);
+  assert.deepEqual(consumed,["arbeitnow:fulfilled"]);
+  assert.doesNotMatch([...first.warnings].join(" "),/unavailable/);
+  // A second search while the first call is still running waits for it instead of paying again.
+  const waiting=jobSourceRun(base,"DE",["late"]);
+  const seen=[];
+  await waiting.run(sources.slice(0,1),(source,result)=>seen.push(result.value.length),()=>0);
+  await Promise.all(background);
+  assert.deepEqual(seen,[1]);
+  assert.equal(calls,1);
+});

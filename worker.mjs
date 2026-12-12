@@ -1626,7 +1626,7 @@ async function search(country, role, words, location, recent, env, options = {})
   const jobs = [...unique.values()].sort((a,b) => b.score-a.score || order(b)-order(a));
   if(env.JOB_SOURCES_LOCAL_EXPANSION==="1")await discoverBoards(env,market,discovered).catch(()=>console.warn("Could not save ATS discovery candidates"));
   const sourceMetrics=await run.report();
-  return {variants,widerJobs:[...widerJobs.values()],diagnostics,jobs,failed,partial,warnings:[...run.warnings],checked,providers:[...providers],sourceMetrics,paidDeferred,
+  return {variants,widerJobs:[...widerJobs.values()],diagnostics,jobs,failed,partial,warnings:[...run.warnings],checked,providers:[...providers],sourceMetrics,paidDeferred,late:run.late,
     ...(!regional && paidDeferred && {next:"paid"}),
     ...(regional && {diagnostics,pageState:Object.keys(cursors).length?{cursors,visited,retries,seen:[...seen].filter(id=>!careerjetIdentities.has(id)),crossProviders:[...priorProviders].filter(([key])=>!careerjetKeys.has(key)),searchApiCalls:run.searchApiCalls,serpApiCalls:run.serpApiCalls,googleChoice}:null}),
     broaderSearch:[...providers].some(name => ["Jooble","Adzuna",openWebJobsLabel(env),"Naukri via SearchApi","TheirStack","Regional boards via Google Jobs"].includes(name))};
@@ -3161,7 +3161,7 @@ async function worldSearch(code, role, words, {region = "", city = "", days = 0,
   if(env.JOB_SOURCES_LOCAL_EXPANSION==="1")await discoverBoards(env,code,discovered).catch(()=>console.warn("Could not save ATS discovery candidates"));
   const order = job => Date.parse(job.posted) || 0;
   return {variants,widerJobs:[...widerJobs.values()],diagnostics,jobs:[...unique.values()].sort((a,b)=>b.score-a.score || order(b)-order(a)),failed,partial,checked,providers:[...providers],
-    warnings:[...run.warnings],sourceMetrics:await run.report(),paidDeferred,pageState:continuation,
+    warnings:[...run.warnings],sourceMetrics:await run.report(),paidDeferred,late:run.late,pageState:continuation,
     broaderSearch:[...providers].some(name=>["Google Jobs via SearchApi",openWebJobsLabel(env),"Adzuna","Jooble","Reed","France Travail"].includes(name)),country:code};
 }
 
@@ -3268,9 +3268,12 @@ async function cvSearchApi(req,env,ctx,url,user,account){
   const started=Date.now();
   // Pro searches answer within CV_SEARCH_DEADLINE_MS (default 8s) with the jobs found so far; slower sources
   // finish in the background and the page fetches their jobs automatically right after.
-  const deadline=Number.parseInt(env.CV_SEARCH_DEADLINE_MS,10);
+  const deadline=Number.parseInt(env.CV_SEARCH_DEADLINE_MS,10),deadlineMs=pro?(Number.isFinite(deadline)?deadline:8000):0;
+  const waitUntil=promise=>{ctx?.waitUntil?.(promise);return promise;};
+  // Each source gets until a second before the answer is due; JSearch keeps running after that and fills its cache.
+  const sourceDeadline=deadlineMs?Date.now()+Math.max(2000,deadlineMs-1200):0;
   const result=await runCvSearch({db:env.DB,key,search,filters,after:input.after,free:!pro,core:StudioCore,listingUrl:postingIdentity,
-    deadlineMs:pro?(Number.isFinite(deadline)?deadline:8000):0,waitUntil:promise=>{ctx?.waitUntil?.(promise);return promise;},
+    deadlineMs,waitUntil,
     fetchPage:async(position,options,free)=>{
       const target=new URL("/api/jobs",url);
       const isRegional=Object.hasOwn(employerFeeds,options.country);
@@ -3279,7 +3282,7 @@ async function cvSearchApi(req,env,ctx,url,user,account){
         ...(options.area==="state" && !isRegional && {region:position.city}),...(options.remote && {remote:"1"}),
         ...(options.timezone && {timezone:options.timezone}),...(position.after && {after:position.after,more:"1"}),
         ...(position.exact && {variants:""}),placeChoice:"custom"});
-      const response=await jobSearchResponse(req,{...env,jobFreeOnly:free},ctx,target,user);
+      const response=await jobSearchResponse(req,{...env,jobFreeOnly:free,...(sourceDeadline && {jobSearchDeadline:sourceDeadline,jobSearchWaitUntil:waitUntil})},ctx,target,user);
       return response.json();
     }});
   console.log(JSON.stringify({event:"cv_job_search",country:filters.country,cities:filters.cities,area:filters.area,days:filters.days,

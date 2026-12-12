@@ -187,6 +187,9 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
       }
       if(j<listings.length)first.unshift({...position,offset:j});
       else if(page.next)later.push({role:position.role,city:position.city,exact:position.exact,after:page.next});
+      // A source (usually JSearch) was still running: ask for this role again; that source then answers from its cache.
+      if(page.late && (position.refresh || 0)<5)
+        pending.push({role:position.role,city:position.city,exact:position.exact,...(position.after && {after:position.after}),refresh:(position.refresh || 0)+1});
     }
   }
   // Roles still running go first in the next request, which the page sends automatically.

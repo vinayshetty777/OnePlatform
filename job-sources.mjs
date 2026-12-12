@@ -90,6 +90,9 @@ export const normalizedJobQuery=value=>String(value || "").normalize("NFKC").tri
 const cacheLife=12*60*60;
 const monthCaps={serpapi:300,searchapi:600,jsearch:250,theirStack:150};
 
+// A source that is still running when the search must answer. It finishes in the background and fills the cache.
+class SourceLateError extends Error {}
+const inflightBody='{"inflight":true}';
 class SourceBudgetError extends Error {
   constructor(reason){super(reason);this.name="SourceBudgetError";}
 }
@@ -144,6 +147,19 @@ async function reserve(env,id,tier,blocked){
 const cost=(env,id)=>{const value=Number(env[prefix(id)+"_PRICE_PER_CALL"]);return Number.isFinite(value) && value>=0?Math.round(value*1e6):0;};
 export function jobSourceRun(env,market,query){
   const metrics={}, warnings=new Set();
+  // env.jobSearchDeadline (epoch ms): sources still running then are left to finish in the background.
+  const deadline=Number(env.jobSearchDeadline) || 0;
+  let late=false;
+  const bounded=(promise,ms=Infinity)=>{
+    const limit=Math.min(ms,deadline?deadline-Date.now():Infinity);
+    if(limit===Infinity)return promise;
+    let timer;
+    const cutoff=new Promise((_,reject)=>{timer=setTimeout(()=>{
+      env.jobSearchWaitUntil?.(promise.catch(()=>{}));
+      reject(deadline && Date.now()>=deadline-5?new SourceLateError("still running"):Error("timed out"));
+    },Math.max(0,limit));});
+    return Promise.race([promise,cutoff]).finally(()=>clearTimeout(timer));
+  };
   let searchApiCalls=integer(env.priorSearchApiCalls,0),serpApiCalls=integer(env.priorSerpApiCalls,0),freeResults=0;
   const row=name=>metrics[name]??={calls:0,results:0,unique:0,cacheHits:0,costMicros:0,uniqueIds:new Set()};
   const warn=(name,reason,paused=false)=>{
@@ -171,10 +187,21 @@ export function jobSourceRun(env,market,query){
     };
     if(listingKey){
       let value;
-      try{
-        const hit=await env.DB.prepare("SELECT body FROM job_paid_cache WHERE cache_key=? AND expires_at>unixepoch()").bind(listingKey).first();
-        if(hit)value=JSON.parse(hit.body);
-      }catch{/* A cache outage does not bypass the budget. */}
+      // The same query already running for another request (or in the background) is awaited, not paid for again.
+      const waitUntilTime=deadline || Date.now()+50000;
+      for(;;){
+        value=undefined;
+        try{
+          const hit=await env.DB.prepare("SELECT body FROM job_paid_cache WHERE cache_key=? AND expires_at>unixepoch()").bind(listingKey).first();
+          if(hit)value=JSON.parse(hit.body);
+        }catch{/* A cache outage does not bypass the budget. */}
+        if(!value?.inflight)break;
+        if(Date.now()+400>=waitUntilTime){
+          if(deadline)throw new SourceLateError("still running");
+          value=undefined;break;
+        }
+        await new Promise(resolve=>setTimeout(resolve,400));
+      }
       if(value){
         stats.cacheHits++;
         if(value.unavailable){
@@ -239,31 +266,34 @@ export function jobSourceRun(env,market,query){
       }
     };
     request.cacheHit=()=>{stats.cacheHits++;};
+    if(listingKey)try{await env.DB.prepare(`INSERT INTO job_paid_cache(cache_key,expires_at,body) VALUES(?,unixepoch()+90,?)
+      ON CONFLICT(cache_key) DO UPDATE SET expires_at=excluded.expires_at,body=excluded.body WHERE job_paid_cache.expires_at<=unixepoch()`).bind(listingKey,inflightBody).run();}
+      catch{/* Without the marker a parallel request may call the source too. */}
+    const clearMarker=async()=>{
+      if(listingKey)try{await env.DB.prepare("DELETE FROM job_paid_cache WHERE cache_key=? AND body=?").bind(listingKey,inflightBody).run();}catch{/* It expires in 90s. */}
+    };
     let value;
     try{const perform=()=>source.fetch({...env,freeResults,jobSourceRequest:request},request);value=await (env.auditSource?env.auditSource(name,perform):perform());}
     catch(error){
       // A timeout is not remembered as "unavailable": JSearch is often just slow, and a retry or Load more should call it again.
       const timedOut=["TimeoutError","AbortError"].includes(error?.name) || /timed? ?out/i.test(String(error?.message || ""));
       if(type===paid && stats.calls && !stats.skipped && !timedOut && !(error instanceof SourceBudgetError))await store({unavailable:true});
+      await clearMarker();
       throw error;
     }
     stats.results+=(Array.isArray(value)?value:value.jobs).length;
     if(!stats.skipped || stats.calls && stats.results)await store(value);
+    await clearMarker();
     return value;
   };
   // A slow free board must not hold up the whole search: after FREE_SOURCE_TIMEOUT_MS (default 20s) it counts as unavailable.
   const freeTimeout=integer(env.FREE_SOURCE_TIMEOUT_MS,20000);
-  const timed=source=>{
-    const pending=fetchSource(source);
-    if(tier(source)===paid || !freeTimeout)return pending;
-    let timer;
-    return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timed out")),freeTimeout);})])
-      .finally(()=>clearTimeout(timer));
-  };
+  const timed=source=>bounded(fetchSource(source),tier(source)===paid || !freeTimeout?Infinity:freeTimeout);
   const settle=async (sources,consume)=>{
     const results=await Promise.allSettled(sources.map(timed));
     for(const [i,result] of results.entries()){
       if(result.status==="rejected" && result.reason instanceof SourceBudgetError)continue;
+      if(result.status==="rejected" && result.reason instanceof SourceLateError){late=true;continue;}
       if(result.status==="rejected"){
         row(sources[i].name).failed=(row(sources[i].name).failed || 0)+1;
         warnings.add(sourceLabel(sources[i].name)+" temporarily unavailable.");
@@ -274,10 +304,11 @@ export function jobSourceRun(env,market,query){
   const tryGoogle=async (source,consume)=>{
     if(!source || !eligible(source,true,true))return false;
     try{
-      const value=await fetchSource(source);
+      const value=await bounded(fetchSource(source));
       consume(source,{status:"fulfilled",value});
       return true;
     }catch(error){
+      if(error instanceof SourceLateError){late=true;return "late";}
       if(!(error instanceof SourceBudgetError)){
         row(source.name).failed=(row(source.name).failed || 0)+1;
         warnings.add(sourceLabel(source.name)+" unavailable.");
@@ -289,6 +320,7 @@ export function jobSourceRun(env,market,query){
   return {
     warnings,metrics,
     get serpApiCalls(){return serpApiCalls;},
+    get late(){return late;},
     get searchApiCalls(){return searchApiCalls;},
     matched(name,key){const stats=row(name);stats.uniqueIds.add(key);stats.unique=stats.uniqueIds.size;},
     async run(sources,consume,count,{more=false,role="",defer=()=>{},googleChoice}={}){
@@ -313,7 +345,9 @@ export function jobSourceRun(env,market,query){
           const tried=new Set();
           for(const candidate of [primary,...alternatives]){
             tried.add(candidate);
-            if(!await tryGoogle(candidate,consume))continue;
+            const outcome=await tryGoogle(candidate,consume);
+            if(outcome==="late"){activeGoogle=sourceId(candidate.name);for(const other of alternatives)if(!tried.has(other))warn(other.name,"Google Jobs provider setting");break;}
+            if(!outcome)continue;
             activeGoogle=sourceId(candidate.name);
             if(candidate!==primary)warnings.add(sourceLabel(candidate.name)+" used as fallback for "+sourceLabel(primary.name)+".");
             for(const other of alternatives)if(!tried.has(other))warn(other.name,"Google Jobs provider setting");
