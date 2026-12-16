@@ -4,19 +4,25 @@ A signed-in Free account receives three lifetime ATS score checks. A successful 
 
 | Billing country | Term | Monthly equivalent | One payment |
 | --- | ---: | ---: | ---: |
-| India | 1 month | INR 399 | INR 399 |
-| India | 3 months | INR 349 | INR 1,047 |
-| India | 6 months | INR 319 | INR 1,914 |
-| Germany | 1 month | EUR 17.99 | EUR 17.99 |
-| Germany | 3 months | EUR 14.99 | EUR 44.97 |
-| Germany | 6 months | EUR 12.99 | EUR 77.94 |
+| India | 1 week | — | INR 169 |
+| India | 1 month | INR 459 | INR 459 |
+| India | 3 months | INR 379 | INR 1,137 |
+| India | 6 months | INR 349 | INR 2,094 |
+| Germany and other EUR markets | 1 week | — | EUR 2.99 |
+| Germany and other EUR markets | 1 month | EUR 19.99 | EUR 19.99 |
+| Germany and other EUR markets | 3 months | EUR 16.99 | EUR 50.97 |
+| Germany and other EUR markets | 6 months | EUR 14.99 | EUR 89.94 |
+
+EUR passes and extensions accept [Stripe promotion codes](https://docs.stripe.com/payments/checkout/discounts?ui=full-page) in hosted Checkout. Create a coupon and a customer-facing promotion code in the appropriate Stripe account and mode. Use a percentage or an EUR fixed discount. The passes use inline product data, so avoid restrictions tied to a separate Stripe product ID. Set redemption limits and expiry in Stripe. No discount is created by the app. A fully discounted pass still requires a verified completed session. The order retains its original price and the receipt uses the final total.
+
+Weekly passes add seven full days in UTC. Monthly passes add calendar months. An active pass extends from its existing expiry. Both the order and finance databases store the original term and amount. Apply `drizzle/0036_weekly_pass.sql` and `finance-migrations/0003_weekly_pass.sql` before releasing this catalog.
 
 The United States has a USD 19.99 one-month pass, with applicable sales tax added at checkout. The United Kingdom and Australia have one-month passes at GBP 16.99 and AUD 29.99, including applicable tax. Other supported markets keep the German EUR terms. Non-India Checkout uses Stripe’s dynamic payment methods. Stripe displays eligible wallets, Klarna, cards and local methods according to the order, location and device. A Wise-issued debit card uses the card option. India has its own payment configuration.
 
 ```mermaid
 flowchart TD
     A["Choose billing country and term"] --> B{"Country"}
-    B -->|India| C["Stripe one-time INR checkout with card or eligible UPI apps"]
+    B -->|India| C["INR checkout via Stripe or approved Razorpay"]
     B -->|Germany| D["Stripe one-time Checkout in EUR"]
     C --> E["Verify payment with provider"]
     D --> E
@@ -45,9 +51,18 @@ The `one-platform-production` Worker serves `app.oneplatformcareers.com` and use
 4. Configure production Supabase, including its confirmation email, 30-minute verification window, app redirect and account-deletion credentials. Supply production mail, model and search credentials in the production Worker. Verify the customer journey on a test deployment.
 5. Apply D1 migrations with `npx wrangler d1 migrations apply one-platform-production --remote --config wrangler.production.jsonc`. When ready to admit customers, add `"PUBLIC_LAUNCH":"open"` in the production configuration's `vars` and deploy with `npx wrangler deploy --config wrangler.production.jsonc`. Check the first genuine customer's order against its Stripe event, Pro access and receipt.
 
-All three pricing groups use the same German Stripe account. Migration 0021 preserves the provider on earlier orders. Retain the old Razorpay test credentials if an outstanding sandbox payment link still needs to be reconciled. The free pilot has its own Worker and database. Production recognizes only live orders.
+Stripe remains the default. Migration 0021 preserves each order’s processor. Production recognizes only live orders.
 
-### UPI for India
+### Optional Razorpay checkout for India
+
+1. Request [cross-border onboarding](https://razorpay.com/accept-international-payments-from-india/) for the German business. Get written confirmation that the legal form, career software, INR Standard Payment Links, UPI and settlement currency are supported. Confirm required buyer fields, tax collection and invoicing, refunds, fees, payment data transfers, retention and terms before activation. A domestic Indian account is a different product.
+2. Use test credentials from the Razorpay dashboard in the active checkout’s ignored `.env.local`. Set `INDIA_PAYMENT_PROVIDER=razorpay`, `RAZORPAY_KEY_ID` (rzp_test_…), `RAZORPAY_KEY_SECRET`, `RAZORPAY_ACCOUNT_ID` (acc_…) and a separate random `RAZORPAY_WEBHOOK_SECRET`. Restart preview. Preview stays in test mode. Never paste secrets into a public file, browser script or support request.
+3. For hosted testing, configure the [webhook](https://razorpay.com/docs/webhooks/) on the matching HTTPS test origin at `/api/webhooks/razorpay` with that secret. Subscribe to `payment_link.paid`, `refund.processed`, and `payment.dispute.created`, `.action_required`, `.under_review`, `.won`, `.lost`, `.closed` under payment.dispute. A local loopback URL is not accessible to Razorpay. Verify genuine sandbox callbacks, lost redirects, duplicate delivery, refund and dispute handling before enabling live checkout.
+4. Only registered India accounts see Razorpay. They pay the existing full INR total on a [standard hosted link](https://razorpay.com/docs/api/payments/payment-links/create-standard/). Razorpay decides which methods are eligible. Stripe card checkout remains a separate choice when configured. Retry the same attempt if opening a link failed. Never start a second payment when confirmation is pending.
+5. The app verifies the link, capture, amount, reference, currency and refund status on the server. It stores the payment ID in the existing unique intent field and sends its own pass confirmation. It archives gross payment and adjustment evidence. Stripe Tax and Stripe invoice PDFs only apply to Stripe orders. Arrange and verify separate India tax, invoice issuance and document archiving before live approval.
+6. Only after these checks, provision distinct live secrets and account ID, the EU finance binding, the shared live mode (`STRIPE_MODE=live`), exact `STRIPE_LIVE_ORIGIN` and `RAZORPAY_LIVE_APPROVED=1` on the hosted Worker. Use the same webhook path in live mode with its own secret. New purchases default to Stripe if the configuration is incomplete. To roll back, change `INDIA_PAYMENT_PROVIDER` to `stripe`. Retain the Razorpay credentials and webhook for earlier purchases, pending links, refunds, disputes and account erasure.
+
+### Stripe UPI for India
 
 Create a separate payment method configuration in the matching Stripe account and mode. Enable card and UPI, verify both show as available, then set `STRIPE_INDIA_UPI_CONFIGURATION` to that configuration’s `pmc_…` ID. For local testing, put the sandbox ID in the ignored `.env.local`. For release, use the live configuration ID on the production Worker. With the setting omitted, India uses its existing card checkout.
 

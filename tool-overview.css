@@ -89,8 +89,17 @@
 #preview-build legend{margin-bottom:5px;font-weight:700}
 #preview-build .guide-hint{font-size:.875rem;color:var(--muted)}
 #preview-build :is(input[type=url],textarea){min-height:44px;margin:0}
+#preview-build .preview-import{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+#preview-build .preview-import input{min-width:0}
+.tool-guide #preview-build #preview-fetch{min-height:44px;justify-self:stretch;background:#171717;color:white;cursor:pointer}
+.tool-guide #preview-build #preview-fetch:hover:enabled{background:#363636}
+#preview-build button:disabled{opacity:.6;cursor:wait}
+#preview-import-status{margin:0 0 6px;overflow-wrap:anywhere}
+#preview-import-status:empty{display:none}
+@media(max-width:540px){#preview-build .preview-import{grid-template-columns:minmax(0,1fr)}}
 #preview-build input[type=file]{min-height:0}
 #preview-build button[type=submit]{min-height:44px}
+.free-preview-form :is(#preview-template,#preview-change-template){display:block;width:100%;max-width:28rem;min-height:44px;margin:6px 0 12px;padding:8px 12px;border:1px solid #bbb;border-radius:10px;background:white;color:#171717;font:inherit}
 #preview-build [data-cv-replace]{padding:.4rem .55rem;background:transparent;color:#174e3c;text-decoration:underline}
 #preview-message:not(:empty){margin-top:.75rem}
 @media(max-width:780px){.free-preview-layout{grid-template-columns:1fr}}
@@ -104,6 +113,8 @@
 .has-preview .free-preview-form{padding:0;border:0;background:transparent}
 .has-preview h1{font:600 clamp(1.7rem,4vw,2.4rem)/1.15 Inter,Arial,sans-serif;letter-spacing:-.05em;scroll-margin-top:6rem;margin:0}
 .has-preview #preview-message{font-size:.92rem;color:#555;margin:.45rem 0 1.15rem}
+.has-preview #preview-limit:not([hidden]){display:grid;gap:4px;padding:14px 16px;margin:14px 0;background:#fff;border:1px solid #d6d6d6;border-radius:14px;color:#171717;font-size:.95rem;line-height:1.45}
+#preview-limit a{justify-self:start;color:#171717;font-weight:600;text-underline-offset:3px;padding-block:6px}
 .preview-measure{position:fixed;left:-200vw;top:0;width:216mm;height:300mm;visibility:hidden;pointer-events:none;border:0}
 #free-result{background:#e8e8e8;border:1px solid #ddd;border-radius:16px}
 .preview-tools,.preview-pages{display:flex;align-items:center;gap:12px}

@@ -4,6 +4,10 @@ export function formatMarketMoney(market,currency,minorUnits,displayLocale){
   if(market!=="AU")return formatter.format(minorUnits/100);
   return formatter.formatToParts(minorUnits/100).map(part=>part.type==="currency"?"A$":part.value).join("");
 }
+export function passTerm({months,days},german=false){
+  if(days===7)return german?"1 Woche":"1 week";
+  return Number(months)+(german?(months===1?" Monat":" Monate"):(months===1?" month":" months"));
+}
 // Both the public offer and checkout compare terms against the current local one-month pass.
 export function priceCard(plan, offers, checkout = false, displayLocale) {
   const {market, currency, amount, months} = plan;
@@ -19,10 +23,11 @@ export function priceCard(plan, offers, checkout = false, displayLocale) {
     style: "percent", maximumFractionDigits: 1
   }).format(savings / comparisonTotal);
 
-  const details = `<div class="guide-term"><${heading}>${Number(months)} month${months === 1 ? "" : "s"}</${heading}>
+  const weekly=plan.days===7;
+  const details = `<div class="guide-term"><${heading}>${passTerm(plan)}</${heading}>
     ${discounted ? `<span class="guide-saving">Save ${percent}</span>` : ""}</div>
-    <p class="guide-reference">${discounted ? `<s>${money(monthlyPlan.amount)}</s> on a 1-month pass` : months === 1 ? "Standard monthly rate" : "Monthly equivalent"}</p>
-    <p class="guide-rate"><strong>${money(amount / months)}</strong> <span>/ month</span></p>
+    <p class="guide-reference">${weekly ? "7 days of Pro access" : discounted ? `<s>${money(monthlyPlan.amount)}</s> on a 1-month pass` : "Standard monthly rate"}</p>
+    <p class="guide-rate"><strong>${weekly ? total : money(amount / months)}</strong> <span>/ ${weekly?"week":"month"}</span></p>
     <div class="guide-payment"><p class="guide-total"><b>${total}</b> ${market==="US"?"plus applicable sales tax":"paid upfront"}</p>
       <p class="guide-difference">${discounted ? `Save ${money(savings)} over ${Number(months)} months` : "No automatic renewal"}</p></div>`;
   return {details, total};

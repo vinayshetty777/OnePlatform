@@ -1,3 +1,4 @@
+import {alertOperator} from "./service-ops.mjs";
 import {deliveryMode,sendServiceMail,serviceMessage} from "./service-mail.mjs";
 const subjects={
   welcome:["Willkommen bei One Platform","Welcome to One Platform"],
@@ -43,11 +44,25 @@ export async function deliver(env,id){
     await env.DB.prepare("UPDATE privacy_mail SET state=?,recipient=NULL,details='' WHERE id=?").bind(state,id).run();
 }
 export async function maintenance(env){
-  const rows=await env.DB.prepare("SELECT id FROM privacy_mail WHERE state='queued' AND next_attempt<=unixepoch() AND created>unixepoch()-86400 ORDER BY created LIMIT 8").bind().all();
-  for(const row of rows.results)await deliver(env,row.id);
+  // Erase expired data before retrying deliveries, including during a provider outage.
   await env.DB.batch([
     env.DB.prepare("UPDATE privacy_mail SET state='expired',recipient=NULL,details='' WHERE state='queued' AND created<=unixepoch()-86400").bind(),
-    env.DB.prepare("DELETE FROM privacy_mail WHERE created<unixepoch()-604800").bind(),
-    env.DB.prepare("DELETE FROM privacy_activity WHERE occurred<unixepoch()-7776000").bind()
+    env.DB.prepare("DELETE FROM privacy_mail WHERE created<=unixepoch()-604800").bind(),
+    env.DB.prepare("DELETE FROM privacy_activity WHERE occurred<=unixepoch()-7776000").bind()
   ]);
+  if(deliveryMode(env)==="unconfigured")return;
+  await drainMail(env);
+}
+export async function drainMail(env){
+  if(deliveryMode(env)==="unconfigured")return;
+  const rows=await env.DB.prepare("SELECT id FROM privacy_mail WHERE state='queued' AND next_attempt<=unixepoch() AND created>unixepoch()-86400 ORDER BY next_attempt,created LIMIT 25").bind().all();
+  if(rows.results.length>24)await alertOperator(env,"privacy_mail_backlog");
+  let failed=false;
+  // Keep the existing atomic claim and stable provider idempotency key.
+  for(let i=0;i<Math.min(24,rows.results.length);i+=3){
+    if(i && deliveryMode(env)==="live")await new Promise(resolve=>setTimeout(resolve,1000));
+    const sent=await Promise.allSettled(rows.results.slice(i,i+3).map(row=>deliver(env,row.id)));
+    if(sent.some(outcome=>outcome.status==="rejected"))failed=true;
+  }
+  if(failed)await alertOperator(env,"privacy_mail_retry_failed");
 }

@@ -41,7 +41,10 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
     if not live:
         page.route("**/api/draft",reply)
     page.on("request", lambda r: calls.append(r.post_data_json) if r.url.endswith("/api/draft") else None)
-    for target,wording in [(90,shorter)] if live else [(90,shorter),(65,alternate)]:
+    # Removing both phrases scores 56% with the current weights. A 65%
+    # target must keep one phrase (69%) instead of falling below the target.
+    for target,wording in [(90,shorter)] if live else [(90,shorter),(65,[alternate[0],shorter[1]]),(55,alternate)]:
+        previous=sheet.inner_text()
         page.locator("#ats-exact").fill(str(target))
         with page.expect_response("**/api/draft",timeout=100000) as pending:
             page.locator("#ats-optimize").click()
@@ -60,7 +63,11 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
         else:
             for line in wording:
                 expect(sheet).to_contain_text(line)
-                expect(page.locator("#ats-applied-fields")).to_contain_text(line)
+                if line not in previous:
+                    expect(page.locator("#ats-applied-fields")).to_contain_text(line)
+            if target == 65:
+                expect(page.locator("#ats-score .ats-number")).to_have_text("69%")
+                expect(sheet).not_to_contain_text(original[0])
     if not live:
         page.reload()
         expect(sheet).to_contain_text(alternate[0])

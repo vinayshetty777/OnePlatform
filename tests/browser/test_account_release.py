@@ -1,5 +1,6 @@
 """Verify live or staging sign-in pages and public links using a fresh, anonymous browser."""
 import os
+from urllib.parse import urlparse
 from common import BASE, OUT
 from playwright.sync_api import sync_playwright, expect
 
@@ -12,7 +13,18 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda exc: errors.append(str(exc)[:120]))
     for path in ["login", "register", "forgot-password", "resend-confirmation", "confirm-email"]:
         r = page.goto(origin+"/"+path, wait_until="domcontentloaded")
-        assert r.status == 200 and "noindex" in r.headers.get("x-robots-tag",""),path
+        # The local code-based provider redirects to verification. A fresh browser
+        # has no registration cookie. Hosted link-based auth must show the resend form.
+        local_code_flow = (urlparse(origin).hostname in ("127.0.0.1", "localhost") and
+                           path == "resend-confirmation" and r.url == origin + "/verify-email")
+        expected = 410 if local_code_flow else 200
+        assert r.status == expected and "noindex" in r.headers.get("x-robots-tag",""), (path,r.status,r.url)
+        if local_code_flow:
+            assert r.request.redirected_from.url == origin + "/resend-confirmation"
+            expect(page.locator("body")).to_contain_text("This registration has expired or was already verified")
+            expect(page.locator("a[href='/register']").first).to_be_visible()
+        elif path == "resend-confirmation":
+            expect(page.locator("form[action='/resend-confirmation'] input[type=email]")).to_be_visible()
         expect(page.locator(".intro .op-symbol")).to_be_visible()
         expect(page.locator(".intro")).to_have_css("background-color","rgb(19, 19, 19)")
         for width in [1366,390,320]:

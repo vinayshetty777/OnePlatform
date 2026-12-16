@@ -5,7 +5,7 @@ import {useMotionValue, useSpring, useReducedMotion} from "framer-motion";
 import {Loader, useEntrance} from "./reel-loader.jsx";
 import {SLOTS, STEP, reelPose, reelScene} from "./reel-pose.mjs";
 
-const examples = [
+const reelExamples = [
   ["folio", "Olivia Bennett", "Product Designer"],
   ["minimal", "Ethan Cole", "Software Engineer"],
   ["studio", "Noah Williams", "Product Manager"],
@@ -27,21 +27,36 @@ const examples = [
   ["executive", "Sophie Hayes", "Project Manager"],
   ["studio", "Grace Morgan", "Creative Director"],
 ];
-const wrap = n => ((n % examples.length) + examples.length) % examples.length;
+// Static A4 samples extend only the design gallery. The animated cylinder
+// keeps its original video indices, order and recycling period.
+const pairedSamples=["atlas","quill","meridian","forma","charter","linear","pavilion","signal","summit","harbor","journal","vector","grove","quartz","north"];
+const examples=[...reelExamples,...pairedSamples.map(id=>[id,"Alex Morgan","Product Analyst"])];
+const wrap = n => ((n % reelExamples.length) + reelExamples.length) % reelExamples.length;
 const title = id => ({left:"Left-aligned",split:"Split header"}[id] || id[0].toUpperCase()+id.slice(1));
 const asset = i => "/cv-assets/reel-"+i;
 const initial = slot => wrap(slot >= SLOTS/2 ? slot-SLOTS : slot);
 const templatePath = id => "/resume-builder?template="+id;
 const describe = ([id,name,role]) => title(id)+" résumé template, "+role+" example by "+name;
 const slots = Array.from({length:SLOTS}, (_,i)=>i);
+function PrintedFallback({index}) {
+  return <span className="print-backup" aria-hidden="true">
+      <b>{examples[index][1]}</b><span>{examples[index][2]}</span>
+      <i>Profile</i><i>Experience</i><i>Education</i><i>Skills</i>
+    </span>;
+}
+
 function Card({slot,reduced}) {
   const i = initial(slot);
   const priority = !reduced && Math.min(slot,SLOTS-slot) <= 2;
-  const preload = useRef(priority && document.documentElement.classList.contains("entering")).current;
+  const preload = useRef(priority && !matchMedia("(max-width: 900px), (pointer: coarse)").matches && document.documentElement.classList.contains("entering")).current;
   return <a className="reel" draggable="false" href={templatePath(examples[i][0])}
     aria-label={describe(examples[i])} data-index={i} data-priority={priority || undefined}>
-    <img alt={describe(examples[i])} draggable="false" loading={priority || slot===0?"eager":"lazy"} fetchPriority={slot===0?"high":"low"} src={asset(i)+".jpg"} width="486" height="864"/>
-    <video muted playsInline loop preload={preload?"auto":"none"} aria-hidden="true"
+    <PrintedFallback index={i}/>
+    <img onError={e=>e.currentTarget.hidden=true} onLoad={e=>e.currentTarget.hidden=false}
+      alt={describe(examples[i])} draggable="false" loading="eager" fetchPriority={slot===0?"high":"low"} src={asset(i)+".jpg"} width="486" height="864"/>
+    <video muted playsInline loop onPlaying={e=>showFrame(e.currentTarget)}
+      onWaiting={e=>e.currentTarget.classList.remove("ready")}
+      onPause={e=>e.currentTarget.classList.remove("ready")} preload={preload?"auto":"none"} aria-hidden="true"
       src={preload ? asset(i)+".mp4" : undefined}/>
   </a>;
 }
@@ -49,13 +64,29 @@ function Card({slot,reduced}) {
 function setStyle(el,key,value) {
   if(el.style.getPropertyValue(key)!==value) el.style.setProperty(key,value);
 }
+// Keep the cover visible until the compositor has an actual video frame.
+function showFrame(video) {
+  const src=video.currentSrc;
+  const ready=()=>{
+    if(!video.paused && video.readyState>=2 && src===video.currentSrc) video.classList.add("ready");
+  };
+  if(video.requestVideoFrameCallback) video.requestVideoFrameCallback(ready);
+  else ready();
+}
+
 function setExample(card,index) {
   const example=examples[index];
   const video=card.querySelector("video");
   video.pause();
-  video.removeAttribute("src");
-  video.load();
+  video.classList.remove("ready");
+  if(video.hasAttribute("src")){
+    video.removeAttribute("src");
+    video.load();
+  }
+  card.querySelector(".print-backup b").textContent=example[1];
+  card.querySelector(".print-backup span").textContent=example[2];
   const image=card.querySelector("img");
+  image.hidden=true;
   image.alt=describe(example);
   image.src=asset(index)+".jpg";
   card.dataset.index=index;
@@ -64,7 +95,7 @@ function setExample(card,index) {
 }
 
 // Both galleries start moving on their own. Reduced motion keeps the still
-// covers, skips the entrance and slows the glide. Pause is a separate choice.
+// covers, skips the entrance and slows the glide.
 const motionSpeed=reduced=>reduced ? .55 : 1;
 
 // One occurrence of each design. Wrap outside the viewport so the same link
@@ -72,7 +103,6 @@ const motionSpeed=reduced=>reduced ? .55 : 1;
 const designs=examples.map((_,i)=>i).filter(i=>examples.findIndex(([id])=>id===examples[i][0])===i);
 function Gallery({reduced,openSample,previewOpen}) {
   const track=useRef(null), position=useRef(0), target=useRef(0), drag=useRef(null), moved=useRef(false);
-  const [paused,setPaused]=useState(false);
   const [active,setActive]=useState(0);
   const advance=step=>{target.current=Math.round(target.current)+step;};
   useLayoutEffect(()=>{
@@ -82,7 +112,7 @@ function Gallery({reduced,openSample,previewOpen}) {
       raf=0;
       const dt=Math.min(48,now-last);
       last=now;
-      const moving=!paused && !previewOpen && !drag.current && !rail.querySelector(":focus-visible");
+      const moving=!previewOpen && !drag.current && !rail.querySelector(":focus-visible");
       if(moving) target.current+=dt*motionSpeed(reduced)/4900;
       const diff=target.current-position.current;
       position.current+=reduced || Math.abs(diff)<.0002 ? diff : diff*(1-Math.exp(-dt/(drag.current?40:140)));
@@ -114,7 +144,7 @@ function Gallery({reduced,openSample,previewOpen}) {
     document.addEventListener("visibilitychange",refresh);
     refresh();
     return ()=>{observer.disconnect();resize.disconnect();document.removeEventListener("visibilitychange",refresh);cancelAnimationFrame(raf);};
-  },[paused,previewOpen,reduced]);
+  },[previewOpen,reduced]);
   const id=examples[designs[active]][0];
   return <>
     <div ref={track} className="design-wave" role="region" aria-label="Browse designs" aria-roledescription="carousel"
@@ -134,9 +164,11 @@ function Gallery({reduced,openSample,previewOpen}) {
       }}
       onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
       onPointerLeave={e=>{if(!e.currentTarget.hasPointerCapture(e.pointerId)) drag.current=null;}}>
-      {designs.map(i=><a key={i} href={templatePath(examples[i][0])} draggable="false" aria-label={describe(examples[i])}
+      {designs.map(i=><a key={i} className={i>=reelExamples.length?"paired-sample":undefined} href={templatePath(examples[i][0])} draggable="false" aria-label={describe(examples[i])}
         onClick={e=>moved.current && e.detail ? e.preventDefault() : openSample(e,i)}>
-        <img loading="lazy" src={asset(i)+".jpg"} alt={describe(examples[i])} draggable="false" width="486" height="864"/>
+        <PrintedFallback index={i}/>
+        <img onLoad={e=>e.currentTarget.hidden=false} onError={e=>e.currentTarget.hidden=true}
+          loading={i>=reelExamples.length?"lazy":"eager"} fetchPriority="low" src={asset(i)+".jpg"} alt={describe(examples[i])} draggable="false" width="486" height={i>=reelExamples.length?687:864}/>
         <span>{title(examples[i][0])} ↗</span>
       </a>)}
     </div>
@@ -144,9 +176,6 @@ function Gallery({reduced,openSample,previewOpen}) {
       <button type="button" aria-label="Previous design" onClick={()=>advance(-1)}>←</button>
       <a href={templatePath(id)} onClick={e=>openSample(e,designs[active])}>Preview {title(id)} ↗</a>
       <button type="button" aria-label="Next design" onClick={()=>advance(1)}>→</button>
-      <button type="button" aria-label={paused?"Play gallery":"Pause gallery"} onClick={()=>setPaused(!paused)}>
-        <span className={paused?"play-icon":"pause-icon"}/>
-      </button>
     </div>
   </>;
 }
@@ -162,7 +191,6 @@ function Wall() {
   const viewport=useRef(null);
   const target=useMotionValue(0);
   const rotation=useSpring(target,{stiffness:150,damping:25,mass:.85});
-  const [paused,setPaused]=useState(false);
   const spin=useRef(null);
   const automaticAngle=()=>-STEP*(spin.current?.currentTime || 0)/slotDuration;
   const [enlarged,setEnlarged]=useState(null);
@@ -218,7 +246,17 @@ function Wall() {
     let visible=true;
     const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;});
     observer.observe(frame);
-    const compact=matchMedia("(max-width: 900px)");
+    const compact=matchMedia("(max-width: 900px), (pointer: coarse)");
+    // The lower gallery deduplicates template IDs. Warm any remaining
+    // examples with no image in either initial set before the first swap.
+    examples.forEach((_,i)=>{
+      if(designs.includes(i) || cards.some(card=>card.index===i)) return;
+      const cover=new Image();
+      cover.fetchPriority="low";
+      cover.src=asset(i)+".jpg";
+      cover.decode?.().catch(()=>{});
+    });
+
     const cardObserver=new IntersectionObserver(entries=>{
       for (const entry of entries) {
         const card=cards.find(item=>item.el===entry.target);
@@ -230,7 +268,7 @@ function Wall() {
     function tick() {
       raf=requestAnimationFrame(tick);
       const f=formation.get(), e=expansion.get();
-      const canMove=visible && !document.hidden && !paused && !dialog.current.open;
+      const canMove=visible && !document.hidden && !dialog.current.open;
       const running=f>=1 && canMove && !drag.current && !frame.querySelector(":focus-visible");
       const sweep=spin.current;
       if(running && sweep.playState!=="running")sweep.play();
@@ -281,9 +319,9 @@ function Wall() {
           if(card.el.tabIndex!==(reachable?0:-1)) card.el.tabIndex=reachable?0:-1;
         }
         // Keep the covers moving from the first paint. Start decoding only
-        // once the orbit advances, one focal video on narrow screens.
+        // on desktop. On phones the rotating printed covers stay in one layer.
         const play=finished && !reduced && canMove && sweep.currentTime>120 &&
-          Math.abs(relative)<(compact.matches ? STEP/2 : 35) && Boolean(card.inView);
+          !compact.matches && Math.abs(relative)<35 && Boolean(card.inView);
         if(play!==card.playing) {
           card.playing=play;
           if(play) {
@@ -305,7 +343,7 @@ function Wall() {
       cancelAnimationFrame(raf);
       cards.forEach(card=>card.video.pause());
     };
-  },[finished,paused,reduced,formation,expansion,target,rotation]);
+  },[finished,reduced,formation,expansion,target,rotation]);
 
   function down(event) {
     if(!finished || !event.isPrimary || event.button!==0) return;
@@ -344,16 +382,13 @@ function Wall() {
         <div className="reel-orbit">{slots.map(slot=><Card slot={slot} key={slot} reduced={reduced}/>)}</div>
       </div></div>
     </div>
-    {finished && <button className="reel-playback" type="button" aria-label={paused?"Play carousel":"Pause carousel"}
-      onClick={()=>setPaused(!paused)}>
-      <span className={paused?"play-icon":"pause-icon"} aria-hidden="true"/>
-    </button>}
     {createPortal(<Gallery reduced={reduced} openSample={openSample} previewOpen={enlarged!==null}/>,
       document.getElementById("template-gallery"))}
     <dialog ref={dialog} className="sample-dialog" aria-label="Template preview"
       onClose={()=>setEnlarged(null)} onClick={e=>{if(e.target===dialog.current) dialog.current.close();}}>
-      {enlarged!==null && <div>
-        <img alt={describe(examples[enlarged])} src={asset(enlarged)+".jpg"}/>
+      {enlarged!==null && <div className={enlarged>=reelExamples.length?"paired-sample":undefined}>
+        <PrintedFallback index={enlarged}/>
+        <img key={enlarged} onError={e=>e.currentTarget.hidden=true} alt={describe(examples[enlarged])} src={asset(enlarged)+".jpg"}/>
         <button type="button" aria-label="Close preview" onClick={()=>dialog.current.close()}>×</button>
         <a href={templatePath(examples[enlarged][0])}>Use this template ↗</a>
       </div>}

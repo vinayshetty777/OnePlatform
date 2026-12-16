@@ -50,16 +50,21 @@ with worker() as (url, db), sync_playwright() as pw:
 
     def generate(route):
         body = route.request.post_data_json
-        if body["kind"] == "translate":
+        if body["kind"] == "build_timing":
+            route.fulfill(json={"ok":True})
+        elif body["kind"] == "resume_import":
+            route.fulfill(json={"plan":None})
+        elif body["kind"] == "translate":
             assert body["language"] == "fr"
             route.fulfill(json={"lines":[french.get(line, "Analyse des données") for line in body["lines"]]})
         else:
-            assert body["kind"] == "cover_letter" and body["language"] == "ar"
+            assert body["kind"] == "cover_letter" and body["language"] == "ar", body["kind"]
             route.fulfill(json={"validated":True,"source":"model","language":"ar","cover_letter":"\n\n".join(arabic),
                                 "subject":"طلب توظيف","greeting":"تحية طيبة،","closing":"مع خالص التقدير"})
 
     page.route("**/api/draft", generate)
     page.goto(url+"/resume-builder")
+    page.locator("#guide-full").click()
     page.locator("#editor-tab-edit").click()
     page.locator("#contact-panel").evaluate("panel=>panel.open=true")
     page.locator("#personal input").first.fill("Alex Morgan")
@@ -71,7 +76,7 @@ with worker() as (url, db), sync_playwright() as pw:
     picker.select_option("fr")
     page.get_by_role("button", name="Translate current résumé").click()
     expect(page.locator("#sheet .doc[lang=fr]")).to_contain_text("Profil")
-    page.locator("#print").click()
+    page.locator("#preview-pages").click()
     expect(page.locator("#preview-print")).to_be_enabled(timeout=20000)
     frame = page.frame_locator("#preview-frame")
     expect(frame.locator(".pagedjs_page .doc[lang=fr]").first).to_contain_text("Analyse des données")
@@ -101,7 +106,8 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(page.locator("#sheet .doc[lang=fr]")).to_contain_text("Formation",timeout=30000)
 
     page.goto(url+"/cover-letter")
-    page.locator("#letter-draft summary").first.click()
+    if not page.locator("#letter-draft").evaluate("panel=>panel.open"):
+        page.locator("#letter-draft summary").first.click()
     expect(page.locator("#letter-language")).to_have_value("en")
     page.locator("#letter-language").select_option("ar")
     page.locator("#cv-text").fill(CV)

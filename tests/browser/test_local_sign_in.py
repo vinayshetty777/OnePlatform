@@ -120,7 +120,11 @@ with worker(capture_mail=True) as (base, db), sync_playwright() as pw:
     assert rows == [(event, "accepted", None) for event in ("welcome","signin","support")], rows
     with browser.new_context() as guest:
         reset = guest.new_page()
-        reset.goto(base + "/register")
+        reset.goto(base + "/login?next=%2Fresume-builder%3Ftemplate%3Dstudio%26project%3Dprivate")
+        reset.get_by_role("link", name="Forgot your password?").click()
+        expect(reset.locator('input[name=next]')).to_have_value("/resume-builder?template=studio")
+        reset.get_by_role("link", name="Log in", exact=True).click()
+        reset.get_by_role("link", name="Create an account").click()
         reset.locator("#country").select_option("gh")
         reset.locator("#email").fill(email.upper())
         reset.locator("#display-name").fill("Duplicate")
@@ -138,6 +142,9 @@ with worker(capture_mail=True) as (base, db), sync_playwright() as pw:
         reset.get_by_label("New password").fill("Another Local Pass!")
         reset.get_by_role("button", name="Save new password").click()
         expect(reset.get_by_role("heading", name="Your password has been reset")).to_be_visible()
+        expect(reset.get_by_role("link", name="Log in with your new password")).to_have_attribute("href", "/login?next=%2Fresume-builder%3Ftemplate%3Dstudio")
+        assert "template" not in reset_mail.read_text(encoding="utf-8")
+        assert not any(c["name"].endswith("reset-destination") for c in guest.cookies())
         assert page.request.get(base + "/api/account").status == 401
         reset.goto(link)
         reset.get_by_label("New password").fill("Another password again")

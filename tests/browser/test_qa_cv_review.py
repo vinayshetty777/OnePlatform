@@ -126,7 +126,8 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
           const all=[];
           for(let index=1;index<=doc.numPages;index++){
             const page=await doc.getPage(index), content=await page.getTextContent();
-            all.push(...content.items.map(item=>item.str));
+            // Text items are styled runs, not necessarily separate words.
+            all.push(content.items.map(item=>item.str+(item.hasEOL?' ':'')).join(''));
           }
           return all.join(' ');
         }""", encoded))

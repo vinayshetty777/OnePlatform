@@ -98,15 +98,20 @@ with worker() as (url, db), sync_playwright() as pw:
         page.locator("#cv-file").set_input_files(source_pdf(browser,source))
         upload_marker = "Sensor Monitoring" if source == 2 else "Robin Ellis"
         expect(page.locator("#cv-text")).to_have_value(re.compile(upload_marker, re.I))
+        if not page.locator("#build-source").is_visible():
+            page.locator("#build-options > summary").click()
         page.locator("#build-source").select_option("cv")
         page.locator("#build-job").fill(JOB)
         requests.clear()
         build(page,target)
         expect(page.locator("#build-status")).to_contain_text("Original wording was kept")
-        assert requests and all(("One-page" if target==1 else "Two-page") in r["documentContext"] for r in requests)
+        sections = [r for r in requests if r.get("kind") == "section"]
+        assert sections and all(("One-page" if target==1 else "Two-page") in r["documentContext"] for r in sections)
         verify_pdf(page,target)
         print(f"Verified {source}-page PDF upload -> {target}-page printed PDF", flush=True)
         with page.expect_download() as downloaded:
+            if not page.locator("#download-docx").is_visible():
+                page.locator("#download-menu").click()
             page.locator("#download-docx").click()
         if os.environ.get("CHECK_PDF_DIR"):
             downloaded.value.save_as(Path(os.environ["CHECK_PDF_DIR"]) / f"length-{target}.docx")
@@ -117,6 +122,8 @@ with worker() as (url, db), sync_playwright() as pw:
             assert "sensor monitoring" in doc["sourceCv"].lower(), "the saved project lost its uploaded source"
             if "condensed" in page.locator("#build-status").inner_text().lower():
                 assert doc["lengthChanges"]
+            if not page.locator("#build-source").is_visible():
+                page.locator("#build-options > summary").click()
             page.locator("#build-source").select_option("current")
             build(page,2)
             verify_pdf(page,2,restored=True)

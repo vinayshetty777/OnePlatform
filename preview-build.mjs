@@ -1,5 +1,6 @@
 import {extractCvDocument,fitToPages} from "/cv-assets/studio-ui.js";
 import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
+import {RESUME_TEMPLATES} from "/cv-assets/studio-core.js";
 import {capturePdfPage,documentStyles,loadPdfLibrary,paginate} from "/cv-assets/cv-pages.js";
 const form=document.querySelector("#preview-build");
 const status=document.querySelector("#preview-message");
@@ -13,7 +14,84 @@ const byId=id=>document.getElementById(id);
 const result=byId("free-result");
 const view=byId("preview-viewport");
 const retry=byId("preview-retry");
+const limit=byId("preview-limit");
 const heading=form.parentElement.querySelector("h1");
+const initial=byId("preview-template"),change=byId("preview-change-template");
+const link=byId("preview-url"),job=byId("preview-job"),read=byId("preview-fetch");
+const note=byId("preview-import-status"),build=form.querySelector("button[type=submit]");
+let imported=null;
+function normalizeLink(){
+  const value=link.value.trim();
+  if(/^[\w-]+(?:\.[\w-]+)+\//.test(value))link.value="https://"+value;
+}
+link.onchange=normalizeLink;
+job.addEventListener("input",()=>{
+  if(!job.value.trim()){
+    imported=null;
+    note.textContent="";
+  }
+});
+link.oninput=()=>{
+  note.textContent="";
+  if(!link.value.trim())imported=null;
+  else if(imported && link.value.trim()!==imported.url)
+    note.textContent="The link changed. Fetch the new description or clear the link to keep the current text.";
+};
+link.onkeydown=event=>{
+  if(event.key==="Enter"){event.preventDefault();read.click();}
+};
+async function fetchDescription(){
+  normalizeLink();
+  const url=link.value.trim();
+  if(!url || !link.validity.valid){
+    note.textContent="Enter a public job link or paste the description below.";
+    link.focus();
+    return false;
+  }
+  link.readOnly=job.readOnly=read.disabled=build.disabled=true;
+  read.textContent="Fetching…";
+  note.textContent="Reading the job posting…";
+  status.textContent="";
+  try{
+    const response=await fetch("/api/ats-job-text",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({url}),signal:AbortSignal.timeout(20000)});
+    const data=await response.json();
+    if(!response.ok || !data.text?.trim()){
+      note.textContent=data.error || "Couldn’t read this link. Paste the description below.";
+      return false;
+    }
+    job.value=data.text.trim();
+    job.scrollTop=0;
+    imported={url,company:data.company};
+    note.textContent=data.truncated?"Imported the first part of this long posting. Review the text below.":
+      "Description imported. You can edit it before building.";
+    return true;
+  }catch{
+    note.textContent="Couldn’t read this link. Try again or paste the description below.";
+    return false;
+  }finally{
+    link.readOnly=job.readOnly=read.disabled=build.disabled=false;
+    read.textContent="Fetch description";
+  }
+}
+read.onclick=fetchDescription;
+for(const {name,id} of RESUME_TEMPLATES){
+  initial.add(new Option(name,id));
+  change.add(new Option(name,id));
+}
+let displayed,activePdf;
+change.onchange=async()=>{
+  if(rendering || change.disabled)return;
+  change.disabled=true;
+  try{
+    const response=await fetch("/api/resume-preview?layout=1",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({template:change.value})});
+    if(!response.ok)throw Error();
+    await show((await response.json()).preview);
+  }catch{
+    change.value=displayed;
+    status.textContent="Couldn’t change your template. Try again.";
+  }finally{change.disabled=false;}
+};
 
 // Measure at print width with the editor stylesheet isolated from the marketing page.
 async function layout(frame,{markup,settings}){
@@ -74,11 +152,15 @@ async function previewPdf(preview){
 }
 
 let rendering=false;
-async function show(preview){
+async function show(preview,existing=false){
   if(!preview || rendering)return;
   rendering=true;
+  change.value=displayed=preview.settings.template;
+  activePdf?.destroy();
+  activePdf=null;
   form.hidden=retry.hidden=result.hidden=true;
-  heading.textContent="Your tailored résumé";
+  if(existing)limit.hidden=false;
+  heading.textContent=limit.hidden?"Your tailored résumé":"Your saved résumé preview";
   form.closest(".free-preview-layout").classList.add("has-preview");
   status.textContent="Preparing your PDF preview…";
   let task;
@@ -121,7 +203,8 @@ async function show(preview){
     zoom.onchange();
     view.oncontextmenu=event=>event.preventDefault();
     await paint(1);
-    status.textContent="Saved to your account. Pro unlocks the watermark-free PDF and Word files.";
+    activePdf=task;
+    status.textContent=limit.hidden?"Saved to your account. Pro unlocks the watermark-free PDF and Word files.":"";
     result.hidden=false;
     byId("preview-upgrade").hidden=false;
   }catch{
@@ -130,16 +213,36 @@ async function show(preview){
 }
 form.onsubmit=async event=>{
   event.preventDefault();
-  const button=form.querySelector("button[type=submit]");
-  button.disabled=true;
+  if(build.matches(":disabled"))return;
+  if(link.value && imported && imported.url!==link.value.trim() && job.value.trim()){
+    note.textContent="Fetch the new description or clear the link to use the current text.";
+    read.focus();
+    return;
+  }
+  if(link.value && !job.value.trim() && !await fetchDescription())return;
+  const fields=form.querySelectorAll("fieldset");
+  fields.forEach(field=>field.disabled=true);
   try{
     status.textContent="Building your preview…";
     const {text:cvText}=await (reading || readCvUpload(input,input.files[0],extractCvDocument));
-    const response=await fetch("/api/resume-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cvText,url:form.elements.url.value,jobText:form.elements.job.value.trim()})});
+    const response=await fetch("/api/resume-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cvText,template:initial.value,jobText:job.value.trim(),company:imported?.company})});
     const result=await response.json();
-    if(!response.ok)throw Error(result.error);
-    await show(result.preview);
+    const used=response.status===409 && result.code==="free_preview_used" && result.preview;
+    if(!response.ok && !used)throw Error(result.error);
+    await show(result.preview,Boolean(used));
     heading.scrollIntoView({block:"start"});
-  }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  }catch(error){status.textContent=error.message;}finally{fields.forEach(field=>field.disabled=false);}
 };
-fetch("/api/resume-preview").then(r=>r.ok?r.json():{}).then(result=>show(result.preview)).catch(()=>{});
+async function loadPreview(){
+  try{
+    const response=await fetch("/api/resume-preview",{cache:"no-store",signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(data.preview)return show(data.preview,true);
+    status.textContent="";
+  }catch{
+    status.textContent="Couldn’t check your saved preview. If you already built one, we’ll show it when you submit.";
+  }
+  form.hidden=false;
+}
+loadPreview();

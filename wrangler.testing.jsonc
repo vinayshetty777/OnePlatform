@@ -2,35 +2,52 @@
 	"name": "one-platform-testing",
 	"main": "dist/server/index.js",
 	"compatibility_date": "2026-06-01",
+	"compatibility_flags": ["fetch_redirect_error"],
 	"workers_dev": true,
-	"triggers": {"crons":["*/15 * * * *"]},
+	"triggers": {"crons":["*/15 * * * *","* * * * *"]},
+	"queues":{
+		"producers":[{"binding":"DRAFT_QUEUE","queue":"one-platform-drafts-testing"}],
+		"consumers":[{"queue":"one-platform-drafts-testing","max_batch_size":5,"max_batch_timeout":1,"max_concurrency":4,"max_retries":2}]
+	},
 	"build": {
 		"command": "node build.mjs"
 	},
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "one-platform-testing",
+			"database_name": "one-platform-testing-eu",
+			"jurisdiction": "eu",
 			"migrations_dir": "drizzle",
-			"database_id": "9cd95f2e-04ac-434a-8054-1307905ef1dc"
+			"database_id": "8ccc7b0d-b4b0-4680-810a-a603a746db3f"
 		}
 	],
 	"vars": {
-		"PAID_USER_DAILY_CALLS": "unlimited",
-		"JSEARCH_DAILY_CALLS": "unlimited",
-		"JSEARCH_MONTHLY_CALLS": "unlimited",
-		"PAID_SOURCES_ALWAYS": "1",
+		"STRIPE_MODE": "test",
+		"INDIA_PAYMENTS_PAUSED": "1",
+		"LAUNCH_COUNTRIES": "ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr gb ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us au india",
+    "PAID_COUNTRIES":"ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us",
+		"STRIPE_AUTOMATIC_TAX": "1",
+		"STRIPE_PRODUCT_TAX_CODE": "txcd_10103000",
+		"OPS_MONITORING":"1","AI_SPEND_DAY_USD":"5","AI_SPEND_MONTH_USD":"100",
+		"PAID_USER_DAILY_CALLS": "40",
+		"JSEARCH_DAILY_CALLS": "500",
+		"JSEARCH_MONTHLY_CALLS": "5000",
+		"THEIRSTACK_PRIMARY":"1","THEIRSTACK_ENABLED":"1","THEIRSTACK_MONTHLY_JOBS":"10000",
+		"THEIRSTACK_DAILY_CALLS":"100","THEIRSTACK_MONTHLY_CALLS":"1500",
+		"FANTASTIC_JOBS_MONTHLY_JOBS":"500","FANTASTIC_JOBS_DAILY_CALLS":"20","FANTASTIC_JOBS_MONTHLY_CALLS":"100",
+		"PAID_SOURCES_ALWAYS":"0","PAID_MIN_FREE_RESULTS":"40",
 		"GOOGLE_JOBS_PROVIDER": "jsearch",
+		"JSEARCH_AUTO":"1","JSEARCH_MAX_PAGES":"1","FANTASTIC_JOBS_ENABLED":"1",
 		"ARBEITNOW_ENABLED": "0",
 		"DRAFT_PROVIDER": "openai",
 		"MODEL_API_MODEL": "gpt-6.1-terra",
 		"AI_REVIEW_MODEL":"gpt-5.4-nano","AI_EDIT_EVIDENCE":"1",
-		"AI_DAILY_CALL_LIMIT":"4000","AI_USER_DAILY_CALL_LIMIT":"120",
+		"AI_DAILY_CALL_LIMIT":"120000","AI_USER_DAILY_CALL_LIMIT":"120",
 		"AI_MODEL_FAST":"gpt-6-luna","AI_MODEL_STANDARD":"gpt-6-luna","AI_MODEL_PREMIUM":"gpt-6.1-terra",
 		"AI_MODEL_COVER_LETTER":"","AI_MODEL_COVER_REVIEW":"","AI_MODEL_RESUME_EDIT_EVIDENCE":"",
 		"AI_FALLBACK_FAST":"gpt-5.4-nano","AI_FALLBACK_STANDARD":"gpt-5.4-mini","AI_FALLBACK_PREMIUM":"gpt-5.4-mini",
 		"AI_CONCURRENCY_FAST":"8","AI_CONCURRENCY_STANDARD":"8","AI_CONCURRENCY_PREMIUM":"8",
-		"AI_DAILY_LIMIT_FAST":"4000","AI_DAILY_LIMIT_STANDARD":"4000","AI_DAILY_LIMIT_PREMIUM":"600",
+		"AI_DAILY_LIMIT_FAST":"80000","AI_DAILY_LIMIT_STANDARD":"80000","AI_DAILY_LIMIT_PREMIUM":"40000",
 		"AI_TIER_SECTION_EDITS":"STANDARD","AI_ESCALATE_UNITS":"10","AI_ESCALATE_UNIT_CHARS":"900",
 		"AI_TIER_FAST_ENABLED":"1","AI_TIER_STANDARD_ENABLED":"1","AI_TIER_PREMIUM_ENABLED":"1",
 		// OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-nano#pricing. Account rate unverified.

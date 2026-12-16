@@ -4,9 +4,10 @@ import {DatabaseSync} from "node:sqlite";
 import {createHash} from "node:crypto";
 import {readFileSync,readdirSync} from "node:fs";
 import worker from "../dist/server/index.js";
-import {cleanArchive,retentionEnd,queueInvoice,archiveInvoices} from "../billing-archive.mjs";
+import {cleanArchive,retentionEnd,queueInvoice,archiveInvoices,archiveOrder} from "../billing-archive.mjs";
 import {checkout,confirmation,offer,maintainBilling,webhook} from "../prepaid.mjs";
 import {createHmac} from "node:crypto";
+import {submitDraft,runDraft} from "../capacity.mjs";
 
 const digest=s=>createHash("sha256").update(s).digest("hex");
 function productionFixture(){
@@ -27,6 +28,26 @@ function productionFixture(){
   };
   return {...f,finance,order,emit,erase:()=>f.request("/api/profile/delete","POST",{confirm:"DELETE"})};
 }
+
+test("weekly receipts and financial evidence keep the duration and price after checkout",async t=>{
+  const {db,finance,order,env}=productionFixture();
+  env.RESEND_API_KEY="fixture";
+  order("week",Date.now());
+  db.exec("UPDATE prepaid_orders SET months=0,days=7,amount=799 WHERE id='week'");
+  db.exec("INSERT INTO payment_confirmations(order_id,email) VALUES('week','buyer@example.invalid')");
+  const row=db.prepare("SELECT * FROM prepaid_orders WHERE id='week'").get();
+  await archiveOrder(env,row);
+  const saved=finance.prepare("SELECT months,days,gross FROM billing_evidence WHERE order_id='week'").get();
+  assert.deepEqual([saved.months,saved.days,saved.gross],[0,7,799]);
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.equal(url,"https://api.resend.com/emails");
+    const text=JSON.parse(options.body).text;
+    assert.match(text,/1 Woche/);
+    assert.match(text,/7,99/);
+    return Response.json({id:"mail"});
+  });
+  assert.equal(await confirmation(env,row),"sent");
+});
 
 test("live checkout requests invoice email for its buyer and links the same order in the confirmation",async t=>{
   const {db,key,env}=productionFixture();
@@ -75,6 +96,56 @@ for(const scenario of ["active","expired","refunded","unpaid"])test("erasure pre
   assert.equal((await request("/api/profile/export")).status,401);
 });
 
+test("queued drafts stop at the deletion lock, including stale submissions and delayed queue delivery",async t=>{
+  const {env,order,erase,db,key,user}=productionFixture();
+  order("blocked");
+  const queued=[];
+  env.DRAFT_QUEUE={send:async item=>queued.push(item)};
+  t.mock.method(globalThis,"fetch",async()=>{throw Error("offline");});
+  assert.equal((await submitDraft(env,key,"{}",user)).status,202);
+  db.prepare("INSERT INTO draft_jobs(id,owner,payload,expires) VALUES('keep','other','{}',unixepoch()+300)").run();
+  assert.equal((await erase()).status,202);
+  assert.equal((await submitDraft(env,key,"{}",user)).status,423);
+  assert.equal(queued.length,1);
+  let generated=false;
+  await runDraft(env,queued[0].id,()=>{generated=true;});
+  assert.equal(generated,false);
+  assert.deepEqual(db.prepare("SELECT owner FROM draft_jobs").all().map(row=>row.owner),["other"]);
+});
+
+test("identity errors stay pending until Supabase confirms deletion, including an already deleted identity",async t=>{
+  const {env,db,request}=setup();
+  const attempts=[()=>{throw Error("test-provider-private");},()=>Response.json({error_code:"other"},{status:404}),
+    ()=>Response.json({code:404,error_code:"user_not_found"},{status:404})];
+  const logs=[];
+  t.mock.method(console,"warn",line=>logs.push(line));
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.equal(options.method,"DELETE");
+    return attempts.shift()();
+  });
+  assert.equal((await request("/api/profile/delete","POST",{confirm:"DELETE"})).status,202);
+  assert.equal((await request("/api/profile/export")).status,423);
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts").get().n,1);
+  db.exec("UPDATE account_lifecycle SET next_review=0");
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts").get().n,0);
+  assert.equal(attempts.length,0);
+  assert.ok(logs.some(line=>line.includes("erasure_identity_retry")));
+  assert.ok(!logs.join("").includes("test-provider-private"));
+});
+
+test("a missing admin key does not lock an inactive account and expired drafts clear with the queue disabled",async t=>{
+  const {env,db}=setup();
+  delete env.SUPABASE_ADMIN_KEY;
+  db.exec("UPDATE account_lifecycle SET last_seen=unixepoch('now','-25 months'),warned=unixepoch('now','-31 days'); INSERT INTO draft_jobs(id,owner,payload,expires) VALUES('old','owner','private',1)");
+  const logs=t.mock.method(console,"warn",()=>{});
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT erasing FROM account_lifecycle").get().erasing,null);
+  assert.equal(db.prepare("SELECT count(*) n FROM draft_jobs").get().n,0);
+  assert.ok(logs.mock.calls.some(c=>c.arguments[0].includes("erasure_identity_unconfigured")));
+});
+
 test("pending erasure locks access and retries after a Stripe outage",async t=>{
   const {env,order,erase,db,request}=productionFixture(); order("waiting");
   let outage=true;
@@ -97,6 +168,44 @@ test("checkout paid concurrently with deletion is archived before the workspace 
   assert.equal((await erase()).status,200);
   assert.equal(finance.prepare("SELECT intent FROM billing_evidence").get().intent,"pi_racing");
   assert.equal(db.prepare("SELECT COUNT(*) n FROM accounts").get().n,0);
+});
+
+test("an older workspace backup cannot resurrect an erased account or duplicate the independent invoice",async t=>{
+  const {backup}=await import("node:sqlite");
+  const {mkdtempSync,existsSync,unlinkSync,rmdirSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const {db,key,finance,env,order,erase,request}=productionFixture();
+  const dir=mkdtempSync(join(tmpdir(),"one-platform-restore-"));
+  const file=join(dir,"workspace.sqlite");
+  let copy;
+  try{
+    t.mock.method(globalThis,"fetch",async()=>Response.json({}));
+    order("restore-test",Date.now());
+    db.prepare("INSERT INTO resume_projects VALUES(?,'cv','{}',1)").run(key);
+    await backup(db,file);
+    assert.equal((await erase()).status,200);
+    assert.equal(finance.prepare("SELECT count(*) n FROM erased_identities WHERE account_key=?").get(key).n,1);
+    const invoice=()=>finance.prepare("SELECT count(*) n FROM billing_evidence WHERE order_id='restore-test'").get().n;
+    assert.equal(invoice(),1);
+    copy=new DatabaseSync(file);
+    assert.equal(copy.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+    assert.equal(copy.prepare("SELECT count(*) n FROM resume_projects").get().n,1);
+    // Restore only the workspace. Keep the current archive and erasure markers.
+    env.DB={prepare:q=>({bind:(...args)=>({
+      all:()=>({results:copy.prepare(q).all(...args)}),first:()=>copy.prepare(q).get(...args),run:()=>copy.prepare(q).run(...args)
+    })}),batch(writes){copy.exec("BEGIN");try{for(const w of writes)w.run();copy.exec("COMMIT");}catch(e){copy.exec("ROLLBACK");throw e;}}};
+    assert.equal((await request("/api/profile/export")).status,423);
+    await worker.scheduled({},env);
+    for(const table of ["accounts","resume_projects","email_sessions","prepaid_orders"])
+      assert.equal(copy.prepare("SELECT count(*) n FROM "+table).get().n,0,table);
+    assert.equal(invoice(),1);
+    assert.equal((await request("/api/profile/export")).status,401);
+  }finally{
+    copy?.close();db.close();finance.close();
+    if(existsSync(file))unlinkSync(file);
+    rmdirSync(dir);
+  }
 });
 
 test("a restored session is locked and a returning customer resets the inactivity notice",async t=>{
@@ -140,6 +249,32 @@ test("original invoice survives erasure; signed adjustments survive retries and 
   assert.equal(db.prepare("SELECT count(*) n FROM accounts").get().n,0);
 });
 
+test("a discounted EUR invoice can arrive first but must match the verified checkout before archiving",async t=>{
+  const {env,emit,finance,order,db}=productionFixture();
+  order("promo");
+  const invoice={livemode:true,status:"paid",metadata:{oneplatform_order_id:"promo"},created:1700000000,
+    invoice_pdf:"https://pay.stripe.com/fixture",id:"in_promo",currency:"eur",subtotal:1799,
+    total_discount_amounts:[{amount:300}],total:1499,amount_paid:1499};
+  await assert.rejects(queueInvoice(env,{...invoice,total_discount_amounts:[{amount:301}]}));
+  await emit("invoice.paid",invoice);
+  assert.equal(db.prepare("SELECT paid FROM prepaid_orders").get().paid,null);
+  assert.equal(finance.prepare("SELECT gross FROM invoice_archive_jobs").get().gross,1499);
+  const session={id:"cs_promo",client_reference_id:"promo",mode:"payment",status:"complete",payment_status:"paid",
+    livemode:true,currency:"eur",amount_subtotal:1799,total_details:{amount_discount:300},allow_promotion_codes:true,
+    amount_total:1499,payment_intent:"pi_promo"};
+  let downloads=0;
+  t.mock.method(globalThis,"fetch",async url=>{
+    if(url===invoice.invoice_pdf){downloads++;return new Response("%PDF-1.7 discounted invoice");}
+    return Response.json(session);
+  });
+  await archiveInvoices(env,()=>assert.fail("unexpected download"));
+  assert.equal(downloads,0);
+  await emit("checkout.session.completed",session);
+  await archiveInvoices(env,()=>assert.fail("unexpected archive failure"));
+  assert.equal(downloads,1);
+  assert.equal(finance.prepare("SELECT gross FROM billing_evidence WHERE invoice_id='in_promo'").get().gross,1499);
+});
+
 test("an early paid invoice is available only to its buyer and survives a delayed PDF redirect",async t=>{
   const {env,emit,finance,order,db,request}=productionFixture();
   order("ordered");order("other",Date.now());
@@ -156,7 +291,6 @@ test("an early paid invoice is available only to its buyer and survives a delaye
   assert.deepEqual((await (await request("/api/profile/invoices")).json()).invoices,[]);
   await archiveInvoices(env,()=>failures++);assert.equal(failures,0);
   const paid=Date.now();db.prepare("UPDATE prepaid_orders SET paid=? WHERE id='ordered'").run(paid);
-  const {archiveOrder}=await import("../billing-archive.mjs");
   await archiveOrder(env,db.prepare("SELECT * FROM prepaid_orders WHERE id='ordered'").get());
   assert.equal((await request("/api/profile/invoices","GET",undefined,false)).status,401);
   const history=(await (await request("/api/profile/invoices")).json()).invoices;
@@ -504,6 +638,16 @@ test("production search CV survives ordinary profile changes and clears with its
   assert.equal(db.prepare("SELECT token FROM cv_job_search_pages").get().token,"other");
 });
 
+test("scheduled retention expires usage and alerts even with monitoring off",async()=>{
+  const {db,key,env}=setup();
+  env.OPS_MONITORING="0";
+  db.prepare("INSERT INTO service_usage VALUES(date('now','-8 days'),?,3),(date('now'),?,5)").run("ai:"+key,"ai:"+key);
+  db.exec("INSERT INTO service_alerts(hour,event) VALUES(unixepoch()/3600-169,'expired'),(unixepoch()/3600,'recent')");
+  await worker.scheduled({},env);
+  assert.deepEqual(db.prepare("SELECT calls FROM service_usage").all().map(row=>row.calls),[5]);
+  assert.deepEqual(db.prepare("SELECT event FROM service_alerts").all().map(row=>row.event),["recent"]);
+});
+
 test("production pagination tokens expire independently and disappear on account erasure",async t=>{
   const {db,key,request,env}=setup();
   db.prepare("INSERT INTO cv_job_search_pages VALUES('old',?,0,'{}'),('live',?,unixepoch()+900,'{}')").run(key,key);
@@ -512,4 +656,37 @@ test("production pagination tokens expire independently and disappear on account
   t.mock.method(globalThis,"fetch",async()=>Response.json({}));
   assert.equal((await request("/api/profile/delete","POST",{confirm:"DELETE"})).status,200);
   assert.equal(db.prepare("SELECT count(*) n FROM cv_job_search_pages").get().n,0);
+});
+
+test("an isolated maintenance failure does not delay search or session expiry or expose error contents",async t=>{
+  const {db,key,env}=setup();
+  db.prepare("INSERT INTO cv_job_search_pages VALUES('remove',?,0,'{}'),('keep',?,unixepoch()+60,'{}')").run(key,key);
+  db.exec("UPDATE email_sessions SET expires_at=0");
+  const logs=[];
+  t.mock.method(console,"error",(...args)=>logs.push(args.join(" ")));
+  const prepare=env.DB.prepare;
+  env.DB.prepare=query=>{
+    if(query.startsWith("DELETE FROM confirmation_resends"))throw Error("synthetic private data");
+    return prepare(query);
+  };
+  await worker.scheduled({},env);
+  assert.deepEqual(db.prepare("SELECT token FROM cv_job_search_pages").all().map(row=>row.token),["keep"]);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM email_sessions").get().n,0);
+  assert.ok(logs.some(line=>line.includes("resend_cleanup_failed")));
+  assert.doesNotMatch(logs.join(" " ),/synthetic private data/);
+});
+
+test("workspace pages deny unnecessary browser capabilities and account data is never cached",async()=>{
+  const {request}=setup();
+  const response=await request("/profile");
+  assert.equal(response.status,200);
+  assert.match(response.headers.get("Content-Security-Policy"),/object-src 'none'/);
+  for(const name of ["camera","microphone","geolocation"])
+    assert.ok(response.headers.get("Permissions-Policy").includes(name+"=()"));
+  const account=await request("/api/account");
+  assert.equal(account.status,200);
+  assert.equal(account.headers.get("Cache-Control"),"no-store");
+  assert.equal(account.headers.get("X-Content-Type-Options"),"nosniff");
+  const redirect=await request("/Enhance-CV/?project=example");
+  assert.equal(redirect.headers.get("location"),"https://example.com/enhance-cv?project=example");
 });

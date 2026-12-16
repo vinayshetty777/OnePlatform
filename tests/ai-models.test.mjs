@@ -4,10 +4,36 @@ import {UsageLimitError} from "../service-ops.mjs";
 import {test} from "node:test";
 import {atsReviewDeadlines,conformsToSchema,createModelRunner,ModelUnavailable,retryAfterMs,routeModel,tokenCost} from "../ai-models.mjs";
 import {completeDraft} from "../ai-drafting.mjs";
+import {jobSourceDb} from "./job-source-fixture.mjs";
 
 const env={MODEL_API_MODEL:"default",AI_MODEL_FAST:"fast",AI_MODEL_STANDARD:"standard",AI_MODEL_PREMIUM:"premium"};
 const ctx={env};
 const resolved=(task,context=ctx)=>[routeModel(task,context)?.tier,routeModel(task,context)?.model];
+
+test("draft requests conceal contacts on the primary and retry while preserving original lines and evidence",async()=>{
+  const calls=[];
+  const contact="example+qa@example.org | +49 151 23456789 | (512) 555-0147 | https://www.linkedin.com/in/example-qa";
+  const source={lines:[{line:0,text:contact},{line:1,text:"2021 - 2024 · Saved 12% across 500 tests."}],quote:contact};
+  const messages=[{role:"system",content:"Map lines."},{role:"user",content:JSON.stringify(source)}];
+  const settings={DRAFT_PROVIDER:"openai",MODEL_API_MODEL:"gpt-6-luna",MODEL_API_KEY:"fixture",
+    modelTransport:async(_url,{body})=>{
+      const payload=JSON.parse(body);
+      const input=JSON.parse(payload.messages[1].content);
+      calls.push(input);
+      assert.equal(payload.store,false);
+      assert.doesNotMatch(body,/example-qa|@example|23456789|555-0147/);
+      assert.equal(input.quote,input.lines[0].text);
+      assert.deepEqual(input.lines[1],source.lines[1]);
+      if(calls.length===1)return Response.json({error:{param:"response_format"}},{status:400});
+      return Response.json({choices:[{message:{content:JSON.stringify({text:input.quote})}}]});
+    }};
+  const data=await completeDraft(settings,{task:"section_edits",messages,quality:v=>v.text===contact,
+    schema:{type:"object",properties:{text:{type:"string"}},required:["text"]}});
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0],calls[1]);
+  assert.equal(data.text,contact);
+  assert.equal(messages[1].content,JSON.stringify(source));
+});
 
 test("classifies supported tasks and honours explicit and legacy review overrides",()=>{
   const tiers={
@@ -23,6 +49,7 @@ test("classifies supported tasks and honours explicit and legacy review override
   assert.deepEqual(resolved("unmapped"),["STANDARD","default"]);
   const autoCover=routeModel("cover_letter",{env:{...env,AI_FALLBACK_PREMIUM:"quick-backup"},automaticCover:true});
   assert.deepEqual([autoCover.tier,autoCover.model,autoCover.timeoutMs,autoCover.fallbacks],["STANDARD","standard",15000,["quick-backup"]]);
+  assert.equal(routeModel("cover_draft",{env:{MODEL_API_MODEL:"writer"}}).timeoutMs,15000);
   assert.deepEqual(resolved("cover_letter",{env:{MODEL_API_MODEL:"default",AI_MODEL_COVER_LETTER:" "}}),["PREMIUM","default"]);
   const overrides={...env,AI_REVIEW_MODEL:"legacy-fast",AI_MODEL_RESUME_EDIT_EVIDENCE:"audit",AI_MODEL_COVER_LETTER:"writer"};
   assert.equal(routeModel("cover_draft",{env:overrides}).model,"writer");
@@ -99,6 +126,61 @@ test("a bad payload escalates once, and a reviewed rejection gets one higher-tie
   const accepted=await runner.run("resume_edit_evidence",ctx,{request:async route=>
     route.tier==="FAST"?{issue:"quality",value:{edits:[]}}:{value:{edits:[1]}}});
   assert.deepEqual(accepted,{edits:[1]});
+});
+
+test("short section quality retry has the remaining draft window and still runs evidence review",async()=>{
+  let now=0;
+  const calls=[],checks=[];
+  const value=await createModelRunner({now:()=>now}).run("section_edits",{env:{...env,AI_FALLBACK_PREMIUM:"backup"}},{
+    deadline:17000,
+    request:async(route,timeout)=>{
+      calls.push([route.tier,timeout]);
+      const duration=route.tier==="STANDARD"?3000:5200;
+      if(timeout<duration)throw new DOMException("timeout","TimeoutError");
+      now+=duration;
+      return {value:route.model};
+    },
+    assess:async (draft,route)=>{
+      checks.push(draft);
+      now+=5000;
+      return route.tier==="STANDARD"?{issue:"quality",value:[]}:{value:["verified"]};
+    }
+  });
+  assert.deepEqual(calls,[["STANDARD",15000],["PREMIUM",9000]]);
+  assert.deepEqual(checks,["standard","premium"]);
+  assert.deepEqual(value,["verified"]);
+  assert.ok(now<=25000);
+});
+
+test("late quality retry timeout keeps the previous verified result without starting extra calls",async()=>{
+  let now=0;
+  const calls=[];
+  const value=await createModelRunner({now:()=>now}).run("section_edits",{env:{...env,AI_FALLBACK_PREMIUM:"backup"}},{
+    deadline:17000,
+    request:async route=>{
+      calls.push(route.model);
+      if(route.tier==="STANDARD"){now=9000;return {issue:"quality",value:{edits:[]}};}
+      throw new DOMException("timeout","TimeoutError");
+    }
+  });
+  assert.deepEqual(calls,["standard","premium"]);
+  assert.deepEqual(value,{edits:[]});
+});
+
+test("short quality retries still use the backup on an immediate provider outage",async()=>{
+  let now=0;
+  const calls=[];
+  const value=await createModelRunner({now:()=>now}).run("section_edits",{env:{...env,AI_FALLBACK_PREMIUM:"backup"}},{
+    deadline:17000,
+    request:async route=>{
+      calls.push(route.model);
+      if(route.tier==="STANDARD"){now=9000;return {issue:"quality",value:{edits:[]}};}
+      if(route.model==="premium")throw new ModelUnavailable("outage",503);
+      return {value:"backup draft"};
+    }
+  });
+  assert.deepEqual(calls,["standard","premium","backup"]);
+  assert.equal(value,"backup draft");
 });
 
 test("timeouts retry on the same tier before falling back",async()=>{
@@ -261,8 +343,9 @@ test("a section started on Premium can use Standard when only the Premium quota 
 });
 
 test("Luna uses its tier token cap, JSON compatibility mode only when required, and mini on a 503",async t=>{
-  const settings={...production,DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",
-    AI_DAILY_CALL_LIMIT:"",AI_DAILY_LIMIT_STANDARD:"",AI_DAILY_LIMIT_PREMIUM:"",OPS_MONITORING:"0"};
+  const {DB,sqlite}=jobSourceDb(t);
+  sqlite.exec("CREATE TABLE service_usage(day TEXT,service TEXT,calls INTEGER,PRIMARY KEY(day,service))");
+  const settings={...production,DB,DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",OPS_MONITORING:"0"};
   const calls=[];
   const schema={type:"object",properties:{text:{type:"string"}},required:["text"]};
   let offline=false,malformed=false;
@@ -288,4 +371,6 @@ test("Luna uses its tier token cap, JSON compatibility mode only when required, 
   offline=true;
   assert.deepEqual(await draft(),{text:"ok"});
   assert.deepEqual(calls.map(call=>call.model),["gpt-6-luna","gpt-5.4-mini"]);
+  assert.equal(sqlite.prepare("SELECT sum(calls) n FROM service_usage WHERE service='ai'").get().n,7);
+  assert.ok(sqlite.prepare("SELECT min(micros) cost FROM spend_windows").get().cost>0);
 });

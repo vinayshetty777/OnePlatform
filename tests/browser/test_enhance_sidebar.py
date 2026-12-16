@@ -81,6 +81,8 @@ def verify(page, url, width):
     expect(page.locator("#preview-frame").content_frame.locator(".pagedjs_page").first).to_be_visible(timeout=45000)
     page.locator("#preview-close").click()
     page.goto(url + "/resume-builder")
+    expect(page.locator("#guide-title")).to_have_text("Choose a template")
+    page.locator("#guide-full").click()
     expect(page.locator("#sheet .doc")).to_be_visible()
     expect(tabs).to_be_visible()
     edit.click()

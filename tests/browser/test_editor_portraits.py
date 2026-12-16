@@ -1,55 +1,69 @@
-"""Exercise portrait uploads with the built Worker's real editor headers and local preview assets."""
-import io
-import json
+"""Run synthetic photo uploads against the disposable worker and real editor headers."""
 import re
-import subprocess
-from common import BASE, PROJECT
-from PIL import Image
+import struct
+import zlib
+from common import BASE
+from authctx import fresh_context
 from playwright.sync_api import sync_playwright, expect
 
-# Render the authenticated document routes with a disposable Pro account. No real account data is used.
-documents = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
-import worker from "./dist/server/index.js";
-const env={LOCAL_CV_PREVIEW:true,DB:{prepare:q=>({bind:()=>({first:()=>q.includes("email_sessions")?
-  {user_id:"portrait-fixture"}:{display_name:"Portrait Fixture",country:"india"}})})}};
-const pages={};
-for(const name of ["resume-builder","cover-letter"]){
- const r=await worker.fetch(new Request("http://127.0.0.1:8766/"+name,{headers:{cookie:"__Host-role-desk-session="+"f".repeat(64)}}),env);
- pages[name]={status:r.status,headers:Object.fromEntries(r.headers),body:await r.text()};
-}
-console.log(JSON.stringify(pages));
-"""], cwd=PROJECT,encoding="utf-8"))
-buf=io.BytesIO()
-Image.new("RGB",(80,100),(150,32,214)).save(buf,"PNG")
-upload={"name":"portrait.png","mimeType":"image/png","buffer":buf.getvalue()}
+
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+# A solid RGB test image avoids external services and dependencies.
+image = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 80, 100, 8, 2, 0, 0, 0)) +
+         chunk(b"IDAT", zlib.compress((b"\0" + bytes([150, 32, 214])*80)*100)) + chunk(b"IEND", b""))
+upload = {"name":"portrait.png", "mimeType":"image/png", "buffer":image}
+
+
+def expand(panel):
+    if panel.get_attribute("open") is None:
+        panel.locator(":scope > summary").click()
+
 
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(channel="msedge")
-    page=browser.new_page()
-    page.route("**/api/**", lambda r:r.fulfill(json={"storageKey":"portrait-fixture","projects":[],"plan":"pro"}))
-    for name,file_id in [("resume-builder","portrait-file"),("cover-letter","letter-image")]:
-        page.route(BASE+"/"+name,lambda r:r.fulfill(**documents[name]))
-        page.goto(BASE+"/"+name)
-        page.locator("#sheet .doc").wait_for()
-        page.evaluate("document.querySelectorAll('details').forEach(d=>d.open=true)")
-        page.get_by_label("Full name" if name=="resume-builder" else "Your name",exact=True).fill("Alex Example")
+    browser = pw.chromium.launch(channel="msedge")
+    for route, style, photo, upload_id in [("resume-builder", "manual", "portrait-controls", "portrait-file"),
+                                            ("cover-letter", "letter-style", "letter-photo", "letter-image")]:
+        page = fresh_context(browser, viewport={"width":1440, "height":900}).new_page()
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        response = page.goto(BASE+"/"+route)
+        assert response.ok
+        if route == "resume-builder":
+            page.locator("#guide-full").click()
+            page.get_by_label("Full name", exact=True).fill("Alex Example")
+        else:
+            page.locator("#editor-tab-edit").click()
+            expand(page.locator("#letter-details"))
+            page.get_by_label("Your name", exact=True).fill("Alex Example")
+            expand(page.locator("#letter-body"))
+            expand(page.locator("#body .outline-item").first)
+            page.locator("#body textarea").first.fill("I am applying for the analyst position.")
+        expect(page.locator("#sheet")).to_contain_text("Alex Example")
+        page.locator("#editor-tab-setup").click()
+        expand(page.locator("#"+style))
         page.locator("#style-picker").click()
         page.locator('#gallery button[value="studio"]').click()
         page.locator("#use-layout").click()
-        page.locator("#"+file_id).set_input_files(upload)
-        def decoded():
-            page.wait_for_function("document.querySelector('#sheet img.resume-portrait')?.naturalWidth===144")
-        decoded()
-        page.reload()
-        decoded()
-        if name=="resume-builder":
+        expand(page.locator("#"+photo))
+        page.locator("#"+upload_id).set_input_files(upload)
+        for reload in [False, True]:
+            if reload:
+                page.reload()
+            page.wait_for_function("() => document.querySelector('#sheet img.resume-portrait')?.naturalWidth===144")
+            expect(page.locator("#sheet")).to_contain_text("Alex Example")
+        if route == "resume-builder":
             page.locator("#preview-pages").click()
-            frame=page.frame_locator("#preview-frame")
-            image=frame.locator(".pagedjs_page img.resume-portrait").first
+            image = page.frame_locator("#preview-frame").locator(".pagedjs_page img.resume-portrait").first
             expect(image).to_be_visible(timeout=20000)
             assert image.evaluate("el=>el.complete && el.naturalWidth===144")
         else:
-            pdf=page.pdf(print_background=True)
+            pdf = page.pdf(print_background=True)
             assert re.search(rb"/Subtype /Image\s+/Width 144\s+/Height 144",pdf), "Missing uploaded image in PDF"
+        assert not errors, errors
+        page.close()
     browser.close()
 print("Portrait upload, reload and print checks passed.")

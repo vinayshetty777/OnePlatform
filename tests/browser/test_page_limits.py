@@ -1,115 +1,106 @@
-import re, sys
-from common import BASE, CV, JOB, LINKEDIN_JOB, OUT  # sets up the Playwright path first
-from playwright.sync_api import sync_playwright
-from authctx import fresh_context, RESET_JS
+"""Confirm short and long résumé and cover letter print limits on a disposable account."""
+import re
+from common import BASE
+from playwright.sync_api import sync_playwright, expect
+from authctx import fresh_context
 
-failures = []
 
-def pdf_pages(data: bytes) -> int:
-    return len(re.findall(rb"/Type\s*/Page[^s]", data))
+def expand(details):
+    if details.get_attribute("open") is None:
+        details.locator(":scope > summary").click()
 
-def fill_resume(page, jobs, bullets_per_job, words_per_bullet, skills=6):
-    page.get_by_label("Full name").fill("Ada Test")
-    page.get_by_label("Headline, for example Data Analyst").fill("Data Analyst")
-    page.get_by_label("Email", exact=True).fill("ada@example.com")
-    page.get_by_label("Phone").fill("+49 30 1234567")
+
+def print_pages(page, paper, maximum):
+    data = page.pdf(format=paper, print_background=True, prefer_css_page_size=True)
+    count = len(re.findall(rb"/Type\s*/Page\b", data))
+    assert 1 <= count <= maximum, (paper, maximum, count)
+    assert data.startswith(b"%PDF-")
+    return count
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="msedge")
+    errors = []
+
+    def editor(route):
+        page = fresh_context(browser, viewport={"width":1400,"height":1000}, reduced_motion="reduce").new_page()
+        page.set_default_timeout(12000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(BASE+"/"+route)
+        expect(page.locator("#sheet .doc")).to_be_visible(timeout=20000)
+        return page
+
+    page = editor("resume-builder")
+    page.locator("#guide-full").click()
+    page.get_by_label("Full name", exact=True).fill("Ada Test")
+    page.locator("#resume-headline").fill("Data Analyst")
+    page.locator("#personal").get_by_label("Email", exact=True).fill("ada@example.invalid")
+    page.locator("#personal").get_by_label("Phone").fill("+49 30 1234567")
     page.locator("#personal").get_by_label("Location").fill("Berlin")
-    page.locator("#summary textarea").fill("Data analyst with five years of experience in SQL reporting and dashboards for finance teams.")
-    exp = page.locator("[data-section]").first
-    for i in range(jobs):
-        exp.get_by_role("button", name="Add entry").click()
-        page.get_by_label("Job title", exact=True).nth(i).fill(f"Role {i+1}")
-        page.get_by_label("Company").nth(i).fill(f"Company {i+1}")
-        page.get_by_label("Start", exact=True).nth(i).fill("2019")
-        page.get_by_label("End (or Present)").nth(i).fill("2021")
-        text = "\n".join(
-            f"Delivered project {j+1} for stakeholders, improving reporting speed by {10+j}% using SQL and Power BI " +
-            " ".join(["workstream"] * max(0, words_per_bullet - 14))
-            for j in range(bullets_per_job))
-        page.get_by_label("Achievements, one per line").nth(i).fill(text)
-    if skills:
-        page.locator("[data-section]").nth(2).locator("textarea").fill(", ".join(f"Skill {i}" for i in range(skills)))
+    expand(page.locator("#summary-panel"))
+    page.locator("#summary textarea").first.fill("Data analyst with five years of experience in SQL reporting and dashboards for finance teams.")
 
-def check(name, cond, detail=""):
-    print(("PASS " if cond else "FAIL ") + name + (" " + detail if detail else ""))
-    if not cond:
-        failures.append(name)
+    def append_roles(first, last, bullet_count, extra_words):
+        page.locator("#editor-tab-edit").click()
+        expand(page.locator("#sections-panel"))
+        experience = page.locator("#sections > .card").filter(has=page.locator("summary .outline-caption strong").filter(has_text="Experience")).first
+        expand(experience.locator(":scope > details"))
+        for index in range(first, last+1):
+            experience.get_by_role("button", name="Add entry", exact=True).click()
+            entry = experience.locator(".entry-form:visible").last
+            for key, value in [("title", f"Role {index}"), ("company", f"Company {index}"), ("start", "2019"), ("end", "2021")]:
+                entry.locator(f'[data-field="{key}"] input').fill(value)
+            bullets = "\n".join(
+                f"Delivered project {index}-{j+1} for stakeholders, improving reporting speed by {10+j}% using SQL and Power BI" +
+                " workstream"*extra_words for j in range(bullet_count))
+            entry.locator("textarea").first.fill(bullets)
+        expect(page.locator("#sheet")).to_contain_text(f"Company {last}")
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(channel="msedge")
+    def setup(pages, paper="a4"):
+        page.locator("#editor-tab-setup").click()
+        expand(page.locator("#manual"))
+        page.locator("#paper").select_option(paper)
+        page.locator("#pages").select_option(str(pages))
 
-    # 1. Short resume, 1-page target -> exactly 1 page in the PDF
-    page = fresh_context(browser, viewport={"width": 1400, "height": 900}).new_page()
-    page.goto(BASE + "/resume-builder")
-    page.wait_for_selector("#sheet .doc")
-    page.evaluate(RESET_JS)
-    page.reload(); page.wait_for_selector("#sheet .doc")
-    fill_resume(page, jobs=1, bullets_per_job=2, words_per_bullet=16)
-    page.locator("#pages").select_option("1")
-    page.wait_for_timeout(400)
-    data = page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
-    n = pdf_pages(data)
-    check("short resume, 1-page target -> PDF has 1 page", n == 1, f"(PDF pages: {n})")
-    check("short resume print button enabled", page.locator("#print").is_enabled())
+    meta = page.locator("#page-meta")
+    append_roles(1,1,2,2)
+    for paper, label in [("a4", "A4"), ("letter", "Letter")]:
+        setup(1,paper)
+        expect(meta).to_contain_text(label)
+        expect(page.locator("#print")).to_be_enabled()
+        print_pages(page, label, 1)
+    append_roles(2,4,4,4)
+    setup(2)
+    expect(meta).to_contain_text("A4")
+    expect(page.locator("#print")).to_be_enabled()
+    print_pages(page, "A4", 2)
+    append_roles(5,10,8,20)
+    for pages in [1,2]:
+        setup(pages)
+        expect(meta).to_contain_text(f"Too long for {pages} page")
+        expect(page.locator("#print")).to_be_disabled()
+    page.close()
 
-    # 2. Medium resume, 2-page target -> PDF is at most 2 pages
-    page.locator("#pages").select_option("2")
-    fill_resume(page, jobs=4, bullets_per_job=4, words_per_bullet=18)
-    page.wait_for_timeout(400)
-    meta = page.locator("#page-meta").inner_text()
-    data = page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
-    n = pdf_pages(data)
-    check("medium resume, 2-page target -> PDF has at most 2 pages", n <= 2, f"(PDF pages: {n}; meta: {meta[:90]})")
-    check("medium resume, 2-page target -> print enabled when it fits", page.locator("#print").is_enabled() == ("Too long" not in meta))
-
-    # 3. Very long resume, 1-page target -> must not claim to fit; printing disabled
-    page.locator("#pages").select_option("1")
-    fill_resume(page, jobs=8, bullets_per_job=6, words_per_bullet=22)
-    page.wait_for_timeout(400)
-    meta = page.locator("#page-meta").inner_text()
-    check("very long resume, 1-page target -> says too long", "Too long for 1 page" in meta, f"(meta: {meta[:120]})")
-    check("very long resume, 1-page target -> print disabled", page.locator("#print").is_disabled())
-
-    # 4. Very long resume, 2-page target -> must not claim to fit; printing disabled
-    page.locator("#pages").select_option("2")
-    page.wait_for_timeout(400)
-    meta = page.locator("#page-meta").inner_text()
-    check("very long resume, 2-page target -> says too long or fits after reduction", ("Too long for 2 pages" in meta) or ("Fits 2 pages" in meta), f"(meta: {meta[:120]})")
-    if "Too long" in meta:
-        check("very long resume, 2-page target -> print disabled", page.locator("#print").is_disabled())
-
-    # 5. US Letter with 1-page target and short content -> 1 page
-    page.evaluate(RESET_JS)
-    page.reload(); page.wait_for_selector("#sheet .doc")
-    fill_resume(page, jobs=1, bullets_per_job=2, words_per_bullet=16)
-    page.get_by_label("Paper").select_option("letter")
-    page.locator("#pages").select_option("1")
-    page.wait_for_timeout(400)
-    data = page.pdf(format="Letter", print_background=True, prefer_css_page_size=True)
-    n = pdf_pages(data)
-    check("letter paper, 1-page target -> PDF has 1 page", n == 1, f"(PDF pages: {n})")
-
-    # 6. Cover letter must fit one page; long letter disables printing
-    cover = fresh_context(browser, viewport={"width": 1400, "height": 900}).new_page()
-    cover.goto(BASE + "/cover-letter")
-    cover.wait_for_selector("#sheet .doc")
-    cover.evaluate(RESET_JS)
-    cover.reload(); cover.wait_for_selector("#sheet .doc")
-    cover.get_by_label("Your name").fill("Ada Test")
-    cover.get_by_label("Company", exact=True).fill("Acme")
+    cover = editor("cover-letter")
+    cover.locator("#editor-tab-edit").click()
+    expand(cover.locator("#letter-details"))
+    cover.get_by_label("Your name",exact=True).fill("Ada Test")
+    cover.get_by_label("Company",exact=True).fill("Acme")
     cover.get_by_label("Job title you are applying for").fill("Data Analyst")
-    cover.get_by_role("button", name="Add paragraph").click()
-    cover.locator("#body textarea").nth(0).fill("I am applying for the Data Analyst role at Acme.")
-    cover.locator("#body textarea").nth(1).fill("I have built SQL reporting for five years.")
-    cover.wait_for_timeout(300)
-    data = cover.pdf(format="A4", print_background=True, prefer_css_page_size=True)
-    n = pdf_pages(data)
-    check("short cover letter -> PDF has 1 page", n == 1, f"(PDF pages: {n})")
-    cover.locator("#body textarea").nth(0).fill(" ".join(["Long paragraph sentence with detail about delivery."] * 400))
-    cover.wait_for_timeout(300)
-    meta = cover.locator("#page-meta").inner_text()
-    check("long cover letter -> says too long and disables printing", "Too long for one page" in meta and cover.locator("#print").is_disabled(), f"(meta: {meta[:100]})")
-
+    expand(cover.locator("#letter-body"))
+    cover.get_by_role("button",name="Add paragraph",exact=True).click()
+    paragraphs = cover.locator("#body textarea")
+    expand(cover.locator("#body .outline-item").nth(0))
+    paragraphs.nth(0).fill("I am applying for the Data Analyst role at Acme.")
+    expand(cover.locator("#body .outline-item").nth(1))
+    paragraphs.nth(1).fill("I have built SQL reporting for five years.")
+    expect(cover.locator("#sheet")).to_contain_text("SQL reporting")
+    expect(cover.locator("#print")).to_be_enabled()
+    print_pages(cover, "A4", 1)
+    expand(cover.locator("#body .outline-item").nth(0))
+    paragraphs.first.fill("Long paragraph sentence with detail about delivery. "*160)
+    expect(cover.locator("#page-meta")).to_contain_text("Too long for the selected length")
+    expect(cover.locator("#print")).to_be_disabled()
+    assert not errors, errors
     browser.close()
-
-print("ALL PAGE LIMIT CHECKS PASSED" if not failures else "FAILURES: " + ", ".join(failures))
+print("ALL PAGE LIMIT CHECKS PASSED")

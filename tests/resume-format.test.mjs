@@ -1,7 +1,55 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {emptyResume, migrateResume, newSection, renderResumeHtml, resumeDocxXml, centredBlocks,
-  plainResumeForDownload, RESUME_TEMPLATES} from "../studio-core.mjs";
+  plainResumeForDownload, RESUME_TEMPLATES, buildResume, parseCv, retargetResume, competencyRows, importLines} from "../studio-core.mjs";
+
+test("wrapped skill categories stay intact through import, ranking, retargeting and export",()=>{
+  const lines=[
+    "Cloud: Azure (Data Factory, ADLS Gen2), AWS,",
+    "Docker, CI/CD, Git, Jenkins",
+    "Languages, ML & AI: Python (production-grade, tested), SQL, Pandas, NumPy, Bash; Machine",
+    "Learning (XGBoost, SHAP); Agentic AI (LangGraph, LangChain)",
+    "Engineering: Data Quality &",
+    "Validation Routines, Data Governance",
+    "Dashboards",
+    "Automation",
+  ];
+  const cvText=["Alex Example","alex@example.org","Core Competencies",...lines].join("\n");
+  const first=importLines(cvText).indexOf(lines[0]);
+  const expected=[lines.slice(0,2).join(" "),lines.slice(2,4).join(" "),lines[4]+" "+lines.slice(5).join(", ")];
+  const skills=doc=>doc.sections.find(s=>s.type==="skills");
+  const plan={entries:[{type:"skills",fields:[{first,last:first+lines.length-1,key:"text",quote:""}]}]};
+  for(const reviewedCv of [parseCv(cvText),parseCv(cvText,plan)]){
+    assert.deepEqual(skills(reviewedCv).text.split("\n"),expected);
+    const {doc}=buildResume({cvText,reviewedCv,jobText:"Data Engineer\nDevelop dashboards and automation with SQL."});
+    const next=retargetResume(doc,"Platform Engineer\nUse Docker, CI/CD and Jenkins.");
+    for(const version of [doc,next]){
+      assert.deepEqual(skills(version).text.split("\n").sort(),[...expected].sort());
+      for(const {id} of RESUME_TEMPLATES){
+        version.template=id;
+        const html=renderResumeHtml(version);
+        assert.equal((html.match(/<p><strong>/g)||[]).length,3,id);
+        for(const row of expected){
+          const escaped=row.replaceAll("&","&amp;");
+          assert.ok(html.replace(/<\/?strong>/g,"").includes("<p>"+escaped+"</p>"),id+" "+row);
+          assert.ok(resumeDocxXml(version).includes(escaped),id+" Word "+row);
+          assert.ok(plainResumeForDownload(version).includes(row),id+" text "+row);
+        }
+      }
+    }
+  }
+  const saved=draft();
+  saved.sourceCv=cvText;
+  saved.sections[0].text=[lines[4],lines[0],lines[2],lines[5],lines[7],lines[3],lines[6],lines[1]].join("\n");
+  assert.deepEqual(skills(migrateResume(saved)).text.split("\n"),expected);
+});
+
+test("category separators follow the editor setting without splitting parentheses or category names",()=>{
+  const text="Platforms: Azure (Functions, Storage), AWS,\nDocker\nGit\nLanguages, ML: Python | R";
+  assert.deepEqual(competencyRows(text,"comma"),["Platforms: Azure (Functions, Storage), AWS, Docker, Git","Languages, ML: Python, R"]);
+  assert.deepEqual(competencyRows(text,"bars"),["Platforms: Azure (Functions, Storage) | AWS | Docker | Git","Languages, ML: Python | R"]);
+  assert.deepEqual(competencyRows("Skills:\nGit\nJenkins","comma"),["Skills: Git, Jenkins"]);
+});
 
 function draft() {
   const doc = emptyResume();

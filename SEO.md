@@ -12,15 +12,26 @@ The apex previously served the testing Worker as its custom domain. Google had a
 
 ## What is public
 
-- The homepage, six tool introductions and seven guide pages are listed in `search-visibility.mjs`. Public responses include an English title, description, canonical link, Open Graph and Twitter cards, a site and organization graph, and breadcrumbs on subpages. The six full guides also have Article metadata.
+- The homepage, six tool introductions, guide directory and thirteen articles are listed in `search-visibility.mjs`. Public responses include an English title, description, canonical link, Open Graph and Twitter cards, a site and organization graph, and breadcrumbs on subpages. The directory uses an ItemList in reading order. Article headlines match the visible headings.
+- The homepage links to three English-language campaigns in `regional-guides.mjs`. Europe covers multi-country searches, the US covers career changes and India covers off-campus applications. The Europe guide links to the Germany student guide. Campaign links use public canonical paths with optional channel tags. Registration retains only the selected tool.
 - The public introductions to ATS Checker and Interview Prep are separate from the tools. The tools still require their existing account and pass checks. Job search introduces the service. It does not publish private search results as JobPosting records.
 - The guides include examples and explain how matches and edits work. Keep content and markup consistent. Publish genuinely translated pages before adding hreflang. Add regional guides only for distinct local questions.
 - Links and article content work without client JavaScript. Keep the public site's text readable by search crawlers. Google describes [AI search visibility](https://developers.google.com/search/docs/appearance/ai-features). [OpenAI's crawler documentation](https://developers.openai.com/api/docs/bots) distinguishes OAI-SearchBot from GPTBot. The site uses the same public search policy for crawlers and visitors. Check external CDN bot controls independently.
 - The Worker adds noindex to signed-in pages, APIs, login, account, checkout, individual projects, duplicate market pages, unlisted responses and non-production HTML. API paths are also disallowed in robots.txt. Only approved public routes enter the sitemap. [Robots directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing) complement server-side authorization. Keep private customer content out of public content and diagnostics.
 
+## OpenSEO checks
+
+Run `npm run seo:audit` from the application directory after installing development dependencies. The command builds the Worker, reads the public pages without a session and writes `.seo-reports/local.html`, `local.json` and `local-keywords.txt`. A failing check returns a nonzero exit code. The regression suite also runs the auditor. For a read-only comparison with production, run `node scripts/open-seo.mjs --live`. The output filenames start with `live`. The live site can have fewer articles while changes await deployment.
+
+The audit runs [OpenSEO’s page analyzer and issue reporters](https://github.com/every-app/open-seo/tree/e00d5d6a1d06842a056f7cb75c858d6cc7c7c6e9/src/server/lib/audit) on HTML from the existing public sitemap check. It looks for duplicate visible text, title and description issues, heading order, absent alt attributes and thin content. The One Platform checks cover public route restrictions, canonical links, breadcrumbs, sharing images, crawl depth and private-page exclusions. The tool reads only anonymous public URLs, approved images, robots.txt and sitemap.xml. Reports are local and excluded from Git. No additional code runs in the customer browser or production Worker.
+
+Each suggested query is an editorial starting point. To research these in a separate private OpenSEO instance, paste the keyword file into Saved Keywords, one query per line. Configure the relevant market and language before running any paid checks. [OpenSEO setup and credentials](https://github.com/every-app/open-seo/blob/e00d5d6a1d06842a056f7cb75c858d6cc7c7c6e9/docs/DATAFORSEO_API_KEY.md) are separate from One Platform. Keep provider credentials in that instance. This integration does not start paid requests, rank tracking, MCP, a dashboard server or automated submissions.
+
+The MIT license and generated audit module live in `scripts/vendor/open-seo/`. To reproduce them, clone the upstream repository and run `node scripts/import-open-seo.mjs /path/to/open-seo`. The importer reads the pinned commit with Git. Review source, parser version, license and regression results when updating the pin.
+
 ## Before release
 
-Run `node build.mjs`, `node --test tests/*.test.mjs`, `node scripts/seo-audit.mjs` and `python tests/browser/test_seo_pages.py`. The audit exercises the compiled Worker with production-format requests locally. It checks every sitemap URL and follows plain links from the homepage. The browser test checks three widths with scripting off. On a preview host expect a sitewide robots disallow and noindex even when the sitemap is available for testing.
+Run `npm run seo:audit`, `node --test tests/*.test.mjs` and `python tests/browser/test_seo_pages.py`. The audit exercises the compiled Worker with production-format requests locally. It checks every sitemap URL and follows plain links from the homepage. The browser test checks three widths with scripting off. On a preview host expect a sitewide robots disallow and noindex even when the sitemap is available for testing.
 
 ## Search Console release checks
 

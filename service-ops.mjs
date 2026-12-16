@@ -84,6 +84,11 @@ export async function flushAlerts(env,send) {
     if(status==="accepted" || status==="preview")
       await env.DB.prepare("UPDATE service_alerts SET sent=1 WHERE hour=? AND event=?").bind(row.hour,row.event).run();
   }
+}
+
+// Retention also runs when monitoring is disabled or the mail provider is down.
+export async function pruneServiceHistory(env) {
+  if(!env.DB)return;
   await env.DB.batch([
     env.DB.prepare("DELETE FROM service_usage WHERE day<date('now','-7 days')").bind(),
     env.DB.prepare("DELETE FROM service_alerts WHERE hour<unixepoch()/3600-168").bind()

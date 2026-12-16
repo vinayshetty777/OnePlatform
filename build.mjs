@@ -20,20 +20,23 @@ const coreSource = (await readFile(new URL("studio-core.mjs", root), "utf8"))
   .replace(/^import .* from "\.\/global-language\.mjs";/m,"")
   .replace(/^import .* from "\.\/generated-text\.mjs";/m,"")
   .replace(/^import .* from "\.\/document-language\.mjs";/m,"")
+  .replace(/^import .* from "\.\/cv-entry-groups\.mjs";/m,"")
   .replace(/^export (?=(?:async )?function |const |let |class )/gm, "");
 const coreExports = ["SECTION_TYPES","RESUME_TEMPLATES","coverReference","jobStrengths","postingCompany","postingTitle","translateDoc","emptyResume","atsReport", "parseCv", "withinPostingWindow", "searchRole", "titleMatches", "germanTitle", "migrateResume", "resumeText", "resumeDocx", "expandTitles", "pickJobs", "optimizeForJob", "coverLetterFor", "cleanAiLetter"];
 // Stop the build if the Worker calls a shared function that is not in the list above (it would fail at run time).
-coreExports.push("searchProfileFromCv","cvSearchTitle","jobMatch","jobMatchLevel","sameJobKey","cleanCvText");
-coreExports.push("cvListingMatcher","renderResumeHtml","cleanCoverTitle","buildResume","cvContactLocation","previousApplicationTargets","emptyCover","coverBlocks","postingAddress","jobKeywords","withinJobSearchWindow");
+coreExports.push("COVER_TEMPLATES","coverTitleContext","coverSubjectLine","searchProfileFromCv","cvSearchTitle","jobMatch","jobMatchLevel","sameJobKey","cleanCvText");
+coreExports.push("cvListingMatcher","renderResumeHtml","headlineFromPosting","cleanCoverTitle","buildResume","cvContactLocation","previousApplicationTargets","emptyCover","coverBlocks","postingAddress","jobKeywords","withinJobSearchWindow");
 const notBundled = [...new Set([...workerSource.matchAll(/StudioCore\.([A-Za-z_$][\w$]*)/g)].map(m => m[1]))].filter(name => !coreExports.includes(name));
 if (notBundled.length) throw new Error("worker.mjs uses StudioCore functions missing from coreExports in build.mjs: " + notBundled.join(", "));
-const source = ['import {detectLanguage,baseLanguage,stopWordsFor,keywordSegments,keywordNoise,localizedHeading,dateRange,singleDate,currentRole,marketDocumentDefaults,formatCvDate,cvDateParts,localizedSection,languageRule,normalizeExperienceSummary,removeSummaryPronoun,regionalEnglish,styleGuidance} from "./global-language.mjs";',"const StudioCore = (() => {", coreSource, "return {" + coreExports.join(", ") + "};", "})();", workerSource].join(String.fromCharCode(10));
+const source = ['import {groupedEntries,experienceSubheading,skillColumns} from "./cv-entry-groups.mjs";','import {detectLanguage,baseLanguage,stopWordsFor,keywordSegments,keywordNoise,localizedHeading,dateRange,singleDate,currentRole,marketDocumentDefaults,formatCvDate,cvDateParts,localizedSection,languageRule,letterSubject,normalizeExperienceSummary,removeSummaryPronoun,regionalEnglish,styleGuidance} from "./global-language.mjs";',"const StudioCore = (() => {", coreSource, "return {" + coreExports.join(", ") + "};", "})();", workerSource].join(String.fromCharCode(10));
 const auth = await readFile(new URL("email-auth.mjs", root), "utf8");
 const brandMark = await readFile(new URL("brand-mark.svg", root), "utf8");
 const {cvUpload}=await import("./cv-upload.mjs");
-const menu = (await readFile(new URL("platform-menu.html", root), "utf8")).replace("__BRAND_MARK__", brandMark);
+const {workspaceFetch}=await import("./draft-client.mjs");
+const menu = (await readFile(new URL("platform-menu.html", root), "utf8")).replace("__BRAND_MARK__", brandMark)
+  .replace("/*__WORKSPACE_FETCH__*/ fetch",()=>workspaceFetch.toString());
 const cityField = await readFile(new URL("city-picker.html",root),"utf8");
-const motionAssets='<link rel="stylesheet" href="/cv-assets/platform-motion.css"><script defer src="/cv-assets/platform-motion.js"></script>';
+const motionAssets='<link rel="stylesheet" href="/cv-assets/platform-motion.css"><script defer src="/cv-assets/platform-motion.js"></script><script type="module" src="/cv-assets/motion-scenes.js"></script>';
 const theme = page => page.replace("</head>",'<link rel="stylesheet" href="/cv-assets/platform-theme.css">'+motionAssets+'</head>');
 async function toolPage(file) {
   let html = await readFile(new URL(file, root), "utf8");
@@ -65,6 +68,7 @@ const atsCheckerPage = await toolPage("ats-checker.html");
 const copilotPrivacyPage = await readFile(new URL("copilot-privacy.html", root), "utf8");
 const cvPresets = JSON.parse((await readFile(new URL("cv-presets.json", root), "utf8")).replace(/^﻿/, ""));
 const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
+  "draft-client.mjs":"draft-client.mjs",
   "document-language.mjs":"document-language.mjs",
   "cv.css": "cv.css",
   "cv.js": "cv.mjs",
@@ -87,8 +91,11 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "posting-context.mjs":"posting-context.mjs",
   "studio-ui.js": "studio-ui.mjs",
   "studio-core.js": "studio-core.mjs",
+  "cv-entry-groups.mjs": "cv-entry-groups.mjs",
   "generated-text.mjs": "generated-text.mjs",
   "resume-builder.js": "resume-builder.mjs",
+  "resume-guide.js": "resume-guide.mjs",
+  "resume-guide.css": "resume-guide.css",
   "certificate-images.mjs":"certificate-images.mjs",
   "cover-letter.js": "cover-letter.mjs",
   "job-geo.js": "job-geo.mjs",
@@ -101,6 +108,8 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "prep-studio.js":"prep-studio.mjs",
   "interview-studio.css":"interview-studio.css",
   "interview-prep.js": "interview-prep.mjs",
+  "prep-chat.js":"prep-chat.mjs",
+  "prep-chat-source.js":"prep-chat-source.mjs",
   "interview-answers.mjs": "interview-answers.mjs",
   "interview-contract.mjs": "interview-contract.mjs",
   "section-agent.js":"section-agent.mjs",
@@ -133,12 +142,16 @@ await writeFile(new URL("dist/server/global-language.mjs",root),globalLanguages.
 cvAssets["platform-theme.css"]=await readFile(new URL("platform-theme.css",root),"utf8");
 cvAssets["platform-motion.js"]=await readFile(new URL("platform-motion.mjs",root),"utf8");
 cvAssets["platform-motion.css"]=await readFile(new URL("platform-motion.css",root),"utf8");
+cvAssets["platform-motion.css"]+="\n"+await readFile(new URL("tool-surfaces.css",root),"utf8");
+cvAssets["motion-scenes.js"]=await readFile(new URL("motion-scenes.mjs",root),"utf8");
 const {outputFiles:[reels]} = await bundle({
   entryPoints:["reel-wall.jsx"], absWorkingDir:fileURLToPath(root), bundle:true,
   format:"esm", minify:true, write:false, define:{"process.env.NODE_ENV":'"production"'}
 });
 cvAssets["reel-wall.js"]=reels.text;
 cvAssets["reel-wall.css"]=await readFile(new URL("reel-wall.css",root),"utf8");
+cvAssets["landing.css"]=await readFile(new URL("landing.css",root),"utf8");
+cvAssets["landing.js"]=await readFile(new URL("landing.mjs",root),"utf8");
 cvAssets["inter.woff2"]=await readFile(new URL(import.meta.resolve("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")),"base64");
 cvAssets["instrument.woff2"]=await readFile(new URL(import.meta.resolve("@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2")),"base64");
 for(const file of await readdir(new URL("public/reels/",root))){
@@ -166,6 +179,8 @@ await writeFile(new URL("dist/server/posting-context.mjs",root),cvAssets["postin
 await writeFile(new URL("dist/server/generated-text.mjs",root),cvAssets["generated-text.mjs"]);
 await writeFile(new URL("dist/server/regional-search.mjs",root),await readFile(new URL("regional-search.mjs",root)));
 await writeFile(new URL("dist/server/job-sources.mjs",root),await readFile(new URL("job-sources.mjs",root)));
+await writeFile(new URL("dist/server/capacity.mjs",root),await readFile(new URL("capacity.mjs",root)));
+await writeFile(new URL("dist/server/interview-chat.mjs",root),await readFile(new URL("interview-chat.mjs",root)));
 await writeFile(new URL("dist/server/job-source-connectors.mjs",root),await readFile(new URL("job-source-connectors.mjs",root)));
 await writeFile(new URL("dist/server/job-ats-registry.mjs",root),await readFile(new URL("job-ats-registry.mjs",root)));
 await writeFile(new URL("dist/server/ats-rules.mjs",root),await readFile(new URL("ats-rules.mjs",root)));
@@ -174,8 +189,9 @@ await writeFile(new URL("dist/server/certificate-images.mjs",root),cvAssets["cer
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
 await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
-for(const module of ["search-guides.mjs","search-visibility.mjs","public-explainers.mjs","service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
+for(const module of ["cv-entry-groups.mjs","search-guides.mjs","regional-guides.mjs","search-visibility.mjs","public-explainers.mjs","service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
+await writeFile(new URL("dist/server/razorpay.mjs",root),await readFile(new URL("razorpay.mjs",root)));
 await writeFile(new URL("dist/server/cv-upload.mjs",root),await readFile(new URL("cv-upload.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));
 await writeFile(new URL("dist/server/pricing-card.mjs",root),cvAssets["pricing-card.mjs"]);

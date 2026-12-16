@@ -1,7 +1,8 @@
 import os
 from pathlib import Path
 from uuid import uuid4
-from ats_fixture import sign_in
+from ats_fixture import sign_in, subscribe
+from common import BASE
 
 def fresh_context(browser, **kwargs):
     """Seed a fresh synthetic session for tests of the already-signed-in local workspace."""
@@ -9,7 +10,10 @@ def fresh_context(browser, **kwargs):
     db = Path(os.environ.get("LOCALAPPDATA") or Path.home(), "DataRoleDesk", "preview", "accounts.sqlite")
     if not db.is_file():
         raise RuntimeError("Start the local Feature 1 preview before running workspace browser tests.")
-    sign_in(ctx, "http://127.0.0.1:8766", db, "regression-" + uuid4().hex)
+    account = "regression-" + uuid4().hex
+    sign_in(ctx, BASE, db, account)
+    if os.environ.get("OP_TEST_SESSION")=="pro" and BASE.startswith("http://127.0.0.1:") and BASE!="http://127.0.0.1:8766":
+        subscribe(db, account)
     return ctx
 # Clears the browser cache and resets the account's synced resume and cover letter to blank documents.
 RESET_JS = """async () => {

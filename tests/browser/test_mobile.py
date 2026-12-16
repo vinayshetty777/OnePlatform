@@ -1,5 +1,5 @@
 from common import BASE, CV, JOB, OUT  # sets up the Playwright path first
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from authctx import fresh_context
 
 fails = []
@@ -17,7 +17,11 @@ with sync_playwright() as p:
     page.locator(".phone-tools-link").click()
     check("workspace shortcut reaches tools", page.url.endswith("#tools-title"))
     page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
-    page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build").click(); page.wait_for_timeout(1800)
+    page.locator("#cv-text").fill(CV)
+    page.locator("#build-job").fill(JOB)
+    page.locator("#build").click()
+    page.locator("#sheet").get_by_text("Jane Doe", exact=False).first.wait_for(timeout=45000)
+    expect(page.locator("#build")).to_be_enabled(timeout=45000)
     m = page.evaluate("() => ({doc: document.documentElement.scrollWidth, win: innerWidth, sheet: document.getElementById('sheet').getBoundingClientRect().width})")
     check("no sideways scrolling", m["doc"] <= m["win"], str(m))
     check("the résumé page is scaled to fit the screen", m["sheet"] <= m["win"], str(m))

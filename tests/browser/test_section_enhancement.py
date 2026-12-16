@@ -35,7 +35,7 @@ with worker(live_openai=live) as (url, db), sync_playwright() as pw:
                     return
                 source=body["units"][0]["source"]
                 revised,term=(ENTRY_REVISED,"data validation") if source==ENTRY_SOURCE else (
-                    "Performed ledger reconciliation using SQL reports.","ledger reconciliation")
+                    "Reconciled ledger totals using SQL reports.","ledger totals")
                 route.fulfill(json={"outcome":"edited","edits":[{"id":0,"quote":source,"text":revised}],
                                     "benefits":[{"id":0,"kind":"posting_term","evidence":term}],"localIds":[]})
             page.route("**/api/draft",draft)

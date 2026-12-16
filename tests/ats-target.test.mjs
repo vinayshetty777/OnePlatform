@@ -390,16 +390,47 @@ test("Automatic places only selected terms, keeping tools out of job history and
   const doc=parseCv("Taylor Example\nCloud Engineer\nSummary\nBuilt pipelines.\nExperience\nEngineer, Employer\n2021 - 2024\n• Built release tooling.\nSkills\nSQL, Python");
   const original=structuredClone(doc);
   const selected=["terraform","infrastructure as code","looker","marketing","istqb"];
-  const {doc:draft,skills,goals}=placeAutomaticKeywords(doc,job,selected);
+  const {doc:draft,skills,interests}=placeAutomaticKeywords(doc,job,selected);
   assert.deepEqual(doc,original);
   assert.deepEqual(skills,["Terraform","Infrastructure as Code","Looker"]);
-  assert.deepEqual(goals,["Marketing","ISTQB"]);
-  assert.match(draft.summary,/^Built pipelines\. Interested in roles focused on Marketing and ISTQB\./);
+  assert.deepEqual(interests,["Marketing"]);
+  assert.doesNotMatch(resumeText(draft),/ISTQB/);
+  assert.equal(draft.summary,original.summary);
   assert.deepEqual(draft.sections.filter(s=>s.type==="experience"),doc.sections.filter(s=>s.type==="experience"));
   assert.match(draft.sections.find(s=>s.type==="skills").text,/Terraform \(Infrastructure as Code\)/);
   assert.doesNotMatch(resumeText(draft),/AWS/);
   const report=displayedAtsReport(draft,job);
   assert.ok(!report.keywords.some(k=>k.term==="terraform infrastructure as code"));
-  assert.ok(selected.every(term=>report.keywords.some(k=>k.term===term && k.inResume)));
+  assert.ok(selected.slice(0,-1).every(term=>report.keywords.some(k=>k.term===term && k.inResume)));
+  assert.ok(report.missing.some(k=>k.term==="istqb"));
   assert.equal(resumeText(placeAutomaticKeywords(draft,job,selected).doc),resumeText(draft));
+});
+
+test("German posting clauses yield skills, never broken hyphenations or verb fragments",()=>{
+  const job="Data Engineer\nDeine Aufgaben\nDu implementierst ETL, verstehst verteilte Systeme, idealerweise Azure, Deutsch- und Englischkenntnisse, Datenqualität, BI, Datenmodellierung, Informatik, Tests sicher, Wirtschafts-, Legal voran.";
+  const terms=jobKeywords(job).map(k=>k.term);
+  for(const name of ["etl","verteilte systeme","azure","datenqualität","bi","datenmodellierung","informatik"])assert.ok(terms.includes(name),name);
+  assert.ok(!terms.some(s=>/[-–]$|implementierst|verstehst|idealerweise|tests sicher|legal voran/i.test(s)));
+});
+
+test("selected translations attach once to equivalent evidence, never to a generic summary or unrelated credentials",()=>{
+  const doc=fixture();
+  doc.summary="Data engineer with business intelligence experience.";
+  const role=doc.sections.find(s=>s.type==="experience").items[0];
+  role.bullets="Checked data quality for 10,000 rows.\nPrepared business intelligence reports.";
+  doc.sections.push({type:"projects",visible:true,id:"p",title:"Projects",items:[{name:"Warehouse",bullets:"",description:"Used data modelling to support daily reporting."}]});
+  const posting="Data Engineer\nDein Profil\nDatenqualität, BI, Datenmodellierung, Informatik, Deutsch-, ISTQB.";
+  const original=structuredClone(doc);
+  const selected=["datenqualität","datenmodellierung","bi","informatik","istqb"];
+  const restored=restoreSelectedAtsTerms(doc,posting,"",selected);
+  const next=placeAutomaticKeywords(restored,posting,selected).doc;
+  assert.deepEqual(doc,original);
+  assert.equal(next.summary,doc.summary);
+  assert.match(next.sections.find(s=>s.type==="experience").items[0].bullets,/data quality \(Datenqualität\) for 10,000 rows.\nPrepared business intelligence \(BI\) reports/);
+  assert.match(next.sections.find(s=>s.id==="p").items[0].description,/data modelling \(Datenmodellierung\)/);
+  assert.doesNotMatch(resumeText(next),/Informatik|ISTQB|Deutsch-/);
+  assert.ok(displayedAtsReport(next,posting).score>displayedAtsReport(doc,posting).score);
+  assert.deepEqual(placeAutomaticKeywords(next,posting,selected).doc,next);
+  role.bullets="No experience in data quality.";
+  assert.deepEqual(placeAutomaticKeywords(doc,posting,["datenqualität"]).doc,doc);
 });

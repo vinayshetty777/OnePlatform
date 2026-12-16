@@ -214,7 +214,7 @@ details.pane-section summary{font-weight:700;cursor:pointer;font-size:.95rem}
 .cover .rh{margin-bottom:1.6em}
 .cover .date{margin:0 0 1.2em;color:#4b5563}
 .cover .recipient{margin:0 0 1.2em;line-height:1.45}
-.cover .subject{margin:0 0 1em}
+.cover .subject{margin:0 0 1em;text-wrap:balance;overflow-wrap:anywhere;break-after:avoid}
 .cover .greeting{margin:0 0 8pt}
 .cover p{white-space:pre-wrap;margin:0 0 .85em}
 .cover .closing{margin-top:1.5em}
@@ -258,6 +258,9 @@ details.pane-section summary{font-weight:700;cursor:pointer;font-size:.95rem}
    with blue underlined links, headings 12.5 pt bold over a 0.7 pt grey rule, side margins 48.5 pt (17.1 mm).
    Sizes are in em of the 9.6 pt base so page fitting can scale everything together. */
 .fmt{font-family:Caladea,Cambria,"Times New Roman",Georgia,serif;color:#1a1a1a;margin:-1.2mm 2.1mm 0}
+/* Use the same Times metrics as the PDF on both the live and paginated sheets.
+   An explicit font choice still takes precedence through the inline style. */
+.fmt-centred,.fmt-split{font-family:"Times New Roman",Times,"Liberation Serif",serif}
 .fmt a{color:#1f4e79;font-weight:400;text-decoration:underline;text-decoration-thickness:.08em;text-underline-offset:.14em}
 .fmt h1{margin:0;font-size:2.2917em;font-weight:400;line-height:1.1;letter-spacing:0;text-transform:uppercase;color:#1a1a1a}
 .fmt .fhl{margin:.25em 0 0;font-size:1.3021em;line-height:1.15;color:#1f5c3a;white-space:normal}
@@ -277,6 +280,14 @@ details.pane-section summary{font-weight:700;cursor:pointer;font-size:.95rem}
 .fmt .fexp .fmeta{margin-bottom:.15em}
 .fmt .fup{text-transform:uppercase}
 .fmt .fproj{margin-top:1.25em}
+/* On a close one-page fit, trim excess whitespace before dropping content. */
+.fmt.fmt-compact h2{margin:.46em 0 .18em}
+.fmt.fmt-compact .fproj{margin-top:.65em}
+.fmt.fmt-compact h2+.fproj{margin-top:0}
+.fmt.fmt-compact .fbul li{margin-bottom:.08em}
+.fmt .fedu .fdates{white-space:nowrap}
+.fmt .fsec>h2,.doc .rsec>h2,.fmt .fprojects .fmeta{break-after:avoid}
+.fmt .fsec>h2+*,.doc .rsec>h2+*{break-before:avoid}
 .fmt .fpmeta{display:flex;flex-wrap:wrap;column-gap:1.3em;color:#1f4e79;font-weight:700;text-transform:uppercase;line-height:1.25}
 .fmt .fpmeta span{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .fmt .fptitle{color:#1f4e79;font-weight:700;text-transform:uppercase;line-height:1.25;text-decoration:underline;text-decoration-thickness:.1em;text-underline-offset:.15em;overflow-wrap:anywhere}
@@ -372,6 +383,10 @@ details.pane-section summary{font-weight:700;cursor:pointer;font-size:.95rem}
 .ats-keywords{border-top:1px solid var(--ats-edge);margin:10px 0 14px;padding-top:10px}
 .ats-keywords h3{margin:0;font-size:.99rem;font-weight:650;letter-spacing:-.025em}
 #ats-keyword-hint{margin:0 0 10px}
+#ats-keyword-evidence{margin-top:10px;font-size:.84rem;overflow-wrap:anywhere}
+#ats-keyword-lines p{margin:10px 0}
+#ats-keyword-lines span{display:block;color:var(--muted);line-height:1.45;margin-top:3px}
+#missing button[data-preferred]::after{content:" · Preferred";font-size:.77em;font-weight:450}
 #ats-keyword-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 #ats-placement-options{min-width:0}
 #ats-placement-options .hint{font-weight:400;margin-inline-end:auto}
@@ -521,6 +536,130 @@ iframe.length-measure{width:216mm;height:300mm;border:0}
 /* Follow the document language in both the editor and paginated print frame. */
 .doc[dir="rtl"] {font-family:"Segoe UI","Noto Sans Arabic","Noto Sans Hebrew",sans-serif}
 .doc.selected-font h1,.doc.selected-font h2{font-family:inherit}
+/* The paired collection is also used by the print iframe. All meaningful
+   content is ordinary text. No generated labels, repositioning or columns. */
+.doc.ats-pair{
+  --ink:#19232c;
+  --tone:color-mix(in srgb,var(--accent) 70%,#14232c);
+  --wash:color-mix(in srgb,var(--accent) 8%,white);
+  --hair:color-mix(in srgb,var(--accent) 32%,white);
+  font-family:Arial,Helvetica,sans-serif;color:var(--ink);overflow-wrap:anywhere;text-align:start;letter-spacing:normal
+}
+.doc.ats-pair .rh{break-inside:avoid}
+.doc.ats-pair h1{color:var(--ink);letter-spacing:-.025em;line-height:1.13}
+.doc.ats-pair .rh p:not(.contact){margin:.18em 0 0;color:var(--tone);font-weight:600;font-size:1.04em}
+.doc.ats-pair .contact{margin:.46em 0 0;color:#374151;line-height:1.35}
+.doc.ats-pair .contact:empty{display:none}
+/* Preserve printed line boxes even when the mobile navigation stylesheet
+   gives ordinary links a 44px touch target. */
+.studio .preview-pane .doc a{display:inline;min-width:0;min-height:0}
+.doc.ats-pair h2{color:var(--tone);font-size:10pt;letter-spacing:.085em;border:none;padding:0;line-height:1.3;margin:.74em 0 .28em}
+.doc.ats-pair .dates{white-space:normal;text-align:end;flex-shrink:0;max-width:45%;color:#46525a}
+.doc.ats-pair .row{gap:.65em}
+.doc.ats-pair .entry{margin:.43em 0}
+.doc.ats-pair .entry.line{margin:.16em 0}
+.doc.ats-pair ul{margin:.18em 0}
+.doc.ats-pair li{margin:.1em 0}
+.doc.ats-pair .rsec[data-type=languages]{break-inside:avoid}
+.doc.ats-pair.resume:is(.tpl-forma,.tpl-quartz,.tpl-summit) h2{padding-block:.12em;margin-top:.62em}
+.doc.ats-pair.resume:is(.tpl-forma,.tpl-quartz,.tpl-summit,.tpl-pavilion,.tpl-vector) .rh{padding-block:.45em}
+.doc.ats-pair .row strong{min-width:0}
+.doc.ats-pair.cover .rh{margin:0 0 1.1em}
+.doc.ats-pair.cover .date,.doc.ats-pair.cover .recipient{margin:0 0 .85em}
+.doc.ats-pair.cover .subject{color:var(--tone);font-size:1.06em;line-height:1.32;margin:0 0 1em}
+.doc.ats-pair.cover .closing{margin-top:1.1em}
+.doc.ats-pair:is(.tpl-quill,.tpl-pavilion,.tpl-summit,.tpl-north) .rh{text-align:center}
+.doc.ats-pair:is(.tpl-meridian,.tpl-quartz) .rh{text-align:end}
+.doc.ats-pair:is(.tpl-meridian,.tpl-charter,.tpl-summit,.tpl-signal,.tpl-quartz,.tpl-linear) .date{text-align:end}
+.doc.ats-pair:is(.tpl-charter,.tpl-grove,.tpl-journal,.tpl-signal,.tpl-pavilion,.tpl-meridian,.tpl-harbor) h2{
+  text-transform:none;letter-spacing:0;font-size:11pt;margin-top:.7em
+}
+.doc.ats-pair:is(.tpl-quill,.tpl-grove,.tpl-harbor):not(.selected-font) :is(h1,h2,.subject){font-family:Georgia,serif}
+.doc.ats-pair:is(.tpl-pavilion,.tpl-journal):not(.selected-font) :is(h1,h2,.subject){font-family:Cambria,Georgia,serif}
+.doc.ats-pair:is(.tpl-charter,.tpl-quartz):not(.selected-font) :is(h1,h2,.subject){font-family:"Times New Roman",serif}
+.doc.ats-pair:is(.tpl-quill,.tpl-grove,.tpl-quartz,.tpl-charter) h1{font-weight:400;letter-spacing:.01em}
+.doc.ats-pair:is(.tpl-charter,.tpl-journal,.tpl-grove) .rh p:not(.contact){font-style:italic;font-weight:400}
+.doc.ats-pair:is(.tpl-atlas,.tpl-quartz,.tpl-journal) h1{font-size:25pt}
+.doc.ats-pair:is(.tpl-quill,.tpl-harbor,.tpl-signal) h1{font-size:24pt}
+.doc.ats-pair:is(.tpl-meridian,.tpl-pavilion,.tpl-grove) h1{font-size:23pt}
+.doc.ats-pair:is(.tpl-charter,.tpl-north) h1{font-size:26pt}
+
+.doc.tpl-atlas .rh{border-top:5pt solid var(--tone);padding-top:.68em}
+.doc.tpl-atlas h1{letter-spacing:-.04em}
+.doc.tpl-atlas h2{letter-spacing:.18em}
+.doc.tpl-atlas .subject{border-top:2pt solid var(--tone);padding-top:.52em}
+
+.doc.tpl-quill .rh{border-bottom:3pt double var(--tone);padding-bottom:.72em}
+.doc.tpl-quill :is(h2,.subject){text-align:center;letter-spacing:.03em}
+.doc.tpl-quill h2{letter-spacing:.17em}
+.doc.tpl-quill .closing{font-style:italic}
+
+.doc.tpl-meridian .rh{border-inline-end:4pt solid var(--tone);padding-inline-end:1em}
+.doc.tpl-meridian h1{color:var(--tone)}
+.doc.tpl-meridian :is(h2,.subject){border-bottom:1px solid var(--hair);padding-bottom:.22em}
+
+.doc.tpl-forma .rh{border:1.2pt solid var(--tone);padding:.8em 1em}
+.doc.tpl-forma :is(h2,.subject){background:var(--wash);padding:.28em .62em;color:var(--ink)}
+.doc.tpl-forma h2{letter-spacing:.12em}
+
+.doc.tpl-charter:not(.selected-font){font-family:"Times New Roman",serif}
+.doc.tpl-charter .rh{border-bottom:1px solid var(--ink);padding-bottom:.6em}
+.doc.tpl-charter :is(h2,.subject){color:var(--ink);border-top:1px solid var(--hair);padding-top:.32em}
+.doc.tpl-charter .dates{font-style:italic}
+
+.doc.tpl-linear h1{font-size:19pt;letter-spacing:0}
+.doc.tpl-linear .contact{border-top:1px solid var(--hair);padding-top:.44em}
+.doc.tpl-linear h2{margin:.72em 0 .25em;font-size:9.5pt;letter-spacing:.05em}
+.doc.tpl-linear .entry{margin:.35em 0}
+.doc.tpl-linear .subject{color:var(--ink);text-decoration:underline;text-underline-offset:.2em}
+
+.doc.tpl-pavilion .rh{padding:.75em 1em;background:var(--wash)}
+.doc.tpl-pavilion :is(h2,.subject){border-bottom:1pt solid var(--tone);padding-bottom:.18em}
+.doc.tpl-pavilion .subject{text-align:center}
+
+.doc.tpl-signal .rh{border-inline-start:5pt solid var(--tone);padding-inline-start:1em}
+.doc.tpl-signal :is(h2,.subject){width:fit-content;max-width:100%;border-bottom:2pt solid var(--tone);padding-bottom:.14em}
+.doc.tpl-signal h2{font-weight:600}
+
+.doc.tpl-summit .rh{border-block:2pt solid var(--ink);padding:.68em 0}
+.doc.tpl-summit :is(h2,.subject){text-align:center;color:var(--ink);border-block:1px solid var(--hair);padding-block:.18em}
+.doc.tpl-summit h1{letter-spacing:.045em}
+
+.doc.tpl-harbor .contact{background:var(--wash);padding:.45em .7em}
+.doc.tpl-harbor :is(h2,.subject){padding-inline-start:.5em;border-inline-start:2pt solid var(--tone)}
+.doc.tpl-harbor .recipient{color:var(--tone)}
+
+.doc.tpl-journal:not(.selected-font){font-family:Cambria,Georgia,serif}
+.doc.tpl-journal .rh{border-bottom:3pt solid var(--ink);padding-bottom:.55em}
+.doc.tpl-journal :is(h2,.subject){border-bottom:1px solid var(--hair);padding-bottom:.14em;color:var(--ink)}
+.doc.tpl-journal .date{font-style:italic}
+
+.doc.tpl-vector .rh{border-inline-start:1pt solid var(--tone);border-top:3pt solid var(--tone);padding:.6em 0 .12em .85em;padding-inline:.85em 0}
+.doc.tpl-vector h1{font-size:21pt;letter-spacing:.07em}
+.doc.tpl-vector :is(h2,.subject){border-top:1pt solid var(--tone);padding-top:.35em}
+.doc.tpl-vector .subject{text-align:end}
+
+.doc.tpl-grove:not(.selected-font){font-family:Georgia,serif}
+.doc.tpl-grove h1{color:var(--tone)}
+.doc.tpl-grove :is(h2,.subject){width:fit-content;max-width:100%;border-bottom:1px solid var(--hair);padding-bottom:.18em}
+.doc.tpl-grove .closing{font-style:italic;color:var(--tone)}
+
+.doc.tpl-quartz .rh{border-bottom:3pt double var(--tone);padding-bottom:.55em}
+.doc.tpl-quartz :is(h2,.subject){background:var(--wash);padding:.28em .58em}
+.doc.tpl-quartz h2{letter-spacing:.13em}
+.doc.tpl-quartz .subject{text-align:end}
+
+.doc.tpl-north .rh{padding-bottom:.66em}
+.doc.tpl-north .rh:after{content:"";display:block;width:36pt;margin:.7em auto 0;border-bottom:3pt solid var(--tone)}
+.doc.tpl-north .portrait-header:after{display:none}
+.doc.tpl-north :is(h2,.subject){color:var(--ink);border-inline-start:3pt solid var(--tone);padding-inline-start:.55em}
+.doc.tpl-north h2{letter-spacing:.18em}
+.doc.ats-pair[dir=rtl] :is(h1,h2){letter-spacing:normal}
+.doc.selected-font :is(h1,h2,.ref-role,.fhl,.subject){font-family:inherit}
+.doc.selected-accent:is(.resume,.fmt,.cover) :is(h2,.subject,.fhl,.ref-role){color:var(--accent);border-color:var(--accent)}
+.doc.selected-accent .frule,.doc.selected-accent .ref-body{border-color:var(--accent)}
+.doc.selected-accent:not(.tpl-executive) .headline{color:var(--accent)}
+
 .doc .certificate-footer{display:flex;direction:ltr;justify-content:flex-end;align-items:center;gap:2mm;break-inside:avoid}
 .doc .certificate-footer img{display:block;width:26mm;height:15mm;object-fit:contain}
 .doc .credential-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:3mm;break-inside:avoid}
@@ -544,6 +683,19 @@ iframe.length-measure{width:216mm;height:300mm;border:0}
 
 .resume-toolbar{gap:.5rem;align-items:stretch}
 .resume-toolbar button{min-height:44px}
+#build-panel>#view-layout{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;margin:12px 0;padding:10px 14px;text-align:left;border:1px solid #b9b9bd;border-radius:11px;background:white;color:#171719}
+#build-panel>#view-layout::after{content:"";width:8px;height:8px;border-right:1.5px solid;border-top:1.5px solid;transform:rotate(45deg);margin-right:4px}
+#layout-dialog #gallery button[aria-pressed=true]{outline:2px solid #161616;outline-offset:-2px;background:#eee;color:#101010}
+#layout-dialog #gallery button[aria-pressed=true]::after{content:" ✓"}
+#layout-dialog .picker-library{background:#f6f6f7}
+#layout-dialog .picker-tools{color:#181818}
+@media(max-width:720px){
+  #layout-dialog .picker-tools{position:sticky;top:0;padding:8px 12px}
+  #layout-dialog .picker-tools button{min-height:44px}
+  #layout-dialog #gallery{padding:3px;scroll-snap-type:x proximity}
+  #layout-dialog #gallery button{scroll-snap-align:start}
+  #layout-dialog #layout-paper{overflow:hidden}
+}
 .toolbar-menu{position:relative}
 .toolbar-options{position:absolute;inset:calc(100% + 6px) auto auto 0;z-index:5;display:grid;gap:6px;width:210px;padding:8px;border:1px solid #c7d4ca;border-radius:10px;background:#fff;box-shadow:0 6px 16px #163c3022}
 .toolbar-options[hidden]{display:none}

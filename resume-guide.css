@@ -1,0 +1,147 @@
+/* Scoped to the guided builder. Do not change document or print styles. */
+@media screen {
+  .studio[data-guide] {grid-template-columns:clamp(420px,36vw,536px) minmax(0,1fr)}
+  .studio[data-guide] .editor-pane {
+    --pad:clamp(20px,2.1vw,34px);--edge:#e1e1e1;--ink:#151515;--muted:#595959;
+    color:var(--ink);scrollbar-gutter:auto;scroll-padding-bottom:90px
+  }
+  .studio[data-guide] .preview-pane {background:#f2f2f2}
+  .studio[data-guide] #resume-example,.studio[data-guide] #enhance-editor-nav,
+  .studio[data-guide] .editor-tools>.pane-section:not([data-guide-panel]),
+  .studio[data-guide] #tailor-draft,.studio[data-guide] #sections-panel>.hint,
+  .studio[data-guide] #sections-panel>.toolbar,.studio[data-guide] [data-guide-hidden] {display:none!important}
+  .guide-mobile,.guide-to-editor {display:none}
+  .guide-output {margin:8px 0;font-size:.85rem;color:#414141}
+  .guide-output:empty {display:none}
+  .studio[data-guide] .preview-pane :is(.status,.page-meta) {color:#505050;font-family:Inter,Arial,sans-serif;font-size:.82rem}
+  .studio[data-guide] .resume-toolbar button {font:530 .84rem Inter,Arial,sans-serif;padding:9px 14px;border-radius:22px;border-color:#d6d6d6;box-shadow:none}
+  .studio[data-guide] .preview-pane .sheet.sample-sheet::before {color:#333;background:#f6f6f6;border:1px solid #ddd}
+  .studio[data-guide] .preview-pane:has(.sample-sheet) .resume-toolbar>:not(#show-projects) {display:none}
+  .studio[data-guide] .editor-pane .guide-top {position:relative;padding:22px var(--pad) 0}
+  .guide-row {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .guide-top h1 {font-size:1.04rem;line-height:1.2;font-weight:625;margin:0;letter-spacing:-.03em}
+  .studio .editor-pane button.guide-link {
+    color:#373737;background:none;border:0;padding:5px 0;font-weight:550;font-size:.81rem;
+    border-radius:0;text-underline-offset:4px;text-decoration:underline;text-decoration-color:#aaa
+  }
+  .studio .editor-pane button.guide-link:hover {color:#000;text-decoration-color:currentColor}
+  .studio .editor-pane #guide-full,.studio .editor-pane #guide-return {
+    text-decoration:none;border:1px solid #ddd;border-radius:22px;padding:7px 13px
+  }
+  .studio .editor-pane :is(#guide-full,#guide-return):hover {background:#f5f5f5}
+  .studio .editor-pane #guide-return {position:absolute;top:11px;right:16px}
+  .guide-progress {display:flex;gap:5px;margin:18px 0 7px}
+  .guide-progress i {height:4px;flex:1;background:#e9e9e9;border-radius:5px}
+  .guide-progress .reached {background:#151515}
+  /* The animated header isolates its contents. Raise that stacking context,
+     not just the nested list, above the thumbnails and sticky action row. */
+  .studio[data-guide] .editor-pane .guide-top:has(.guide-menu[open]) {z-index:5}
+  .guide-menu {position:relative;margin:0}
+  .guide-menu summary {display:flex;align-items:center;gap:10px;justify-content:space-between;list-style:none;padding:6px 1px;font-size:.8rem;color:#414141;cursor:pointer;font-weight:520}
+  .guide-menu summary::-webkit-details-marker{display:none}
+  .guide-count {font-variant-numeric:tabular-nums;color:#5e5e5e}
+  .guide-menu summary span+span::after {content:"";display:inline-block;width:6px;height:6px;transform:translateY(-3px) rotate(45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0;margin:0 3px 0 10px}
+  .guide-menu[open] summary span+span::after {transform:rotate(225deg)}
+  .guide-menu nav {z-index:5;position:absolute;inset:auto 0 auto 0;display:grid;max-height:52dvh;overflow:auto;gap:1px;padding:6px;border:1px solid var(--edge);background:white;border-radius:14px;box-shadow:0 16px 42px #0002}
+  .guide-menu nav button,.guide-list button {background:white;color:#171717;text-align:left;border:0;font-size:.88rem;min-height:42px}
+  .guide-menu nav button span {color:#777;font-variant-numeric:tabular-nums;margin-right:18px}
+  .guide-menu nav button:hover,.guide-menu nav button[aria-current],.guide-list button:hover {background:#f2f2f2}
+  .guide-menu nav button[aria-current]{font-weight:680}
+  .guide-intro {padding:16px var(--pad) 0}
+  #guide-title {font:600 clamp(1.6rem,2.1vw,2.05rem)/1.13 Inter,Arial,sans-serif;letter-spacing:-.052em;margin:0 0 8px;outline:none;text-wrap:balance}
+  .guide-hint,.guide-import,.guide-draft,.guide-choice {font-size:.865rem;color:#585858;line-height:1.5;margin:0}
+  .guide-import {margin-top:12px;font-size:.81rem}
+  .guide-import a {color:#181818;text-underline-offset:3px}
+  .guide-draft {display:flex;align-items:center;justify-content:space-between;margin:12px 0 0;padding:9px 13px;background:#f5f5f5;border-radius:10px;font-size:.8rem}
+  .guide-templates {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 10px;margin:20px 0 10px}
+  .studio .guide-templates button {
+    background:#f6f6f6;color:#242424;border:1px solid #e6e6e6;padding:10px 10px 6px;
+    position:relative;min-width:0;border-radius:12px;font-size:.78rem;line-height:1.5
+  }
+  .studio .guide-templates button:hover {border-color:#777;background:#f1f1f1}
+  .studio .guide-templates button[aria-pressed=true] {border-color:#111;box-shadow:0 0 0 1px #111;background:#ededed;color:#111;font-weight:660}
+  .guide-templates button[aria-pressed=true]::after {
+    content:"✓" / "";position:absolute;top:5px;right:5px;border-radius:50%;width:21px;height:21px;
+    font:600 13px/21px system-ui;color:white;background:#151515;box-shadow:0 0 0 2px #fff
+  }
+  .guide-paper {display:block;position:relative;container-type:inline-size;overflow:hidden;aspect-ratio:1/1.05;background:#fff;
+    box-shadow:0 1px 5px #0002;border-radius:2px;pointer-events:none;color:#181818;text-align:left;margin-bottom:7px;font:400 16px/1.3 Arial,sans-serif}
+  .guide-paper>.doc {width:736px;padding:32px;transform-origin:top left;transform:scale(calc(100cqw / 736px))}
+  .guide-browse {font-size:.8rem}
+  .guide-choice {font-size:.8rem}
+  .studio[data-guide] .editor-tools {padding:16px var(--pad) 8px}
+  .studio[data-guide] .editor-tools>.pane-section[data-guide-panel] {border:0;background:transparent;padding:0}
+  .studio[data-guide] .editor-tools>.pane-section[data-guide-panel]>summary {display:none}
+  .studio[data-guide] .editor-tools>:is(#manual,#checks-panel)[data-guide-panel]>summary {
+    display:flex;padding:13px 20px 13px 0;border-top:1px solid var(--edge);min-height:44px;font-weight:550
+  }
+  .studio[data-guide] :is(#manual,#checks-panel)>summary small {display:none}
+  .studio[data-guide] .editor-tools label {font-weight:540}
+  .studio[data-guide] .editor-tools :is(input:not([type=checkbox],[type=radio]),select,textarea) {min-height:42px;border-color:#ccc;margin-top:5px;padding:9px 11px;font-size:.91rem;font-weight:400}
+  .studio[data-guide] .editor-tools textarea {min-height:108px;line-height:1.52}
+  .studio[data-guide=summary] #summary>textarea {min-height:170px}
+  .studio[data-guide] #sections .card {background:white;border-color:#ddd}
+  .studio[data-guide]:not([data-guide=extras]) #sections>.card {border:0;padding:0;margin:0}
+  .studio[data-guide]:not([data-guide=extras]) #sections>.card>.outline-item>summary,
+  .studio[data-guide]:not([data-guide=extras]) #sections>.card>.outline-item>.outline-fields>:is(.row-actions,label:nth-child(2)),
+  .studio[data-guide]:not([data-guide=extras]) #sections>.card:not([data-guide-disabled])>.outline-item>.outline-fields>label:first-child {display:none}
+  .studio[data-guide] .entries>button {margin:8px 0;min-height:45px;width:100%;border:1px dashed #999;color:#181818}
+  .studio[data-guide] .entries>button:hover {background:#f7f7f7}
+  .studio[data-guide] .editor-assistant {background:#f6f6f6;padding:8px 14px;border:1px solid #eee;border-radius:12px;margin:14px 0 8px}
+  .studio[data-guide] .editor-assistant>summary {font-size:.86rem;font-weight:560}
+  .studio[data-guide] .guide-actions {display:flex;align-items:center;gap:10px;padding:12px var(--pad) 17px;background:#fff;position:sticky;bottom:0;z-index:2;border-top:1px solid #eee}
+  .studio[data-guide] .guide-actions button,.studio[data-guide] .guide-finish>.guide-row button,.guide-job button {padding:11px 15px;min-height:45px;font-size:.87rem;font-weight:560;border-radius:25px}
+  .studio[data-guide] button:is(#guide-next,#guide-tailor),.guide-finish>.guide-row button:not(.ghost) {background:#151515;color:white;border:1px solid #151515}
+  #guide-next {flex:1}
+  #guide-next::after {content:" →" / "";margin-left:7px}
+  .guide-extras {display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  .guide-extras button {font-size:.84rem;min-height:42px}
+  .guide-list {display:grid;margin:10px 0 17px}
+  .studio .guide-list button {display:flex;align-items:center;gap:12px;min-height:44px;border-bottom:1px solid #eee;border-radius:0;padding:7px 3px}
+  .guide-list button::before {content:"";width:18px;height:18px;border:1px solid #ccc;border-radius:50%;flex:none}
+  .guide-list button[data-ready=true]::before {content:"✓";background:#171717;color:#fff;text-align:center;border-color:#171717;line-height:18px;font-size:12px}
+  .guide-list small {margin-left:auto;font-size:.8rem;color:#565656}
+  .guide-finish .guide-row {margin-top:9px}
+  .guide-finish .guide-row button {flex:1}
+  .guide-job {padding-top:16px;border-top:1px solid #e1e1e1;margin-top:20px}
+  .guide-job h3 {margin:0 0 5px;font-size:1rem;font-weight:600;letter-spacing:-.02em}
+  .studio[data-guide] .guide-missing button {margin-top:15px}
+  .studio[data-guide] .editor-pane button.ghost {border-color:#ccc;color:#191919}
+  .studio[data-guide] .editor-pane button.ghost:hover {background:#f5f5f5}
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+  .guide-progress i,.guide-paper {transition:background .18s ease,transform .2s ease}
+  .guide-templates button:hover .guide-paper {transform:translateY(-2px)}
+  .guide-intro h2,.studio[data-guide] .editor-tools:not([hidden]) {animation:guide-in .18s ease-out}
+  @keyframes guide-in {from {opacity:.55;transform:translateY(3px)}}
+}
+@media screen and (max-width:900px){
+  .studio[data-guide] {grid-template-columns:1fr}
+  .studio[data-guide] .editor-pane {--pad:clamp(16px,5vw,25px)}
+  .studio[data-guide] .guide-actions {position:static}
+  .studio[data-guide] .editor-pane .guide-top {padding-top:8px}
+  .studio[data-guide] .editor-pane button.guide-mobile {display:block;margin-left:auto}
+  .studio[data-guide] .preview-pane {scroll-margin-top:var(--op-header-offset,64px)}
+  .studio[data-guide] button.guide-to-editor {display:block;margin:0 0 10px 0;min-height:44px;background:white;color:#111;border:1px solid #ccc;font-size:.86rem;border-radius:22px}
+  .studio[data-guide] .editor-pane>.mobile-jump {display:none}
+  .studio[data-guide] .guide-import {margin-top:0}
+  .studio[data-guide] .guide-import a {display:inline;min-height:0}
+  .guide-progress {margin-top:10px}
+  .studio[data-guide] .guide-menu summary {padding-block:3px;min-height:36px}
+  .studio[data-guide=template] .editor-tools {padding-block:6px}
+  .studio[data-guide=template] .guide-actions {padding-top:6px}
+  .studio[data-guide] .guide-templates {margin-top:12px;margin-bottom:4px}
+  .guide-intro {padding-top:11px}
+  .guide-templates {gap:8px}
+  .guide-paper {aspect-ratio:1/.95}
+  .studio .guide-templates button {padding:7px 6px 5px;font-size:.74rem;overflow-wrap:anywhere}
+  .studio[data-guide] .editor-tools :is(input,textarea,select) {font-size:16px}
+  .studio .editor-pane #guide-return {top:3px}
+}
+@media screen and (max-width:365px) {
+  .guide-top h1 {font-size:.94rem}
+  .studio .editor-pane #guide-full {font-size:.73rem;padding:6px 9px}
+  .studio .guide-row {gap:5px}
+  .studio[data-guide] .guide-finish>.guide-row button,.guide-job button {padding:9px}
+  .studio[data-guide] .editor-pane button.guide-mobile {font-size:.75rem}
+}

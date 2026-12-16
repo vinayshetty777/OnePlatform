@@ -55,6 +55,8 @@ with worker() as (url, db), sync_playwright() as pw:
     page.reload()
     expect(images).to_have_count(2)
     with page.expect_download() as downloaded:
+        if not page.locator("#download-docx").is_visible():
+            page.locator("#download-menu").click()
         page.locator("#download-docx").click()
     with ZipFile(downloaded.value.path()) as archive:
         xml = ET.fromstring(archive.read("word/footer1.xml"))
@@ -100,6 +102,8 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(page.locator("#sheet .credential-badges img")).to_have_count(2)
     expect(last.get_by_role("checkbox")).to_be_checked()
     with page.expect_download() as downloaded:
+        if not page.locator("#download-docx").is_visible():
+            page.locator("#download-menu").click()
         page.locator("#download-docx").click()
     with ZipFile(downloaded.value.path()) as archive:
         document=ET.fromstring(archive.read("word/document.xml"))

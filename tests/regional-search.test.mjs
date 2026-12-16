@@ -5,8 +5,8 @@ import {countryNames,worldCountries,worldPlaceCountry} from "../job-geo.mjs";
 import {jobSourceDb} from "./job-source-fixture.mjs";
 const env={SEARCHAPI_API_KEY:"fixture",JSEARCH_API_KEY:"ak_fixture",ARBEITNOW_ENABLED:"0",BUNDESAGENTUR_ENABLED:"0",REMOTIVE_ENABLED:"0"};
 test("countries without a curated city list use their own search and reject other countries",async t=>{
-  assert.equal(Object.keys(countryNames).length,249);
-  assert.equal(Object.keys(worldCountries).length,246);
+  assert.equal(Object.keys(countryNames).length,250);
+  assert.equal(Object.keys(worldCountries).length,247);
   assert.equal(worldPlaceCountry({name:"Atlanta, Georgia, USA"}),"US");
   assert.equal(worldPlaceCountry({name:"Tbilisi, Georgia"}),"GE");
   t.mock.method(globalThis,"fetch",async raw=>{

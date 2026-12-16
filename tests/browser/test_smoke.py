@@ -1,6 +1,6 @@
 import sys
 from common import BASE, CV, JOB, LINKEDIN_JOB, OUT  # sets up the Playwright path first
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from authctx import fresh_context, RESET_JS
 
 errors = []
@@ -27,34 +27,36 @@ with sync_playwright() as p:
     page.goto(BASE + "/resume-builder")
     page.wait_for_selector("#sheet .doc")
 
-    # Contact details
-    page.get_by_label("Full name").fill("Ada Test")
-    page.get_by_label("Headline, for example Data Analyst").fill("Data Analyst")
+    # Follow the same controls as the guided builder, including a reviewed rewrite.
+    page.locator('[data-layout="modern"]').click()
+    expect(page.locator("#sheet .tpl-modern")).to_be_visible()
+    page.locator("#guide-next").click()
+    page.get_by_label("Full name",exact=True).fill("Ada Test")
+    page.locator("#resume-headline").fill("Data Analyst")
     page.get_by_label("Email", exact=True).fill("ada@example.com")
-
-    # Add an experience entry and fill it
-    page.locator("[data-section]").first.get_by_role("button", name="Add entry").click()
-    page.get_by_label("Job title", exact=True).first.fill("Data Analyst")
-    page.get_by_label("Company").first.fill("Acme")
-    page.get_by_label("Achievements, one per line").first.fill("Responsible for dashboards\nBuilt SQL pipelines that cut report time by 40%")
-
-    # Improve bullets (local) and check the rewrite
-    page.get_by_role("button", name="Improve bullets").first.click()
-    preview = page.locator("#sheet").inner_text()
-    assert "Owned dashboards" in preview, "local bullet rewrite not applied"
-    assert "Acme" in preview, "company missing from preview"
-
-    # Switch template and check class change
-    page.locator("input[name=template][value=sidebar]").check()
-    assert "tpl-sidebar" in page.locator("#sheet .doc").get_attribute("class")
-
-    # Job match adds missing keyword chip
-    page.locator("#job").fill("We need SQL, dashboards, Power BI and stakeholder reporting experience.")
-    page.wait_for_timeout(300)
-    assert "Job keywords in your résumé" in page.locator("#match").inner_text()
-
-    # Checks render with a score
-    assert "% of checks passed" in page.locator("#checks").inner_text()
+    page.locator("#guide-next").click()
+    page.get_by_role("button", name="Add a position", exact=True).click()
+    entry=page.locator(".entry-form:visible").first
+    entry.locator('[data-field="title"] input').fill("Data Analyst")
+    entry.locator('[data-field="company"] input').fill("Acme")
+    source="I built SQL pipelines that cut report time by 40%."
+    revised="Built SQL pipelines that cut report time by 40%."
+    entry.locator("textarea").fill(source)
+    page.route("**/api/draft",lambda route:route.fulfill(json={
+        "edits":[{"id":0,"text":revised,"quote":source}],"benefits":[{"id":0,"kind":"clarity","evidence":source}],
+        "outcome":"edited","localIds":[],"unavailable":False}))
+    assistant=page.locator(".editor-assistant:visible").first
+    assistant.locator("summary").first.click()
+    assistant.get_by_role("button",name="Enhance section",exact=True).click()
+    assistant.get_by_role("button",name="Apply",exact=False).first.click()
+    expect(page.locator("#sheet")).to_contain_text(revised)
+    expect(page.locator("#sheet")).to_contain_text("Acme")
+    page.locator("#guide-full").click()
+    page.locator("#editor-tab-review").click()
+    expect(page.locator("#ats-panel")).to_be_visible()
+    page.locator("#job").fill("Data Analyst. We need SQL, dashboards, Power BI and stakeholder reporting experience.")
+    expect(page.locator(".ats-number")).to_contain_text("%")
+    expect(page.locator("#checks")).to_contain_text("%")
 
     # Reload: saved data persists
     page.wait_for_timeout(600)
@@ -79,4 +81,5 @@ with sync_playwright() as p:
 print("ERRORS:" if errors else "NO PAGE ERRORS")
 for e in errors:
     print(" -", e)
+assert not errors, errors
 print("SMOKE PASSED")

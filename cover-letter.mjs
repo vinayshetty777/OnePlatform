@@ -1,9 +1,11 @@
+import {draftFetch,workspaceFetch} from "/cv-assets/draft-client.mjs";
 import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
+import {paginate} from "/cv-assets/cv-pages.js";
 import {downloadDocumentPdf} from "/cv-assets/document-download.mjs";
 import {documentLanguage,bindLanguagePicker} from "./document-language.mjs";
 import {
-  coverDocx, cleanCoverTitle, coverReference, coverBlocks, postingTitle, coverPageFraction, COVER_TEMPLATES, emptyCover, migrateCover, migrateResume, parseCv, renderCoverHtml,
-  resumeText, keywordMatch, postingCompany, postingAddress, cvContactLocation,
+  coverDocx, cleanCoverTitle, coverReference, coverBlocks, coverTitleContext, coverSubjectLine, coverPageFraction, COVER_TEMPLATES, emptyCover, migrateCover, migrateResume, parseCv, renderCoverHtml,
+  resumeText, keywordMatch, postingCompany, postingAddress, cvContactLocation, senderHeadline, RESUME_FONTS,
 } from "/cv-assets/studio-core.js";
 import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, readLocal, extractCvDocument, applyPrintSize} from "/cv-assets/studio-ui.js";
 
@@ -132,78 +134,146 @@ function sampleForLength(mode) {
   const paragraphs = mode === "half" ? [opening, evidence[0] + " " + evidence[1], close] :
     [opening,...evidence.slice(0, mode === "three-quarter" ? 5 : 8),close];
   return {...emptyCover(),sender:{name:"Alex Morgan",phone:"+1 202 555 0146",email:"alex@example.com",location:"Berlin",links:"https://linkedin.com/in/example https://github.com/example"},
-    job:{role:"Product Analyst"},recipient:{company:"Northbridge Market",address:"Berlin"},subject:"Application: Product Analyst",greeting:"Dear Northbridge team,",paragraphs:coverBlocks(paragraphs,coverReference(mode).blocks)};
+    job:{role:"Product Analyst"},recipient:{company:"Northbridge Market",address:"Berlin"},subject:"Application for Product Analyst",greeting:"Dear Northbridge team,",paragraphs:coverBlocks(paragraphs,coverReference(mode).blocks)};
 }
 
 const letterMeasure=h("div",{class:"length-measure sheet no-print","aria-hidden":"true"});
 document.body.append(letterMeasure);
 
 // Measure from the top of the printed sheet to the end of the signature.
+const verifiedPrint=new WeakMap();
 function fitLetter(letter,sheet=letterMeasure) {
   const paper = letter.settings.paper === "letter" ? "letter" : "a4";
   sheet.classList.toggle("letter",paper==="letter");
   const height = paper === "letter" ? 279.4 : 297;
   const fraction=coverPageFraction(letter.settings.lengthMode);
-  // The print frame reserves 15 mm at each edge. Leave 1 mm for print rounding.
-  const limit=(Math.min(height*fraction,height-16)-15)*96/25.4;
-  sheet.innerHTML = renderCoverHtml(letter);
+  // Reserve one line for differences in wrapping between the CSS sheet,
+  // the browser print frame and the paginated PDF. The signature cannot split.
+  const lineMm=(Number(letter.settings.size)||10.4)*(Number(letter.settings.leading)||1.3654)*25.4/72;
+  const limit=(Math.min(height*fraction,height-16-lineMm)-15)*96/25.4;
+  const markup=renderCoverHtml(letter);
+  sheet.innerHTML=markup;
   const doc = sheet.querySelector(".doc");
   const measured = doc.offsetHeight;
   const fit = {size:Number(letter.settings.size), leading:Number(letter.settings.leading), height:measured, limit,
     fill:measured/limit, fits:measured <= limit};
   fit.onTarget = fit.fits && measured >= limit - 18;
+  // Trust the actual page once we have measured it. A change to the text,
+  // typography, paper or selected length invalidates the measurement.
+  const verified=verifiedPrint.get(letter);
+  if(verified?.paper===paper && verified.fraction===fraction && verified.markup===markup){
+    fit.fits=verified.pages===1 && verified.signature<=fraction+.015;
+    fit.onTarget=fit.fits && verified.signature>=(fraction===1 ? .91:fraction-.025);
+  }
   return fit;
 }
 
-function fitGeneratedBody(letter,options,reference) {
+const autoSize=settings=>settings.autoSize ?? Number(settings.size)===10.4;
+
+// A verified full letter can inherit 12 pt type and spacing chosen for a
+// different header. Refit the layout only, keeping the saved text and the
+// user's original settings when they switch back to another template.
+function pairedLetterLayout(letter) {
+  if(!COVER_TEMPLATES.find(t=>t.id===letter.template)?.ats ||
+     !autoSize(letter.settings) || !letter.paragraphs.some(p=>p.trim()))return letter;
+  const first=fitLetter(letter);
+  if(first.fits)return letter;
+  const start=Number(letter.settings.size)||10.4;
+  const leading=letter.fitLeading || Number(letter.settings.leading) || 1.3654;
+  const min=letter.settings.leadingSelected?leading:Math.min(1.22,leading);
+  for(const size of [...new Set([start,11.5,11,10.5,10.4])]){
+    if(size>start)continue;
+    const candidate={...letter,settings:{...letter.settings,size},fitLeading:min};
+    if(!fitLetter(candidate).fits)continue;
+    let low=min,high=leading;
+    for(let i=0;i<7;i++){
+      const mid=(low+high)/2;
+      if(fitLetter({...candidate,fitLeading:mid}).fits)low=mid;
+      else high=mid;
+    }
+    return {...candidate,fitLeading:low};
+  }
+  return letter;
+}
+
+// Keep every verified sentence. Check the actual paper before spending
+// another write + review round on a difference in line wrapping.
+async function fitVerifiedText(letter){
+  const automatic=autoSize(letter.settings);
+  const sizes=automatic?[10.4,10.5,11,11.5,12]:[Number(letter.settings.size)];
+  const base=Number(letter.settings.leading)||1.3654;
+  const originalSettings=letter.settings,originalLeading=letter.fitLeading;
+  let best;
+  for(const size of sizes){
+    const settings={...originalSettings,size,autoSize:automatic};
+    let low=letter.settings.leadingSelected?base:Math.min(base,1.22);
+    let high=letter.settings.leadingSelected?base:Math.max(base,1.7);
+    // Measure both ends first. Only search within a range that can fit.
+    const measure=leading=>fitLetter({...letter,settings,fitLeading:leading});
+    if(!measure(low).fits)break;
+    if(measure(high).fill<.94)continue;
+    for(let i=0;i<6 && high>low;i++){
+      const leading=(low+high)/2,fit=measure(leading);
+      if(fit.fits)low=leading;else high=leading;
+    }
+    const fit=measure(low);
+    const penalty=Math.abs(1-fit.fill)*5+Math.abs(low-base);
+    if(!best || penalty<best.penalty)best={settings,leading:low,penalty};
+  }
+  if(!best)return false;
+  letter.settings=best.settings;
+  letter.fitLeading=best.leading;
+  await checkSignaturePage(letter);
+  if(fitLetter(letter).onTarget)return true;
+  letter.settings=originalSettings;
+  letter.fitLeading=originalLeading;
+  verifiedPrint.delete(letter);
+  return false;
+}
+
+function fitGeneratedBody(letter,reference) {
   const initial=fitLetter(letter);
   if(initial.fits && initial.limit-initial.height<=3 && letter.paragraphs.length===reference.blocks)return false;
   const segmenter=new Intl.Segmenter(letter.language,{granularity:"sentence"});
   const split=p=>Array.from(segmenter.segment(p),s=>s.segment.trim()).filter(Boolean);
-  const original=letter.paragraphs.flatMap(split);
-  if(original.length<2)return false;
-  const opening=original.shift();
-  const closingParts=split(letter.paragraphs.at(-1));
-  // Preserve a normal closing as a unit so supporting examples precede the sign-off.
-  const closing=closingParts.length && closingParts.length<=3 && closingParts.length<original.length
-    ? original.splice(-closingParts.length).join(" ") : original.pop();
-  const seen=new Set([opening,...original,closing].map(s=>s.toLowerCase()));
-  const sentences=original.slice();
-  for(const p of options){
-    for(const sentence of split(p)){
-      const key=sentence.toLowerCase();
-      if(!seen.has(key)){seen.add(key);sentences.push(sentence);}
+  if(letter.paragraphs.length!==reference.blocks)return false;
+  // Keep the approved paragraph boundaries. Only if the measured revision
+  // still overflows, trim whole sentences from the longest paragraph first.
+  // Protect each opening and the final invitation.
+  const groups=letter.paragraphs.map(split);
+  if(groups.some(group=>!group.length))return false;
+  let best=initial.fits?{blocks:letter.paragraphs,fit:initial}:null;
+  if(!best){
+    const cuts=[];
+    const lengths=groups.map(group=>group.join(" ").length);
+    const remaining=groups.map(group=>group.length);
+    for(;;){
+      let slot=-1;
+      for(let i=0;i<groups.length;i++){
+        if(remaining[i]>1 && (slot<0 || lengths[i]>lengths[slot]))slot=i;
+      }
+      if(slot<0)break;
+      const index=slot===groups.length-1?groups[slot].length-remaining[slot]:remaining[slot]-1;
+      lengths[slot]-=groups[slot][index].length+1;
+      remaining[slot]--;
+      cuts.push(slot);
+    }
+    let low=1,high=cuts.length;
+    while(low<=high){
+      const count=Math.floor((low+high)/2);
+      const keep=groups.map(group=>group.length);
+      for(let i=0;i<count;i++)keep[cuts[i]]--;
+      const blocks=groups.map((group,i)=>(i===groups.length-1?group.slice(-keep[i]):group.slice(0,keep[i])).join(" "));
+      const fit=fitLetter({...letter,paragraphs:blocks});
+      if(fit.fits){best={blocks,fit};high=count-1;}
+      else low=count+1;
     }
   }
-  // Compose contiguous sentences into the selected format. Reserve a closing
-  // paragraph and prefer the reviewed text before any additional material.
-  function compose(count){
-    const body=[opening,...sentences.slice(0,count)];
-    const blocks=[];
-    for(let left=Math.min(reference.blocks-1,body.length);left>0;left--){
-      const goal=body.join(" ").length/left;
-      let block=body.shift();
-      while(body.length>=left && (left===1 || block.length+body[0].length/2<goal))block+=" "+body.shift();
-      blocks.push(block);
-    }
-    return [...blocks,closing];
-  }
-  let best=initial.fits && letter.paragraphs.length===reference.blocks?{blocks:letter.paragraphs,fit:initial,extra:false}:null;
-  let low=0,high=initial.onTarget && letter.paragraphs.length===reference.blocks?-1:sentences.length;
-  while(low<=high){
-    const n=Math.floor((low+high)/2);
-    const blocks=compose(n), fit=fitLetter({...letter,paragraphs:blocks});
-    if(fit.fits){
-      if(!best || fit.height>best.fit.height || fit.onTarget && blocks.length===reference.blocks && best.blocks.length!==reference.blocks)
-        best={blocks,fit,extra:n>original.length};
-      low=n+1;
-    }else high=n-1;
-  }
-  if(!best)return false;
+  if(!best || best.blocks.length!==reference.blocks)return false;
   letter.paragraphs=best.blocks;
   // Reconcile sub-paragraph differences with a small typographic adjustment.
   // The signature follows actual text. No spacer is inserted.
-  if(best.fit.limit-best.fit.height>3){
+  if(!letter.settings.leadingSelected && best.fit.limit-best.fit.height>3){
     const base=Number(letter.settings.leading)||1.3654;
     let low=base,high=base+.34;
     for(let step=0;step<7;step++){
@@ -215,7 +285,49 @@ function fitGeneratedBody(letter,options,reference) {
       }else high=leading;
     }
   }
-  return best.extra;
+}
+
+// Use the same pagination engine as Download PDF for generated letters.
+// Font rounding and different line breaks can move an intact signature to page two.
+async function checkSignaturePage(letter) {
+  const approx=fitLetter(letter);
+  if(!approx.fits || approx.fill<.84)return;
+  const fraction=coverPageFraction(letter.settings.lengthMode);
+  const target=fraction===1 ? .94 : fraction;
+  const frame=h("iframe",{class:"length-measure no-print","aria-hidden":"true",tabindex:"-1"});
+  document.body.append(frame);
+  try{
+    const original=letter.fitLeading || Number(letter.settings.leading) || 1.3654;
+    const paper=letter.settings.paper==="letter"?"letter":"a4";
+    let leading=original, min=Math.min(original,1.2), max=Math.max(original,1.72), best;
+    // Search a small interval around the chosen spacing. Retain the best
+    // complete page even if the next trial causes an extra line to wrap.
+    for(let attempt=0;attempt<(letter.settings.leadingSelected?1:4);attempt++){
+      const markup=renderCoverHtml(letter,{leading});
+      const {pages}=await paginate(frame,markup,paper,"Cover letter");
+      const page=frame.contentDocument.querySelector(".pagedjs_page");
+      const bounds=page?.getBoundingClientRect();
+      const closing=page?.querySelector(".closing")?.getBoundingClientRect();
+      if(!bounds?.height)return;
+      if(pages>1 || !closing){
+        max=leading;
+        leading=Math.max(min,leading-.045);
+      }else{
+        const signature=(closing.bottom-bounds.top)/bounds.height;
+        if(!best || Math.abs(signature-target)<Math.abs(best.signature-target))best={leading,signature};
+        if(Math.abs(signature-target)<=.009)break;
+        if(signature<target)min=leading;else max=leading;
+        const change=(target-signature)*leading/Math.max(.18,target-.26);
+        leading=Math.max(min,Math.min(max,leading+change));
+      }
+      if(max-min<.006)break;
+      if(leading===max && max<original)leading=(max+min)/2;
+    }
+    if(best && !letter.settings.leadingSelected)letter.fitLeading=best.leading;
+    verifiedPrint.set(letter,{markup:renderCoverHtml(letter),paper,fraction,pages:best?1:2,signature:best?.signature||0});
+  } catch {
+    // The verified letter remains editable if the print library is offline.
+  } finally {frame.remove();}
 }
 
 function renderPreview() {
@@ -225,11 +337,13 @@ function renderPreview() {
   const sheet = $("sheet");
   sheet.className = "sheet" + (cover.settings.paper === "letter" ? " letter" : "");
   const showingSample = !cover.paragraphs.some(paragraph=>paragraph.trim());
-  const preview = showingSample ? {...sampleForLength(cover.settings.lengthMode), template:cover.template, settings:{...cover.settings,portrait:""}} : cover;
+  const preview = showingSample ? {...sampleForLength(cover.settings.lengthMode), template:cover.template, settings:cover.settings} : cover;
   sheet.classList.toggle("no-print", showingSample);
   $("sample-panel").hidden = showingSample;
   const paper = cover.settings.paper === "letter" ? "letter" : "a4";
-  const fit = fitLetter(preview,sheet);
+  const fitted=showingSample?preview:pairedLetterLayout(preview);
+  const fit = fitLetter(fitted,sheet);
+  if(!showingSample && autoSize(cover.settings))$("size").options[0].textContent="Auto · "+fit.size+" pt";
   coverFit = fit;
   const paperName = paper === "letter" ? "US Letter" : "A4";
   $("page-meta").textContent = showingSample ? "Sample cover letter in your selected template. Write or generate a letter to see yours here." : fit.onTarget
@@ -291,21 +405,22 @@ function letterExample(id) {
 }
 function compare(id) {
   comparing=id;
-  $("layout-paper").innerHTML=renderCoverHtml(letterExample(id));
+  $("layout-paper").innerHTML=renderCoverHtml(pairedLetterLayout(letterExample(id)));
   $("layout-name").textContent=COVER_TEMPLATES.find(t=>t.id===id).name;
   for(const card of $("gallery").children)card.setAttribute("aria-pressed",String(card.value===id));
 }
 function populatePicker() {
-  const choices=COVER_TEMPLATES.filter(t=>$("letter-filter").value==="all" || t.portrait);
+  const choices=COVER_TEMPLATES.filter(t=>$("letter-filter").value==="all" || ($("letter-filter").value==="ats"?t.ats:t.portrait));
   $("gallery").replaceChildren(...choices.map(t=>{
     const mini=h("span",{class:"layout-mini",inert:true,"aria-hidden":"true"});
     mini.innerHTML=renderCoverHtml(letterExample(t.id));
-    return h("button",{type:"button",value:t.id,onclick:()=>compare(t.id)},mini,t.name);
+    return h("button",{type:"button",value:t.id,...(t.ats?{title:t.note}:{}),onclick:()=>compare(t.id)},mini,t.name);
   }));
   compare(choices.some(t=>t.id===comparing)?comparing:choices[0].id);
 }
 $("choose-letter").onclick=$("style-picker").onclick=()=>{
   comparing=cover.template;$("letter-filter").value="all";populatePicker();$("layout-dialog").showModal();
+  $("gallery").querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
 };
 $("letter-filter").onchange=populatePicker;
 $("close-layout").onclick=()=>$("layout-dialog").close();
@@ -335,14 +450,32 @@ $("letter-image").onchange=async e=>{
   } catch(error){draftStatus(error.message);}
 };
 function bindStyle() {
+  const font=$("letter-font");
+  if(font.options.length===1)for(const face of RESUME_FONTS)font.add(new Option(face,face));
+  font.value=cover.settings.font || "";
+  font.onchange=()=>{cover.settings.font=font.value;refresh();};
   $("accent").value = cover.settings.accent;
   $("paper").value = cover.settings.paper;
-  $("size").value = String(cover.settings.size);
-  $("leading").value = String(cover.settings.leading);
-  $("accent").oninput = e => { cover.settings.accent = e.target.value; refresh(); };
+  $("size").value = autoSize(cover.settings)?"auto":String(cover.settings.size);
+  $("size").options[0].textContent=autoSize(cover.settings) && cover.paragraphs.some(p=>p.trim())
+    ?"Auto · "+cover.settings.size+" pt":"Auto · 10.4–12 pt";
+  if($("leading").options[0].value!=="auto")$("leading").prepend(new Option("Auto","auto"));
+  $("leading").value = cover.settings.leadingSelected?String(cover.settings.leading):"auto";
+  $("accent").oninput = e => { cover.settings.accent = e.target.value; cover.settings.accentSelected=true; refresh(); };
   $("paper").onchange = e => { cover.settings.paper = e.target.value; refresh(); };
-  $("size").onchange = e => { cover.settings.size = Number(e.target.value); refresh(); };
-  $("leading").onchange = e => { delete cover.fitLeading; cover.settings.leading = Number(e.target.value); refresh(); };
+  $("size").onchange = e => {
+    cover.settings.autoSize=e.target.value==="auto";
+    cover.settings.size=cover.settings.autoSize?10.4:Number(e.target.value);
+    delete cover.fitLeading;
+    $("size").options[0].textContent="Auto · 10.4–12 pt";
+    refresh();
+  };
+  $("leading").onchange = e => {
+    delete cover.fitLeading;
+    cover.settings.leadingSelected=e.target.value!=="auto";
+    cover.settings.leading=cover.settings.leadingSelected?Number(e.target.value):1.3654;
+    refresh();
+  };
 }
 
 // ---------- Details ----------
@@ -350,6 +483,7 @@ function bindStyle() {
 let rolePosting="", companyPosting="", manualAddressJob=cover.recipient.addressManual?cover.sourceJob:"",linkedProfile;
 function renderDetails() {
   const field = (label, value, onChange, type = "text") => h("label", {}, label, input(value, onChange, {type}));
+  const subjectField=input(coverSubjectLine(cover), v=>{cover.subject=v;cover.subjectManual=true;refresh();});
   $("details").replaceChildren(
     field("Your name", cover.sender.name, v => { cover.sender.name = v; refresh(); }),
     field("Your professional headline", cover.sender.headline || "", v => { cover.sender.headline = v; refresh(); }),
@@ -361,8 +495,15 @@ function renderDetails() {
     field("Hiring manager or team (optional)", cover.recipient.name, v => { cover.recipient.name = v; refresh(); }),
     field("Company", cover.recipient.company, v => { cover.recipient.company = v; companyPosting=jobText(); refresh(); }),
     field("Company address (optional)", cover.recipient.address, v => { cover.recipient.address = v; cover.recipient.addressManual=true; manualAddressJob=jobText(); refresh(); }),
-    field("Job title you are applying for", cover.job.role, v => { cover.job.role = v; rolePosting=jobText(); refresh(); }),
-    field("Subject line (optional)", cover.subject, v => { cover.subject = v; refresh(); }),
+    field("Job title you are applying for", cover.job.role, v => {
+      cover.job.role = v; rolePosting=jobText(); $("draft-role").value=v;
+      if(!cover.subjectManual){
+        cover.subject=coverSubjectLine({...cover,subject:"",subjectManual:false});
+        subjectField.value=cover.subject;
+      }
+      refresh();
+    }),
+    h("label", {}, "Subject line (optional)", subjectField),
     field("Greeting", cover.greeting, v => { cover.greeting = v; refresh(); }),
     field("Closing", cover.closing, v => { cover.closing = v; refresh(); }),
   );
@@ -388,7 +529,7 @@ function renderBody() {
             if(!original.trim()||!profile||!job){feedback.textContent="Add the résumé, posting and paragraph first.";return;}
             control.disabled=true;feedback.textContent="Revising this paragraph…";
             try{
-              const r=await fetch("/api/draft",{method:"POST",headers:{"Content-Type":"application/json","X-Workspace-Account":storageKey},body:JSON.stringify({kind:"cover_block",profile,job,language,block:original})});
+              const r=await draftFetch("/api/draft",{method:"POST",headers:{"Content-Type":"application/json","X-Workspace-Account":storageKey},body:JSON.stringify({kind:"cover_block",profile,job,language,block:original})});
               const data=await r.json();if(!r.ok || !data.text)throw Error(data.error||"Could not revise this paragraph.");
               if(!control.isConnected || cover.paragraphs!==paragraphs || JSON.stringify(paragraphs)!==snapshot || ($("cv-text").value.trim()||cover.sourceCv)!==profile || (jobText()||cover.sourceJob)!==job)return;
               paragraphs[index]=data.text;fields.querySelector("textarea").value=data.text;hint.textContent=data.text.slice(0,68);refresh();
@@ -426,7 +567,27 @@ $("cv-text").addEventListener("paste",e=>{
 });
 $("cv-text").addEventListener("input",()=>{if(!$("cv-text").value.trim())sourcePortrait="";});
 const draftStatus = text => { $("draft-status").textContent = text; };
+
+// Show verified text while a page-length revision is pending. Keep the saved
+// document unchanged and prevent exporting a different version to the one shown.
+function previewDuringRevision(candidate){
+  const sheet=$("sheet");
+  const controls=["download-pdf","download-docx","download-txt","export-json"].map($);
+  const disabled=controls.map(el=>el.disabled);
+  fitLetter(candidate,sheet);
+  sheet.classList.add("no-print");
+  $("page-meta").textContent="Verified draft · Adjusting the page length…";
+  $("print").disabled=true;
+  controls.forEach(el=>{el.disabled=true;});
+  return ()=>controls.forEach((el,i)=>{el.disabled=disabled[i];});
+}
 const jobText = () => $("job").value.trim();
+function refreshTitleHint(listing=""){
+  const {role}=coverTitleContext(jobText(),listing);
+  $("draft-role").value="";
+  $("draft-role").placeholder=role || "Use the posting title";
+  return role;
+}
 
 $("use-saved").onclick = () => {
   const resume = savedResume();
@@ -473,12 +634,14 @@ async function readPosting(link) {
       status.textContent = "The input changed. Use Get description to read the current link.";
       return false;
     }
-    cover.job.role = cleanCoverTitle(postingTitle(result.text,result.title));
     cover.recipient.company = result.company || postingCompany(result.text);
     manualAddressJob="";
     cover.recipient.addressManual=false;
     cover.recipient.address=postingAddress(result.text,cover.recipient.company);
     $("job").value = result.text.trim().slice(0,POSTING_LIMIT);
+    cover.job.role=refreshTitleHint(result.title);
+    cover.subjectManual=false;
+    cover.subject=coverSubjectLine({...cover,subject:""});
     companyPosting=rolePosting=jobText();
     importedUrl = link;
     renderDetails();
@@ -513,21 +676,23 @@ $("generate").onclick = async () => {
   if (profile.length < 100 || job.length < 10) return draftStatus("Add your résumé and the job description first.");
   $("generate").disabled = $("cv-file").disabled = true;
   $("verified-letter-paragraphs")?.remove();
-  draftStatus("Writing your letter…");
+  draftStatus("Matching your résumé to the job and drafting your letter…");
+  let restoreExports;
   try {
     const resume = parseCv(profile);
     if(linkedProfile?.text===profile)resume.personal={...linkedProfile.personal};
     resume.personal.location=cvContactLocation(resume.personal.location);
     const mode=cover.settings.lengthMode || "full", requested=letterLanguage.read();
-    const template=cover.template, reference=coverReference(mode);
+    const template=cover.template, reference=coverReference(mode), paper=cover.settings.paper || "a4";
     const originalRole=cover.job.role, originalCompany=cover.recipient.company;
+    const originalStyle=JSON.stringify(cover.settings);
     const roleOverride=cleanCoverTitle($("draft-role").value.trim()),companyOverride=$("draft-company").value.trim();
     const belongs=(value,lastPosting)=>value && (lastPosting===job || job.toLowerCase().includes(value.toLowerCase()));
-    const submittedRole=belongs(originalRole,rolePosting)?originalRole:postingTitle(job);
+    const submittedRole=coverTitleContext(job,rolePosting===job?originalRole:"",roleOverride).role;
     const submittedCompany=belongs(originalCompany,companyPosting)?originalCompany:postingCompany(job);
-    const requestDraft=async (targetWords,resize)=>{
-      const response=await fetch("/api/draft",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({kind:"cover_letter",profile,job,role:roleOverride||submittedRole,company:companyOverride||submittedCompany,language:requested,country:coverAccount?.country,recipientName:cover.recipient.name,lengthMode:mode,format:template,targetWords,fitPage:true,resize})});
+    const requestDraft=async (targetWords,resize,role=submittedRole)=>{
+      const response=await draftFetch("/api/draft",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({kind:"cover_letter",profile,job,role,roleOverride,company:companyOverride||submittedCompany,language:requested,country:coverAccount?.country,recipientName:cover.recipient.name,lengthMode:mode,format:template,paper,targetWords,fitPage:true,resize})});
       const data=await response.json();
       if(data.source==="retry" || data.source==="starter")return {starter:true,data};
       if(!response.ok)throw Error(data.error || "Could not load your draft.");
@@ -537,8 +702,9 @@ $("generate").onclick = async () => {
       const frame=Object.fromEntries(["subject","greeting","closing"].map(key=>[key,data[key]]));
       if (!["en","de"].includes(data.language) && !Object.values(frame).every(value=>typeof value==="string" && value.trim()))
         throw Error("The letter service returned an incomplete translation. Please try again.");
-      return {frame,role:data.role??submittedRole,company:data.company??submittedCompany,language:data.language,starter:data.validated!==true,
-        options:Array.isArray(data.lengthOptions)?data.lengthOptions:[],paragraphs:data.cover_letter.trim().split(/\n+/).map(cleanCoverTitle).filter(Boolean)};
+      const verifiedRole=coverTitleContext(job,data.role || submittedRole,roleOverride).role;
+      return {frame,role:verifiedRole,company:data.company??submittedCompany,language:data.language,starter:data.validated!==true,
+        paragraphs:data.cover_letter.trim().split(/\n+/).map(cleanCoverTitle).filter(Boolean)};
     };
     const draft=await requestDraft(reference.words);
     if(draft.starter){
@@ -561,59 +727,95 @@ $("generate").onclick = async () => {
         }
         $("draft-status").after(preview);
       }
-      return draftStatus("The AI could not verify a complete letter. "+(draft.data?.warnings?.[0] || "")+" Review the details and retry.");
+      if(draft.data?.failedChecks?.includes("provider_unavailable")){
+        const local=["localhost","127.0.0.1"].includes(location.hostname);
+        return draftStatus(local
+          ? "AI drafting is off in this local preview. Restart the preview with AI configured, then retry. Your résumé and job details are still here."
+          : "Letter drafting is temporarily unavailable. Your résumé and job details are still here. Please retry in a moment.");
+      }
+      return draftStatus("The AI could not verify a complete letter. "+(verified?.length
+        ?"You can read the verified paragraphs below. Retry to finish your letter."
+        :"Your résumé and job details are still here. Please retry."));
     }
     $("generate").textContent="Generate letter";
     const {role,company}=draft;
     const de=draft.language==="de", sameLanguage=(cover.language||"en")===draft.language;
     const sameTarget=originalCompany===company && originalRole===role;
+    const keepSubject=sameTarget && sameLanguage && cover.sourceJob===job && cover.subjectManual===true;
     const candidate={...cover,sourceCv:profile,sourceJob:job,postingUrl:$("job-url").value.trim(),fitLeading:null,language:draft.language,draftSource:draft.starter?"starter":"model",job:{role},recipient:sameTarget?{...cover.recipient,company}:{...emptyCover().recipient,company},
       settings:{...cover.settings,marketCountry:coverAccount?.country,...(sourcePortrait!==undefined?{portrait:sourcePortrait}:{})},paragraphs:draft.paragraphs,
-      subject:sameTarget && sameLanguage && cover.subject && !["Application: "+role,"Bewerbung als "+role].includes(cover.subject)?cover.subject:draft.frame.subject || (role?(de?"Bewerbung als ":"Application: ")+role:""),
+      subjectManual:keepSubject,subject:keepSubject?cover.subject:draft.frame.subject || "",
       greeting:sameTarget && sameLanguage && cover.greeting && !["Dear Hiring Manager,","Sehr geehrte Damen und Herren,"].includes(cover.greeting)?cover.greeting:draft.frame.greeting || (de?"Sehr geehrte Damen und Herren,":"Dear Hiring Manager,"),
       closing:sameLanguage && cover.closing && !["Kind regards,","Mit freundlichen Grüßen"].includes(cover.closing)?cover.closing:draft.frame.closing || (de?"Mit freundlichen Grüßen":"Kind regards,"),
       sender:{...cover.sender}};
+    // Measure each new draft from the template default, independent of how
+    // much space the previous letter needed.
+    if(autoSize(candidate.settings))Object.assign(candidate.settings,{size:10.4,autoSize:true});
+    candidate.subject=coverSubjectLine(candidate);
     if(linkedResumeRevision)candidate.resumeRevision=linkedResumeRevision;
     candidate.recipient.addressManual=manualAddressJob===job && originalCompany===company;
     candidate.recipient.address=candidate.recipient.addressManual ? cover.recipient.address : postingAddress(job,company);
     const sameSender=resume.personal.name && resume.personal.name===cover.sender.name;
     for(const key of ["name","headline","email","phone","links"])candidate.sender[key]=resume.personal[key] || (sameSender?cover.sender[key]:"") || "";
     candidate.sender.location=resume.personal.location;
+    const inputsChanged=()=>$("cv-text").value.trim()!==profile || jobText()!==job || cover.job.role!==originalRole ||
+       cover.recipient.company!==originalCompany || cleanCoverTitle($("draft-role").value.trim())!==roleOverride ||
+       $("draft-company").value.trim()!==companyOverride || $("letter-language").value!==requested ||
+       JSON.stringify(cover.settings)!==originalStyle || cover.template!==template;
+    candidate.paragraphs=coverBlocks(candidate.paragraphs,reference.blocks,candidate.language);
     let fit=fitLetter(candidate);
+    let fitted=!fit.onTarget && candidate.paragraphs.length===reference.blocks && await fitVerifiedText(candidate);
     // One size adjustment for a reviewed letter. A temporary outage during resizing must preserve the first result.
-    if(!draft.starter && !fit.onTarget){
+    if(!draft.starter && !fit.onTarget && !fitted){
       const header=fitLetter({...candidate,paragraphs:[]}).height;
       const words=Array.from(new Intl.Segmenter(draft.language,{granularity:"word"}).segment(candidate.paragraphs.join(" "))).filter(word=>word.isWordLike).length;
       const targetWords=Math.max(80,Math.min(650,Math.round(words*(fit.limit-header-10)/Math.max(1,fit.height-header))));
-      if(Math.abs(targetWords-reference.words)>12){
+      // Size the revision against the actual, verified body. A short draft can
+      // need a second pass even when our measured target equals the original request.
+      if(Math.abs(targetWords-words)>12 && !inputsChanged()){
         try {
-          const second=await requestDraft(targetWords,{direction:fit.fits?"expand":"shorten",previousBody:candidate.paragraphs.join("\n\n")});
-          if(!second.starter && second.language===draft.language){
-            const resized=fitLetter({...candidate,paragraphs:second.paragraphs});
-            if((!fit.fits && resized.height<fit.height) || (resized.fits && Math.abs(1-resized.fill)<Math.abs(1-fit.fill))){
-              candidate.paragraphs=second.paragraphs;fit=resized;
+          draftStatus("Adjusting the verified letter to fit your selected layout…");
+          restoreExports=previewDuringRevision(candidate);
+          const second=await requestDraft(targetWords,
+            {direction:fit.fits?"expand":"shorten",previousBody:candidate.paragraphs.join("\n\n")},role);
+          if(!second.starter && second.language===draft.language && second.role===role){
+            // The revised body may exceed the page by just one line. Try
+            // complete sentences first, preserving the opening and closing.
+            const revision={...candidate,paragraphs:coverBlocks(second.paragraphs,reference.blocks,candidate.language)};
+            let resized=fitLetter(revision);
+            if(!resized.onTarget && await fitVerifiedText(revision)){
+              Object.assign(candidate,revision);
+              const verification=verifiedPrint.get(revision);
+              if(verification)verifiedPrint.set(candidate,verification);
+              fitted=true;
+            }else if(!resized.fits){
+              fitGeneratedBody(revision,reference);
+              resized=fitLetter(revision);
+            }
+            if(!fitted && ((!fit.fits && resized.height<fit.height) || (resized.fits && Math.abs(1-resized.fill)<Math.abs(1-fit.fill)))){
+              candidate.paragraphs=revision.paragraphs;fit=resized;
             }
           }
         } catch { /* Keep the reviewed draft. */ }
       }
     }
-    candidate.paragraphs=coverBlocks(candidate.paragraphs,reference.blocks,candidate.language);
-    const supplemented=fitGeneratedBody(candidate,draft.options,reference);
-    candidate.paragraphs=coverBlocks(candidate.paragraphs,reference.blocks,candidate.language);
-    if(supplemented && !draft.starter)candidate.draftSource="assisted";
-    if($("cv-text").value.trim()!==profile || jobText()!==job || cover.job.role!==originalRole || cover.recipient.company!==originalCompany ||
-       $("letter-language").value!==requested || (cover.settings.lengthMode||"full")!==mode || cover.template!==template){
+    if(!fitted){
+      fitGeneratedBody(candidate,reference);
+      await checkSignaturePage(candidate);
+    }
+    if(inputsChanged()){
       renderPreview();return draftStatus("Your inputs changed. Generate again using the updated details.");
     }
     companyPosting=rolePosting=job;
+    $("draft-role").placeholder=role || "Use the posting title";
     cover = candidate;
     $("sample-panel").open = false;
     rebuildAll();
     generatedSaveFailed=!await saver.flush();
     if(generatedSaveFailed)return draftStatus("Your letter is ready. Reconnect and choose Retry save beside the preview.");
-    draftStatus(supplemented?"Your letter is ready. Review the additional suggested wording before sending.":
-      "Your letter is ready and was checked against your résumé and the posting."+(!coverFit.onTarget?" See the preview for the page-length check.":""));
+    draftStatus("Your letter is ready and was checked against your résumé and the posting."+(!coverFit.onTarget?" See the preview for the page-length check.":""));
   } catch(error){$("generate").textContent="Retry AI draft";renderPreview();draftStatus(error.message || "Letter generation failed. Please retry.");} finally {
+    restoreExports?.();
     $("generate").disabled = $("cv-file").disabled = false;
   }
 };
@@ -660,7 +862,7 @@ $("download-docx").onclick=()=>{
 $("download-txt").onclick = () => {
   const lines = [cover.sender.name, [cover.sender.email, cover.sender.phone, cover.sender.location].filter(Boolean).join(" | "), "",
     cover.date, "", ...[cover.recipient.name, cover.recipient.company, cover.recipient.address].filter(Boolean), "",
-    cover.subject, cover.greeting, "", ...cover.paragraphs.map(p => p.trim()).filter(Boolean).join("\n\n").split("\n"), "",
+    coverSubjectLine(cover), cover.greeting, "", ...cover.paragraphs.map(p => p.trim()).filter(Boolean).join("\n\n").split("\n"), "",
     cover.closing, cover.sender.name];
   const url = URL.createObjectURL(new Blob([lines.filter((l, i, a) => l || a[i - 1] !== "").join("\n") + "\n"],
     {type: "text/plain;charset=utf-8"}));
@@ -677,11 +879,12 @@ $("reset").onclick = () => {
   $("job-url").value = importedUrl = "";
   $("job-link-status").textContent = "";
   $("job").value = "";
+  refreshTitleHint();
   rebuildAll();
 };
 
 $("print").onclick = () => window.print();
-$("job").oninput = () => renderChecks();
+$("job").oninput = () => {refreshTitleHint(); renderChecks();};
 
 function rebuildAll(save=true) {
   renderGallery();
@@ -700,7 +903,7 @@ $("sample-panel").open = false;
 rebuildAll(false);
 
 async function loadLetterProjects() {
-  const response = await fetch("/api/resume-projects");
+  const response = await workspaceFetch("/api/resume-projects");
   if (!response.ok) return;
   const {projects} = await response.json();
   for (const {name} of projects) $("letter-project").add(new Option(name,name));
@@ -727,7 +930,7 @@ openFromProject().catch(() => {});
 async function loadProject(name) {
   $("letter-project").disabled = true;
   try {
-    const response = await fetch("/api/resume-projects?"+new URLSearchParams({name}),{headers:storageKey?{"X-Workspace-Account":storageKey}:{}});
+    const response = await workspaceFetch("/api/resume-projects?"+new URLSearchParams({name}),{headers:storageKey?{"X-Workspace-Account":storageKey}:{}});
     if (!response.ok) throw Error();
     const project = await response.json();
     const posting=projectPosting(project);
@@ -741,10 +944,12 @@ async function loadProject(name) {
     $("job-link-status").textContent = "";
     const useBuilt=Boolean(builtText && (linkedFromResume || doc.builtFor && !fromJobSearch));
     $("cv-text").value = (useLatest && builtText) || saved?.sourceCv || (useBuilt && builtText) || project.cv || doc.sourceCv || builtText;
-    if(useBuilt && $("cv-text").value===builtText)linkedProfile={text:builtText,personal:doc.personal};
+    const headline=senderHeadline(doc,posting.title);
+    if(useBuilt && $("cv-text").value===builtText)linkedProfile={text:builtText,personal:{...doc.personal,headline}};
     $("job").value = (useLatest && builtJob) || saved?.sourceJob || (fromJobSearch?posting.description:project.job || posting.description);
     importedUrl=$("job").value ? $("job-url").value : "";
     companyPosting=rolePosting=jobText();
+    refreshTitleHint(posting.title);
     if(applicationProject){
       const panel=$("letter-draft");
       panel.open=true;
@@ -758,9 +963,8 @@ async function loadProject(name) {
       renderDetails();renderChecks();return true;
     }
     sourcePortrait=doc.settings.portrait || "";renderGallery();
-    // The role is the résumé's headline, which is the posting's title for a tailored résumé.
-    cover.job.role = cleanCoverTitle(postingTitle($("job").value) || posting.title);
-    cover.sender.headline=doc.personal.headline;
+    cover.job.role = refreshTitleHint(posting.title);
+    cover.sender.headline=headline;
     const company = postingCompany(jobText()) || posting.company;
     if (cover.recipient.company !== company) {
       cover.recipient = {...emptyCover().recipient,company};
@@ -768,7 +972,10 @@ async function loadProject(name) {
     }
     cover.recipient.address=postingAddress(jobText(),company);
     cover.recipient.addressManual=false; manualAddressJob="";
-    if(!saved?.paragraphs?.some(p=>p.trim()))cover.subject = cover.job.role ? "Application: " + cover.job.role : "";
+    if(!saved?.paragraphs?.some(p=>p.trim())){
+      cover.subjectManual=false;
+      cover.subject=coverSubjectLine({...cover,subject:""});
+    }
     renderDetails();
     refresh();
     renderChecks();
@@ -794,10 +1001,11 @@ if (/^posting-[a-f0-9-]{36}$/.test(incomingPosting || "")) {
     $("job").value = (posting.description || "").trim().slice(0,POSTING_LIMIT);
     companyPosting=rolePosting=jobText();
     importedUrl = $("job").value ? $("job-url").value : "";
-    cover.job.role = posting.title || postingTitle($("job").value);
+    cover.job.role = refreshTitleHint(posting.title);
     cover.recipient = {...emptyCover().recipient, company:posting.company || ""};
     cover.greeting = emptyCover().greeting;
-    cover.subject = cover.job.role ? "Application: " + cover.job.role : "";
+    cover.subjectManual=false;
+    cover.subject=coverSubjectLine({...cover,subject:""});
     renderDetails();
     $("job-url").closest("details").open = true;
     if (!$("job").value && posting.url) readPosting(posting.url);

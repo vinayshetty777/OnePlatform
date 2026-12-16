@@ -7,8 +7,26 @@ import {createHash,createHmac,randomUUID} from "node:crypto";
 import worker from "../dist/server/index.js";
 import {offer,accessEnd,enabled} from "../prepaid.mjs";
 import {reserveCall,flushAlerts,mailEvent,alertSlowBuild} from "../service-ops.mjs";
-import {reconcilePayments} from "../prepaid.mjs";
-import {buildModelStats,checkModelHealth} from "../ai-drafting.mjs";
+import {reconcilePayments,maintainBilling,settleForErasure,indiaCheckout} from "../prepaid.mjs";
+test("billing clears spent checkout links and delivery addresses without losing pending receipts or evidence",async()=>{
+  const {db,env}=setup();
+  const now=Date.now();
+  for(const [id,paid,refund,expired] of [["pending",null,null,0],["expired",null,null,1],["retry",now,null,0],["past",now-8*86400000,null,0],["refund",now,now,0]]){
+    db.prepare(`INSERT INTO prepaid_orders(id,account_key,market,months,currency,amount,created,payment_mode,paid,refunded,settled_unpaid,checkout_url)
+      VALUES(?, 'owner','IN',1,'INR',45900,?,'test',?,?,?,'https://checkout.stripe.com/example')`).run(id,now-9*86400000,paid,refund,expired);
+    db.prepare("INSERT INTO payment_confirmations(order_id,email) VALUES(?,'test@example.org')").run(id);
+  }
+  await maintainBilling(env);
+  const rows=db.prepare("SELECT id,amount,checkout_url,email FROM prepaid_orders JOIN payment_confirmations ON order_id=id").all();
+  assert.equal(rows.length,5);
+  for(const row of rows){
+    assert.equal(row.amount,45900);
+    assert.equal(Boolean(row.checkout_url),row.id==="pending");
+    assert.equal(Boolean(row.email),["pending","retry"].includes(row.id));
+  }
+  db.close();
+});
+import {buildModelStats,checkModelHealth,completeDraft} from "../ai-drafting.mjs";
 
 test("AI account and platform allowances reserve together",async()=>{
   const {env}=setup();
@@ -48,6 +66,40 @@ test("slow-build alerts allow one event per account per rolling ten minutes",asy
   await alert("first");
   assert.equal(count(),3);
 });
+test("only accepted retries recover timeouts, including fallback, without hiding other errors or usage",async t=>{
+  const {db,env}=setup();
+  t.after(()=>db.close());
+  Object.assign(env,{OPS_MONITORING:"1",DRAFT_PROVIDER:"api",MODEL_API_KEY:"fixture",MODEL_API_BASE_URL:"https://stub.invalid",
+    MODEL_API_MODEL:"test-standard",AI_DAILY_CALL_LIMIT:"40",AI_USER_DAILY_CALL_LIMIT:"40",aiAccount:"retry"});
+  const draft=(sequence,options={},assessment={})=>completeDraft({...env,...options,modelTransport:async()=>{
+    const code=sequence.shift();
+    if(code==="timeout")throw new DOMException("Test timeout","TimeoutError");
+    if(code!==200)return new Response("",{status:code});
+    return Response.json({usage:{prompt_tokens:120,completion_tokens:10},choices:[{message:{content:'{"ok":true}'}}]});
+  }},{task:"resume_import",buildId:"same",schema:{type:"object",properties:{ok:{type:"boolean"}},required:["ok"]},
+    messages:[{role:"user",content:"fixture"}],...assessment});
+  const failures=()=>db.prepare("SELECT count(*) AS calls,sum(failed) AS raw,sum(recovered_timeout) AS recovered FROM ai_model_attempts").get();
+  const alerts=()=>db.prepare("SELECT count(*) n FROM service_alerts WHERE event='ai_tier_standard_error_rate'").get().n;
+  assert.deepEqual(await draft(["timeout",200]),{ok:true});
+  assert.deepEqual({...failures()},{calls:2,raw:1,recovered:1});
+  assert.deepEqual(await draft(["timeout","timeout",200],{AI_FALLBACK_STANDARD:"test-backup"}),{ok:true});
+  assert.deepEqual({...failures()},{calls:5,raw:3,recovered:3});
+  const stats=await buildModelStats(env,"same");
+  assert.equal(stats.inputTokens,240);
+  assert.equal(stats.models.reduce((n,r)=>n+r.calls,0),5);
+  await checkModelHealth(env);
+  assert.equal(alerts(),0);
+  await Promise.all([assert.rejects(draft(["timeout","timeout"],{MODEL_API_MODEL:"exhausted"}),{name:"TimeoutError"}),draft([200])]);
+  assert.deepEqual({...failures()},{calls:8,raw:5,recovered:3});
+  await checkModelHealth(env);
+  assert.equal(alerts(),1);
+  await assert.rejects(draft(["timeout",401],{MODEL_API_MODEL:"unauthorized"}),{status:401});
+  assert.deepEqual(await draft([503,200],{MODEL_API_MODEL:"badgateway",AI_FALLBACK_STANDARD:"test-backup"}),{ok:true});
+  assert.deepEqual({...failures()},{calls:12,raw:8,recovered:3});
+  await draft(["timeout",200],{MODEL_API_MODEL:"rejected"},{attemptLimit:2,assess:async value=>({value,issue:"quality"})});
+  assert.deepEqual({...failures()},{calls:14,raw:9,recovered:3});
+});
+
 test("build metrics aggregate cost and tier alerts use a rolling p95 and error rate",async()=>{
   const {db,env}=setup();
   env.OPS_MONITORING="1";
@@ -123,7 +175,7 @@ test("signed Resend failure events alert without keeping message or recipient",a
 test("tax-inclusive checkout preserves totals and cron recovers a paid order missing its webhook",async t=>{
   const {request,db,env}=setup("ca"),id=randomUUID(),origin="https://local.example";
   Object.assign(env,{STRIPE_LIVE_ORIGIN:origin,STRIPE_AUTOMATIC_TAX:"1",OPS_MONITORING:"1"});
-  const order={id:"cs_fixture",url:"https://checkout.stripe.com/example",client_reference_id:id,mode:"payment",amount_total:1799,currency:"eur",livemode:false,payment_status:"paid",automatic_tax:{enabled:true,status:"complete"}};
+  const order={id:"cs_fixture",url:"https://checkout.stripe.com/example",client_reference_id:id,mode:"payment",amount_total:1999,currency:"eur",livemode:false,payment_status:"paid",automatic_tax:{enabled:true,status:"complete"}};
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
     if(opts.method==="POST"){
       assert.equal(opts.body.get("automatic_tax[enabled]"),"true");
@@ -137,6 +189,56 @@ test("tax-inclusive checkout preserves totals and cron recovers a paid order mis
   await reconcilePayments(env);
   assert.ok(db.prepare("SELECT paid FROM prepaid_orders WHERE id=?").get(id).paid);
   assert.equal((await (await request("/api/offers")).json()).active,true);
+});
+
+for(const scenario of ["partial","refund-first","full-discount"])test("EUR promotion checkout and signed events: "+scenario,async t=>{
+  const {request,db,env}=setup("germany"),id=randomUUID(),full=scenario==="full-discount";
+  const discount=full?1999:500,total=1999-discount;
+  const session={id:"cs_promo",url:"https://checkout.stripe.com/fixture",mode:"payment",status:"complete",livemode:false,
+    client_reference_id:id,currency:"eur",allow_promotion_codes:true,amount_subtotal:1999,amount_total:total,
+    total_details:{amount_discount:discount,amount_shipping:0},payment_status:full?"no_payment_required":"paid",payment_intent:full?null:"pi_promo"};
+  const event=async(type,object)=>{
+    const body=JSON.stringify({type,livemode:false,data:{object}}),time=Math.floor(Date.now()/1000);
+    const signature=createHmac("sha256",env.STRIPE_WEBHOOK_SECRET).update(time+"."+body).digest("hex");
+    return request("/api/webhooks/stripe",body,{"stripe-signature":"t="+time+",v1="+signature});
+  };
+  const info=async()=>(await request("/api/offers?order="+id)).json();
+  let retrieved=session;
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(opts.method==="POST"){
+      assert.equal(opts.body.get("allow_promotion_codes"),"true");
+      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),"1999");
+      return Response.json({id:session.id,url:session.url,livemode:false});
+    }
+    assert.ok(url.endsWith("/checkout/sessions/cs_promo"));
+    return Response.json(retrieved);
+  });
+  assert.equal((await request("/api/checkout",{id,market:"DE",months:1,expectedAmount:2199})).status,409);
+  assert.equal((await request("/api/checkout",{id,market:"DE",months:1,expectedAmount:1999})).status,200);
+  for(const invalid of [{allow_promotion_codes:false},{amount_subtotal:999},{total_details:{amount_discount:discount-1}},
+    {status:"open"},{payment_status:"unpaid"},{currency:"usd"},{amount_total:-1,total_details:{amount_discount:2000}}]){
+    retrieved={...session,...invalid};
+    assert.equal((await info()).active,false);
+  }
+  retrieved=session;
+  const charge={payment_intent:session.payment_intent,amount:total,amount_refunded:total,refunded:true,currency:"eur",metadata:{oneplatform_order_id:id}};
+  if(scenario==="refund-first"){
+    assert.equal((await event("charge.refunded",{...charge,amount:1,amount_refunded:1})).status,503);
+    assert.equal(db.prepare("SELECT refunded FROM prepaid_orders").get().refunded,null);
+    assert.equal((await event("charge.refunded",charge)).status,200);
+  }
+  assert.equal((await event("checkout.session.completed",session)).status,200);
+  const order=db.prepare("SELECT * FROM prepaid_orders WHERE id=?").get(id);
+  assert.equal(order.amount,1999);
+  assert.equal(order.charged_amount,total);
+  if(scenario!=="refund-first"){
+    const {active,receipt}=await info();
+    assert.equal(active,true);
+    assert.equal(receipt.subtotal,1999);
+    assert.equal(receipt.amount,total);
+    if(!full)assert.equal((await event("charge.refunded",charge)).status,200);
+  }
+  if(!full)assert.equal((await info()).active,false);
 });
 
 test("US checkout adds verified tax and records the amount charged",async t=>{
@@ -186,9 +288,9 @@ test("active prepaid customers see their end date and extend at the market rate"
   assert.equal(billing.action,"extend");
   const {offers,active,until}=await (await request("/api/offers?extend=1")).json();
   assert.ok(active && until>Date.now());
-  assert.equal(offers[0].amount,1799);
+  assert.equal(offers.find(o=>o.months===1).amount,1999);
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
-    assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),"1799");
+    assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),"1999");
     return Response.json({id:"cs_extension",url:"https://checkout.stripe.com/example",livemode:false});
   });
   assert.equal((await request("/api/checkout",{id:randomUUID(),months:1,market:"DE",extend:true})).status,200);
@@ -204,10 +306,44 @@ test("free display deducts ten points with a floor of zero",()=>{
 });
 
 test("upfront catalog and calendar terms",()=>{
-  assert.deepEqual([1,3,6].map(m=>offer("IN",m).amount),[39900,104700,191400]);
-  assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[1799,4497,7794]);
+  assert.deepEqual([1,3,6].map(m=>offer("IN",m).amount),[45900,113700,209400]);
+  assert.deepEqual([1,3,6].map(m=>offer("DE",m).amount),[1999,5097,8994]);
   for(const months of [4,8,12]) assert.equal(offer("IN",months),null);
   assert.equal(new Date(accessEnd([{paid:Date.UTC(2028,0,31),months:1}])).toISOString(),"2028-02-29T00:00:00.000Z");
+});
+test("weekly access lasts exactly seven days and extends an existing month across year end",()=>{
+  const start=Date.UTC(2026,10,29,19,45);
+  const weekly=offer("IN",0,7);
+  assert.equal(weekly.amount,16900);
+  assert.equal(offer("INTL",0,7).amount,299);
+  for(const market of ["US","GB","AU"])assert.equal(offer(market,0,7),null);
+  for(const [months,days] of [[0,0],[1,7],[0,-1],[0,8],[0,"7"]])assert.equal(offer("DE",months,days),null);
+  assert.equal(accessEnd([{...weekly,paid:start}]),start+7*86400000);
+  assert.equal(accessEnd([{months:1,paid:start},{...weekly,paid:start+1000}]),Date.UTC(2027,0,5,19,45));
+});
+
+test("Germany validates weekly checkout and the paid receipt reflects seven days",async t=>{
+  const {request,db}=setup("germany");
+  const id=randomUUID(),input={market:"DE",months:0,days:7,id,expectedAmount:299};
+  const calls=t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(options.method==="POST"){
+      assert.equal(options.body.get("line_items[0][price_data][product_data][name]"),"One Platform Pro - 1 week");
+      assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"299");
+    }
+    return Response.json({id:"cs_week",url:"https://checkout.stripe.com/fixture",client_reference_id:id,mode:"payment",
+      payment_status:"paid",currency:"eur",amount_total:299,livemode:false,payment_intent:"pi_week"});
+  });
+  assert.equal((await request("/api/checkout",{...input,months:1})).status,400);
+  assert.equal((await request("/api/checkout",{...input,expectedAmount:699})).status,409);
+  assert.equal((await request("/api/checkout",{...input,expectedAmount:1})).status,409);
+  assert.equal(calls.mock.callCount(),0);
+  assert.equal((await request("/api/checkout",input)).status,200);
+  const {receipt,until,active}=await (await request("/api/offers?order="+id)).json();
+  assert.ok(active);
+  assert.equal(receipt.days,7);
+  assert.equal(receipt.amount,299);
+  const row=db.prepare("SELECT paid FROM prepaid_orders WHERE id=?").get(id);
+  assert.equal(until,row.paid+7*86400000);
 });
 test("global account migration preserves identity, sessions, contacts and previous plan purchases",()=>{
   const db=new DatabaseSync(":memory:");
@@ -243,6 +379,202 @@ function setup(country="india"){
   return {request,db,env};
 }
 
+function indiaFixture(t,{live=false}={}){
+  const {request,db,env}=setup();
+  Object.assign(env,{INDIA_PAYMENT_PROVIDER:"razorpay",RAZORPAY_ACCOUNT_ID:"acc_example",RESEND_API_KEY:"fixture"});
+  db.prepare("INSERT INTO account_contacts(user_id,email) VALUES('u','buyer@example.com')").run();
+  if(live){
+    // Use the fixture database for both bindings. No remote services are contacted.
+    for(const file of readdirSync(new URL("../finance-migrations/",import.meta.url)).filter(s=>s.endsWith(".sql")).sort())
+      db.exec(readFileSync(new URL("../finance-migrations/"+file,import.meta.url),"utf8"));
+    Object.assign(env,{STRIPE_MODE:"live",PUBLIC_LAUNCH:"open",STRIPE_LIVE_ORIGIN:"https://local.example",FINANCE_DB:env.DB,
+      STRIPE_INVOICE_PDFS:"1",RAZORPAY_KEY_ID:"rzp_live_fixture",RAZORPAY_LIVE_APPROVED:"1"});
+  }
+  const link={id:"plink_India",short_url:"https://rzp.io/i/abc",status:"created",amount_paid:0};
+  const payment={id:"pay_India",currency:"INR",status:"captured",captured:true,amount_refunded:0};
+  const calls={links:0,mail:0,stripe:0};
+  const id=randomUUID();
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url==="https://api.resend.com/emails"){
+      calls.mail++;
+      assert.match(JSON.parse(opts.body).text,/₹459/);
+      return Response.json({id:"message"});
+    }
+    if(url==="https://api.stripe.com/v1/checkout/sessions"){
+      calls.stripe++;
+      assert.equal(opts.body.get("allowed_payment_method_types[0]"),"card");
+      return Response.json({id:"cs_india",url:"https://checkout.stripe.com/example",payment_method_types:["card"],livemode:false});
+    }
+    assert.equal(opts.headers.Authorization,"Basic "+btoa(env.RAZORPAY_KEY_ID+":fixture"));
+    assert.equal(opts.redirect,"manual");
+    assert.equal(new URL(url).origin,"https://api.razorpay.com");
+    if(url.endsWith("?reference_id="+id))return Response.json({payment_links:calls.links?[link]:[]});
+    if(url.endsWith("/payment_links")){
+      calls.links++;
+      const body=JSON.parse(opts.body);
+      assert.equal(body.reference_id,id);
+      assert.equal(body.currency,"INR");
+      assert.equal(body.accept_partial,false);
+      assert.equal(body.callback_url,"https://local.example/plans?order="+id);
+      assert.doesNotMatch(opts.body,/buyer@example/);
+      Object.assign(link,body);
+      payment.amount=link.amount;
+      return Response.json(link);
+    }
+    if(url.endsWith("/payments/pay_India"))return Response.json(payment);
+    if(url.endsWith("/plink_India/cancel"))link.status="cancelled";
+    else assert.ok(url.endsWith("/payment_links/plink_India"));
+    return Response.json(link);
+  });
+  const buy=(overrides={})=>request("/api/checkout",{market:"IN",months:1,id,paymentMethod:"razorpay",...overrides});
+  const pay=()=>Object.assign(link,{status:"paid",amount_paid:link.amount,payments:[{payment_id:payment.id,status:"captured"}]});
+  const hook=(event="payment_link.paid",item=link,account=env.RAZORPAY_ACCOUNT_ID)=>{
+    const type=event.startsWith("refund")?"refund":event.startsWith("payment.dispute")?"dispute":"payment_link";
+    const body=JSON.stringify({event,account_id:account,created_at:Math.floor(Date.now()/1000),payload:{[type]:{entity:item}}});
+    return request("/api/webhooks/razorpay",body,{"x-razorpay-signature":createHmac("sha256",env.RAZORPAY_WEBHOOK_SECRET).update(body).digest("hex")});
+  };
+  const info=async()=>(await request("/api/offers?order="+id)).json();
+  return {request,db,env,buy,pay,link,payment,calls,id,hook,info};
+}
+
+test("Razorpay requires India, explicit opt-in, mode-matched credentials, archive and approval for live purchases",async()=>{
+  const {env,request}=setup("germany");
+  const origin="https://local.example";
+  assert.equal(indiaCheckout(env,"IN",origin),null);
+  env.INDIA_PAYMENT_PROVIDER="razorpay";
+  for(const market of ["DE","GB","US","AU","INTL"])assert.equal(indiaCheckout(env,market,origin),null);
+  assert.equal((await request("/api/checkout",{market:"DE",months:1,paymentMethod:"razorpay",id:randomUUID()})).status,409);
+  assert.equal((await request("/api/checkout",{market:"IN",months:1,id:randomUUID()})).status,409);
+  assert.equal(indiaCheckout({...env,RAZORPAY_WEBHOOK_SECRET:""},"IN",origin),null);
+  const live={...env,STRIPE_MODE:"live",STRIPE_LIVE_ORIGIN:origin,RAZORPAY_KEY_ID:"rzp_live_fixture",RAZORPAY_ACCOUNT_ID:"acc_example",FINANCE_DB:env.DB,RAZORPAY_LIVE_APPROVED:"1"};
+  assert.ok(indiaCheckout(live,"IN",origin));
+  for(const override of [{RAZORPAY_LIVE_APPROVED:"0"},{RAZORPAY_ACCOUNT_ID:""},{RAZORPAY_KEY_ID:"rzp_test_fixture"},{FINANCE_DB:null},{localAuth:{}}])
+    assert.equal(indiaCheckout({...live,...override},"IN",origin),null);
+  assert.equal(indiaCheckout(live,"IN","http://localhost"),null);
+});
+
+for(const [months,days,total] of [[0,7,16900],[1,0,45900],[3,0,113700],[6,0,209400]])
+test("Razorpay India charges the server total "+total+" once per checkout attempt",async t=>{
+  const {buy,info,request,link,calls}=indiaFixture(t);
+  const offers=await (await request("/api/offers")).json();
+  assert.equal(offers.indiaCheckout.cardFallback,true);
+  for(let i=0;i<2;i++)assert.equal((await (await buy({months,days,amount:1})).json()).url,link.short_url);
+  assert.equal(link.amount,total);
+  assert.equal(calls.links,1);
+  assert.equal((await info()).active,false);
+  assert.equal((await buy({months,days,paymentMethod:"card"})).status,409);
+  assert.equal((await buy({months,days,paymentMethod:"card",id:randomUUID()})).status,200);
+  assert.equal(calls.stripe,1);
+});
+
+test("Razorpay rejects mismatched captures, confirms once, suspends disputed access and archives refunds after rollback",async t=>{
+  const {buy,info,request,link,calls,payment,pay,hook,db,env}=indiaFixture(t,{live:true});
+  assert.equal((await buy()).status,200);
+  assert.equal((await request("/api/webhooks/razorpay","{}")).status,400);
+  pay();
+  assert.equal((await hook(undefined,link,"acc_wrong")).status,400);
+  payment.amount=1;
+  assert.ok((await hook()).status>=500);
+  assert.equal(db.prepare("SELECT paid FROM prepaid_orders").get().paid,null);
+  payment.amount=link.amount;
+  env.INDIA_PAYMENT_PROVIDER="stripe";
+  for(let i=0;i<2;i++)assert.equal((await hook()).status,200);
+  assert.equal(calls.mail,1);
+  assert.equal((await info()).active,true);
+  assert.equal(db.prepare("SELECT intent FROM billing_evidence").get().intent,payment.id);
+  const item={id:"disp_1",payment_id:payment.id,amount:payment.amount,currency:"INR",status:"open"};
+  assert.equal((await hook("payment.dispute.created",item)).status,200);
+  assert.equal((await info()).active,false);
+  assert.equal((await info()).paymentStatus,"disputed");
+  assert.equal((await hook("payment.dispute.won",{...item,status:"won"})).status,200);
+  await hook("payment.dispute.created",item);
+  assert.equal((await info()).active,true);
+  const refund={...item,id:"rfnd_1",amount:100,status:"processed"};
+  payment.amount_refunded=100;
+  assert.equal((await hook("refund.processed",refund)).status,200);
+  assert.equal((await info()).active,true);
+  payment.amount_refunded=payment.amount;
+  payment.status="refunded";
+  for(let i=0;i<2;i++)assert.equal((await hook("refund.processed",{...refund,id:"rfnd_2",amount:payment.amount-100})).status,200);
+  await hook();
+  assert.equal((await info()).active,false);
+  assert.equal((await info()).paymentStatus,"refunded");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM billing_adjustments").get().n,4);
+  assert.equal(calls.mail,1);
+});
+
+test("A Razorpay reference cannot restore a paid pass after workspace erasure",async t=>{
+  const {buy,db,pay,hook,info,calls}=indiaFixture(t,{live:true});
+  await buy();pay();
+  assert.equal((await hook()).status,200);
+  db.prepare("DELETE FROM prepaid_orders").run();
+  assert.equal((await info()).active,false);
+  assert.equal((await buy()).status,409);
+  assert.equal((await info()).active,false);
+  assert.equal(calls.links,1);
+});
+
+test("A lost Razorpay dispute remains inactive even if a stale open event follows",async t=>{
+  const {buy,db,pay,hook,info,payment}=indiaFixture(t);
+  await buy();pay();
+  await hook();
+  const item={id:"disp_lost",payment_id:payment.id,amount:payment.amount,currency:"INR"};
+  assert.equal((await hook("payment.dispute.lost",{...item,status:"lost"})).status,200);
+  await hook("payment.dispute.created",{...item,status:"open"});
+  assert.equal(db.prepare("SELECT dispute_status FROM prepaid_orders").get().dispute_status,"lost");
+  assert.equal((await info()).active,false);
+});
+
+test("Razorpay cannot grant access after a refund that beats the paid webhook",async t=>{
+  const {buy,info,calls,payment,pay,hook}=indiaFixture(t);
+  await buy();
+  pay();
+  payment.amount_refunded=payment.amount;
+  payment.status="refunded";
+  const refund=()=>hook("refund.processed",{id:"rfnd_1",status:"processed",amount:payment.amount,payment_id:payment.id,currency:"INR"});
+  assert.equal((await refund()).status,503);
+  assert.equal((await hook()).status,200);
+  assert.equal((await refund()).status,200);
+  assert.equal((await info()).paymentStatus,"refunded");
+  assert.equal(calls.mail,0);
+});
+
+test("Razorpay recovers a missing checkout reference and missed webhook on schedule",async t=>{
+  const {db,buy,pay,env,info,calls}=indiaFixture(t);
+  await buy();pay();
+  db.prepare("UPDATE prepaid_orders SET created=?,provider_id=NULL,checkout_url=NULL").run(Date.now()-3600000);
+  await reconcilePayments(env);
+  assert.equal((await info()).active,true);
+  assert.equal(calls.links,1);
+  assert.equal(calls.mail,1);
+});
+
+test("Erasure cancels pending Razorpay links before removing their account association",async t=>{
+  const {db,buy,env,link}=indiaFixture(t);
+  await buy();
+  assert.equal(await settleForErasure(env,db.prepare("SELECT * FROM prepaid_orders").get()),true);
+  assert.equal(link.status,"cancelled");
+});
+
+test("a stale UPI selection can switch to a new card checkout, but an expired order cannot reopen",async t=>{
+  const {request,db,env}=setup();
+  env.STRIPE_INDIA_UPI_CONFIGURATION="pmc_Stale";
+  let created=0;
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(opts.method==="GET")return Response.json({id:"pmc_Stale",active:true,livemode:false,card:{available:true},upi:{available:false}});
+    created++;
+    return Response.json({id:"cs_test_card",livemode:false,url:"https://checkout.stripe.com/example",payment_method_types:["card"]});
+  });
+  const input={market:"IN",months:1,id:randomUUID(),paymentMethod:"card"};
+  const stale=await request("/api/checkout",{...input,paymentMethod:"upi"});
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).paymentChoiceUnavailable,true);
+  assert.equal((await request("/api/checkout",input)).status,200);
+  db.prepare("UPDATE prepaid_orders SET settled_unpaid=1 WHERE id=?").run(input.id);
+  assert.equal((await request("/api/checkout",input)).status,409);
+  assert.equal(created,1);
+  db.close();
+});
 test("India checkout isolates UPI and card for each term, retries one order and verifies charged INR",async t=>{
   const {request,db,env}=setup("india");
   env.STRIPE_AUTOMATIC_TAX="1";
@@ -274,8 +606,8 @@ test("India checkout isolates UPI and card for each term, retries one order and 
     return Response.json(session);
   });
   assert.equal((await (await request("/api/offers")).json()).upiAvailable,true);
-  for(const [months,amount] of [[1,39900],[3,104700],[6,191400]])for(const paymentMethod of ["card","upi"]){
-    const id=randomUUID(),input={id,market:"IN",months,paymentMethod,amount:1};
+  for(const [months,amount,days] of [[0,16900,7],[1,45900],[3,113700],[6,209400]])for(const paymentMethod of ["card","upi"]){
+    const id=randomUUID(),input={id,market:"IN",months,days,paymentMethod,amount:1};
     for(let i=0;i<2;i++){
       const res=await request("/api/checkout",input);
       assert.equal(res.status,200);
@@ -284,16 +616,16 @@ test("India checkout isolates UPI and card for each term, retries one order and 
     assert.equal((await request("/api/checkout",{...input,paymentMethod:paymentMethod==="upi"?"card":"upi"})).status,409);
     assert.equal(sessions.get("cs_"+id).amount_total,amount);
   }
-  assert.equal(posts,6);
+  assert.equal(posts,8);
   assert.equal(lookups,1);
-  assert.equal(db.prepare("SELECT count(*) n FROM prepaid_orders").get().n,6);
+  assert.equal(db.prepare("SELECT count(*) n FROM prepaid_orders").get().n,8);
   const last=[...sessions.values()].at(-1);
   const verify=async()=>(await request("/api/offers?order="+last.client_reference_id)).json();
   assert.equal((await verify()).active,false);
   Object.assign(last,{payment_status:"paid",status:"complete",payment_intent:"pi_upi"});
   const result=await verify();
   assert.equal(result.active,true);
-  assert.equal(result.receipt.amount,191400);
+  assert.equal(result.receipt.amount,209400);
   assert.equal(result.receipt.currency,"INR");
   assert.equal(result.receipt.months,6);
 });
@@ -332,8 +664,8 @@ test("Europe and US keep regional payment methods, totals and tax behavior and r
     calls.push(opts.body);
     return Response.json({id:"cs_generic",livemode:false,url:"https://checkout.stripe.com/pay"});
   });
-  for(const [country,market,currency,amount] of [["germany","DE","eur",1799],["fr","INTL","eur",1799],
-    ["nl","INTL","eur",1799],["gb","GB","gbp",1699],["us","US","usd",1999]]){
+  for(const [country,market,currency,amount] of [["germany","DE","eur",1999],["fr","INTL","eur",1999],
+    ["nl","INTL","eur",1999],["gb","GB","gbp",1699],["us","US","usd",1999]]){
     const {request,env}=setup(country);
     Object.assign(env,{STRIPE_INDIA_UPI_CONFIGURATION:"pmc_TestIndia",STRIPE_AUTOMATIC_TAX:"1"});
     const offers=await (await request("/api/offers")).json();
@@ -361,16 +693,152 @@ test("signed-in home and profile declare the site icon without publishing share 
     assert.doesNotMatch(head,/property="og:/);
   }
 });
+test("launch markets restrict signup and new purchases without changing legacy access",async t=>{
+  const {countryNames}=await import("../countries.mjs");
+  const {marketForCountry}=await import("../prepaid.mjs");
+  const settings={LAUNCH_COUNTRIES:"ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr gb ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us au india",INDIA_PAYMENTS_PAUSED:"1"};
+  for(const country of settings.LAUNCH_COUNTRIES.split(" ")){
+    assert.ok(countryNames[country],country);
+    assert.ok(marketForCountry(country,settings.LAUNCH_COUNTRIES),country);
+  }
+  const {request,env,db}=setup("jp");
+  Object.assign(env,settings);
+  const spy=t.mock.method(globalThis,"fetch",()=>{throw Error("unexpected payment")});
+  assert.equal((await (await request("/api/offers")).json()).offers.length,0);
+  assert.equal((await request("/api/checkout",{market:"INTL",months:1,id:randomUUID()})).status,409);
+  assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,false);
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run(randomUUID(),createHash("sha256").update("u").digest("hex"),"INTL",1,1999,"EUR",Date.now(),Date.now());
+  assert.equal((await (await request("/api/plan")).json()).plan,"pro");
+  assert.doesNotMatch(await (await request("/home")).text(),/plans\?extend=1/);
+  assert.equal((await (await request("/api/profile/billing")).json()).action,undefined);
+  assert.equal(spy.mock.callCount(),0);
+  db.close();
+});
+
+test("release configs restrict checkout and extensions by billing country independently of free signup",async t=>{
+  const {purchaseMarket,paymentsPaused,checkout}=await import("../prepaid.mjs");
+  const {renderPricing}=await import("../tool-overview.mjs");
+  const spy=t.mock.method(globalThis,"fetch",async()=>Response.json({id:"cs_test_"+randomUUID(),livemode:false,url:"https://checkout.stripe.com/example"}));
+  for(const name of ["testing","production"]){
+    const vars=JSON.parse(readFileSync(new URL("../wrangler."+name+".jsonc",import.meta.url),"utf8").replace(/^\s*\/\/.*$/gm,"")).vars;
+    const {LAUNCH_COUNTRIES:scope,PAID_COUNTRIES:paidScope}=vars;
+    assert.equal(vars.INDIA_PAYMENTS_PAUSED,"1");
+    assert.deepEqual(paidScope.split(" ").sort(),scope.split(" ").filter(c=>!["gb","au","india"].includes(c)).sort());
+    for(const c of scope.split(" ")){
+      const permitted=!["gb","au","india"].includes(c);
+      const market=purchaseMarket(c,vars);
+      assert.equal(Boolean(market&&!paymentsPaused(vars,market)),permitted,c);
+      assert.equal(renderPricing(c,{scope,paidScope,indiaPaused:true}).includes("/plans?market="),permitted,c);
+    }
+    for(const [country,market] of [["gb","GB"],["india","IN"],["au","AU"],["jp","INTL"],["us","US"],["germany","DE"],["fr","INTL"]]){
+      const {env,db,request}=setup(country);
+      Object.assign(env,{LAUNCH_COUNTRIES:scope,PAID_COUNTRIES:paidScope,INDIA_PAYMENTS_PAUSED:"1",STRIPE_AUTOMATIC_TAX:"1"});
+      const allowed=["us","germany","fr"].includes(country);
+      const before=spy.mock.callCount();
+      const offers=await (await request("/api/offers?market=DE&extend=1")).json();
+      assert.equal(offers.offers.length>0,allowed);
+      assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,allowed);
+      const result=await request("/api/checkout",{market,months:1,id:randomUUID()});
+      assert.equal(result.status,allowed?200:409,country);
+      if(!allowed){
+        assert.ok(offers.pauseMessage);
+        assert.equal((await request("/api/checkout",{market:"US",months:1,id:randomUUID()})).status,409);
+        assert.equal((await (await request("/api/profile/billing")).json()).action,undefined);
+        assert.doesNotMatch(await (await request("/cover-letter")).text(),/plans\?market=/);
+        assert.equal(spy.mock.callCount(),before);
+        assert.equal(db.prepare("SELECT COUNT(*) AS n FROM prepaid_orders").get().n,0);
+        db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+          .run(randomUUID(),createHash("sha256").update("u").digest("hex"),market,1,1999,"EUR",Date.now(),Date.now());
+        assert.equal((await (await request("/api/plan")).json()).plan,"pro");
+        assert.doesNotMatch(await (await request("/home")).text(),/plans\?extend=1/);
+        assert.equal((await (await request("/api/profile/billing")).json()).action,undefined);
+      }
+      db.close();
+    }
+  }
+  assert.equal(purchaseMarket("fr",{LAUNCH_COUNTRIES:"fr us",PAID_COUNTRIES:"us"}),null);
+  await assert.rejects(checkout({PAID_COUNTRIES:"us"},"key",{market:"INTL"},randomUUID(),"https://local.example",null,null,null,null,"fr"),/unavailable/);
+});
+
+test("India hold prevents new orders, checkout retries and extensions while keeping pass access",async t=>{
+  const {request,db,env}=setup("india");
+  Object.assign(env,{INDIA_PAYMENTS_PAUSED:"1",INDIA_PAYMENT_PROVIDER:"razorpay",STRIPE_INDIA_UPI_CONFIGURATION:"pmc_IndiaFixture"});
+  const spy=t.mock.method(globalThis,"fetch",()=>{throw Error("unexpected outbound payment");});
+  const get=async path=>(await request(path)).json();
+  for(const path of ["/api/offers","/api/offers?extend=1&market=DE"]){
+    const data=await get(path);
+    assert.deepEqual(data.offers,[]);
+    assert.match(data.pauseMessage,/paused in India/);
+    assert.equal(data.indiaCheckout,null);
+    assert.equal(data.upiAvailable,false);
+  }
+  assert.equal((await get("/api/plan")).checkoutAvailable,false);
+  assert.equal((await get("/api/profile/billing")).action,undefined);
+  const tool=await (await request("/cover-letter")).text();
+  assert.match(tool,/paused in India/);
+  assert.doesNotMatch(tool,/plans\?market=IN/);
+  for(const paymentMethod of [undefined,"card","upi","razorpay"]){
+    const result=await request("/api/checkout",{market:"IN",months:1,id:randomUUID(),paymentMethod});
+    assert.equal(result.status,409);
+    assert.equal((await result.json()).code,"payments_paused");
+  }
+  assert.equal((await request("/api/checkout",{market:"DE",months:1,id:randomUUID()})).status,409);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM prepaid_orders").get().n,0);
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run(randomUUID(),createHash("sha256").update("u").digest("hex"),"IN",1,45900,"INR",Date.now(),Date.now());
+  assert.equal((await get("/api/plan")).plan,"pro");
+  const billing=await get("/api/profile/billing");
+  assert.match(billing.message,/Pro paid upfront through/);
+  assert.equal(billing.action,undefined);
+  assert.doesNotMatch(await (await request("/home")).text(),/plans\?extend=1/);
+  assert.equal((await request("/api/checkout",{market:"IN",months:1,id:randomUUID(),extend:true})).status,409);
+  assert.equal(spy.mock.callCount(),0);
+  db.close();
+});
+
+test("India hold leaves every supported international checkout currency, term and tax mode available",async t=>{
+  const {countryNames}=await import("../countries.mjs");
+  const {marketForCountry}=await import("../prepaid.mjs");
+  for(const country of Object.keys(countryNames)){
+    const market=marketForCountry(country);
+    if(!market)continue;
+    assert.equal(enabled({STRIPE_SECRET_KEY:"sk_test_fixture",INDIA_PAYMENTS_PAUSED:"1"},market,"https://local.example"),country!=="india",country);
+  }
+  const spy=t.mock.method(globalThis,"fetch",async()=>Response.json({id:"cs_test_"+randomUUID(),livemode:false,url:"https://checkout.stripe.com/example"}));
+  for(const [country,market,currency,totals] of [
+    ["germany","DE","eur",[299,1999,5097,8994]],["fr","INTL","eur",[299,1999,5097,8994]],
+    ["us","US","usd",[1999]],["gb","GB","gbp",[1699]],["au","AU","aud",[2999]]
+  ]){
+    const {request,db,env}=setup(country);
+    Object.assign(env,{INDIA_PAYMENTS_PAUSED:"1",STRIPE_AUTOMATIC_TAX:"1",STRIPE_INVOICE_PDFS:"1"});
+    const {offers}=await (await request("/api/offers")).json();
+    assert.deepEqual(offers.map(p=>p.amount),totals);
+    for(const plan of offers){
+      assert.ok(plan.available);
+      assert.equal((await request("/api/checkout",{market,months:plan.months,days:plan.days,expectedAmount:plan.amount,id:randomUUID()})).status,200);
+      const body=spy.mock.calls.at(-1).arguments[1].body;
+      assert.equal(body.get("line_items[0][price_data][currency]"),currency);
+      assert.equal(body.get("line_items[0][price_data][unit_amount]"),String(plan.amount));
+      assert.equal(body.get("line_items[0][price_data][tax_behavior]"),market==="US"?"exclusive":"inclusive");
+      assert.equal(body.get("automatic_tax[enabled]"),"true");
+      assert.equal(body.get("allow_promotion_codes"),currency==="eur"?"true":null);
+    }
+    db.close();
+  }
+  assert.equal(spy.mock.callCount(),11);
+});
+
 test("registered country stays fixed for offers and checkout across profile and visitor requests",async t=>{
   const provider=t.mock.method(globalThis,"fetch",()=>{throw Error("Unexpected payment request");});
   for(const [country,code,currency,terms,foreign] of [
-    ["germany","DE","EUR",[1,3,6],"IN"],
-    ["india","IN","INR",[1,3,6],"DE"],
+    ["germany","DE","EUR",[0,1,3,6],"IN"],
+    ["india","IN","INR",[0,1,3,6],"DE"],
     ["us","US","USD",[1],"DE"],
     ["gb","GB","GBP",[1],"DE"],
     ["au","AU","AUD",[1],"DE"],
-    ["gh","INTL","EUR",[1,3,6],"IN"],
-    ["jp","INTL","EUR",[1,3,6],"DE"],
+    ["gh","INTL","EUR",[0,1,3,6],"IN"],
+    ["jp","INTL","EUR",[0,1,3,6],"DE"],
     ["cu",null,null,[],"INTL"],
   ]){
     const {request,db}=setup(country);
@@ -384,7 +852,7 @@ test("registered country stays fixed for offers and checkout across profile and 
     assert.deepEqual(offers.map(o=>o.months),terms);
     assert.ok(offers.every(o=>o.market===code && o.currency===currency));
     if(currency==="EUR"){
-      assert.deepEqual(offers.map(o=>o.amount),[1799,4497,7794]);
+      assert.deepEqual(offers.map(o=>o.amount),[299,1999,5097,8994]);
       for(const months of [4,12])assert.equal((await request("/api/checkout",{market:code,months,id:randomUUID()})).status,400);
     }
     assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,Boolean(code));
@@ -420,14 +888,14 @@ test("live checkout requires its configured origin, live credentials and a hoste
   assert.equal(enabled(env,"ZZ",origin),false);
 });
 
-test("the German one-month preview offer and Stripe checkout both use EUR 17.99",async t=>{
+test("the German one-month preview offer and Stripe checkout both use EUR 19.99",async t=>{
   const {request,env}=setup("germany");
   Object.assign(env,{LOCAL_CV_PREVIEW:true,PREVIEW_FREE_PLAN:true});
   const {offers}=await (await request("/api/offers")).json();
-  assert.equal(offers.find(p=>p.market==="DE" && p.months===1).amount,1799);
+  assert.equal(offers.find(p=>p.market==="DE" && p.months===1).amount,1999);
   const stripe=t.mock.method(globalThis,"fetch",async(url,options)=>{
     assert.equal(url,"https://api.stripe.com/v1/checkout/sessions");
-    assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"1799");
+    assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"1999");
     assert.equal(options.body.get("line_items[0][price_data][currency]"),"eur");
     return Response.json({id:"cs_test_fixture",livemode:false,url:"https://checkout.stripe.com/example"});
   });
@@ -454,15 +922,16 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
       return Response.json({id:"pmc_IndiaFixture",livemode:true,active:true,card:{available:true},upi:{available:true}});
     if(url.includes("api.resend.com")){
       const mail=JSON.parse(opts.body);
-      assert.match(mail.text,market==="DE"?/17,99/:/₹399\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
+      assert.match(mail.text,market==="DE"?/19,99/:/₹459\.00/);assert.doesNotMatch(mail.text,/Testzahlung|test payment/i);
       assert.doesNotMatch(mail.text+mail.html,/\/withdraw|<form/i);
       emails++;return Response.json({id:"message"});
     }
     if(url.endsWith("/checkout/sessions") && opts.method==="POST"){
       assert.equal(opts.body.get("payment_method_configuration"),market==="IN"?"pmc_IndiaFixture":null);
+      assert.equal(opts.body.get("allow_promotion_codes"),market==="DE"?"true":null);
       assert.equal(opts.body.get("excluded_payment_method_types[0]"),paymentMethod?"card":null);
       assert.equal(opts.body.get("allowed_payment_method_types[0]"),null);
-      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"39900":"1799");
+      assert.equal(opts.body.get("line_items[0][price_data][unit_amount]"),market==="IN"?"45900":"1999");
       assert.equal(opts.body.get("line_items[0][price_data][currency]"),currency.toLowerCase());
     }
     return Response.json(obj);
@@ -475,6 +944,7 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   assert.equal((await (await request("/api/offers")).json()).upiAvailable,market==="IN");
   assert.equal((await info()).active,false);
   assert.equal((await request("/api/checkout",{id,market,months:1,paymentMethod})).status,200);
+  env.INDIA_PAYMENTS_PAUSED="1"; // previously issued sessions still settle and refund
   assert.equal((await event("checkout.session.completed",obj,false)).status,400);
   assert.equal((await event("checkout.session.completed",obj)).status,200);
   assert.equal((await info()).paymentStatus,"pending");
@@ -531,21 +1001,22 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
   db.prepare("INSERT INTO account_contacts(user_id,email) VALUES(?,?)").run("u","buyer@example.com");
   Object.assign(env,{BILLING_FROM_EMAIL:"billing@example.com",RESEND_API_KEY:"fixture"});
   let payment=false,emails=0;
-  const obj=()=>legacy?{id:"plink_1",reference_id:id,short_url:"https://example.com/pay",status:payment?"paid":"created",amount_paid:payment?amount:0,currency:"INR"}:{id:"cs_1",client_reference_id:id,url:"https://example.com/pay",livemode:false,mode:"payment",payment_status:payment?"paid":"unpaid",payment_intent:"pi_fixture",amount_total:amount,currency:currency.toLowerCase()};
+  const obj=()=>legacy?{id:"plink_1",reference_id:id,amount,payments:payment?[{payment_id:"pay_legacy",status:"captured"}]:[],short_url:"https://example.com/pay",status:payment?"paid":"created",amount_paid:payment?amount:0,currency:"INR"}:{id:"cs_1",client_reference_id:id,url:"https://example.com/pay",livemode:false,mode:"payment",payment_status:payment?"paid":"unpaid",payment_intent:"pi_fixture",amount_total:amount,currency:currency.toLowerCase()};
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
     if(url==="https://api.resend.com/emails"){
       const mail=JSON.parse(opts.body);
       assert.deepEqual(mail.to,["buyer@example.com"]);
       assert.equal(opts.headers["Idempotency-Key"],"pro-confirmation-"+id);
       assert.ok(mail.text.includes(months+(market==="DE"?" Monate":" months")));
-      if(india)assert.match(mail.text,legacy?/₹1,396/:/₹1,047/);
-      if(market==="INTL")assert.match(mail.text,/€44\.97/);
+      if(india)assert.match(mail.text,legacy?/₹1,396/:/₹1,137/);
+      if(market==="INTL")assert.match(mail.text,/€50\.97/);
       assert.equal(mail.from,"One Platform <notifications@mail.oneplatformcareers.com>");
       assert.equal(mail.reply_to,"support@oneplatformcareers.com");
       assert.ok(mail.html.includes(market==="DE"?"kein Geld abgebucht":"No money was charged"));emails++;
       return Response.json({id:"message"});
     }
     assert.equal(new URL(url).hostname,legacy?"api.razorpay.com":"api.stripe.com");
+    if(url.endsWith("/payments/pay_legacy"))return Response.json({id:"pay_legacy",amount,currency:"INR",status:"captured",captured:true,amount_refunded:0});
     if(url.includes("?reference_id"))return Response.json({payment_links:[]});
     if(opts.method==="POST"){
       if(legacy){const p=JSON.parse(opts.body);assert.equal(p.amount,amount);assert.equal(p.accept_partial,false);assert.equal(p.options.checkout.method.emi,false);}
@@ -581,7 +1052,7 @@ for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",fals
   assert.equal(emails,1);
   db.prepare("UPDATE prepaid_orders SET paid=1").run();
   assert.equal((await request("/api/jobs")).status,402);
-  assert.equal((await (await request("/api/offers")).json()).offers.length,3);
+  assert.equal((await (await request("/api/offers")).json()).offers.length,4);
 });
 test("OpenAI cover drafting checks quotes and separately reviews the candidate claims before releasing a letter",async t=>{
   const {request,db,env}=setup();
@@ -781,6 +1252,7 @@ test("the 60-line import and six-edit review receive their full task budgets",as
       response={name:empty,headline:empty,summary:empty,skills:[],additional:[],entries:[],blocks:[]};
     }else if(name==="resume_edit_evidence"){
       assert.equal(data.edits.length,6);
+      assert.match(body.response_format.json_schema.schema.properties.edits.items.properties.evidence.description,/contiguous substring/);
       response={edits:data.units.map(({id,source})=>({id,quote:source,claimsSupported:true,actionPreserved:true,noNewFirstPerson:true,
         benefit:"clearer_outcome",evidence:"reconciliation of ledger totals"}))};
     }else{
@@ -947,6 +1419,68 @@ test("application workspaces reopen by posting and keep letters and practice not
   assert.equal((await request("/api/application?submitted=1",undefined,{"X-Workspace-Account":"another-account"})).status,409);
 });
 
+test("embedded career-site JSON selects the linked vacancy, decodes escaped fields and leaves failed imports free",async t=>{
+  const {request}=setup("germany");
+  const url="https://careers.example.org/jobs/Careers/12345678901234567/Analyst?source=career";
+  const jobs=[
+    {id:"111",Posting_Title:"Unrelated role",Job_Description:"Wrong employer description.".repeat(3)},
+    {id:"12345678901234567",Posting_Title:"Data-Analyst / BI",Remote_Job:true,Publish:true,
+      Job_Description:"<p>Maintain the team's SQL dashboards &amp; automate daily reporting.</p>",
+      Requirements:"<ul><li>Advanced SQL</li></ul>"}
+  ];
+  t.mock.method(globalThis,"fetch",async()=>{
+    const data=JSON.stringify(jobs).replaceAll("\\","\\\\").replaceAll('"',"\\x22").replaceAll("'","\\x27")
+      .replaceAll("-","\\-").replaceAll("/","\\/");
+    return new Response("<title>Example GmbH - Data-Analyst / BI - Remote Job</title><script>var jobs = JSON.parse('"+data+"');</script>",
+      {headers:{"Content-Type":"text/html"}});
+  });
+  const response=await request("/api/ats-job-text",{url});
+  assert.equal(response.status,200);
+  const posting=await response.json();
+  assert.equal(posting.title,"Data-Analyst / BI");
+  assert.equal(posting.company,"Example GmbH");
+  assert.equal(posting.location,"Remote");
+  assert.match(posting.text,/team's SQL dashboards & automate/);
+  assert.match(posting.text,/Advanced SQL/);
+  assert.doesNotMatch(posting.text,/Wrong employer|Unrelated role/);
+  const missing=url.replace(jobs[1].id,"999");
+  assert.equal((await request("/api/ats-job-text",{url:missing})).status,422);
+  jobs[1].Publish=false;
+  assert.equal((await request("/api/ats-job-text",{url})).status,422);
+  assert.equal((await (await request("/api/resume-preview")).json()).preview,null);
+});
+
+test("only the first free build wins, concurrent requests receive an explicit limit and the saved preview",async()=>{
+  const {request}=setup("germany");
+  const build=name=>request("/api/resume-preview",{cvText:name+"\nSummary\nExperienced data engineer specialising in scalable infrastructure and SQL pipelines.\nSkills\nSQL, Python",
+    jobText:"Data Engineer\nDevelop and maintain reliable data pipelines in SQL and Python."});
+  const replies=await Promise.all([build("Jane Smith"),build("Alex Doe")]);
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+  const created=await replies.find(r=>r.ok).json(), denied=await replies.find(r=>!r.ok).json();
+  assert.equal(denied.code,"free_preview_used");
+  assert.deepEqual(denied.preview,created.preview);
+  assert.equal((await build("New Name")).status,409);
+  assert.deepEqual(await (await request("/api/resume-preview")).json(),created);
+  assert.equal((await request("/api/resume-preview?layout=1",{template:"modern"})).status,200);
+});
+
+test("a free member can review a public posting without consuming a preview or ATS check",async t=>{
+  const {request}=setup("germany");
+  const url="https://careers.example.org/jobs/123";
+  const description="Develop and maintain reporting dashboards using SQL for weekly performance reviews.";
+  t.mock.method(globalThis,"fetch",async()=>new Response('<script type="application/ld+json">'+JSON.stringify({
+    "@type":"JobPosting",title:"Data Analyst",description,hiringOrganization:{"@type":"Organization",name:"Example"}
+  })+'</script>',{headers:{"Content-Type":"text/html"}}));
+  const response=await request("/api/ats-job-text",{url});
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.ok(data.text.includes(description));
+  assert.equal(data.company,"Example");
+  assert.equal((await (await request("/api/resume-preview")).json()).preview,null);
+  assert.equal((await (await request("/api/ats-score")).json()).remaining,3);
+  assert.equal((await request("/api/job-text",{url})).status,402);
+});
+
 test("a link-only listing retains the imported requirements and employer for every editor",async t=>{
   const {request,db}=setup(),key=createHash("sha256").update("u").digest("hex");
   db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
@@ -1007,4 +1541,78 @@ test("a section rejected by evidence is redrafted once, and model costs are grou
   const premium=db.prepare(query).all().find(row=>row.tier==="PREMIUM");
   assert.deepEqual([premium.task,premium.calls,premium.estimated_cost_usd,premium.escalated_pct,premium.fallback_pct],
     ["section_edits",1,.00015,100,0]);
+});
+
+test("manual wording sends a first-person summary to the model before local cleanup", async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const source="I am a data analyst with experience in the preparation of daily sales reports.";
+  const text="Data analyst experienced in preparing daily sales reports.";
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const payload=JSON.parse(options.body),name=payload.response_format.json_schema.name;
+    const block=JSON.parse(payload.messages[1].content);
+    calls.push(name);
+    assert.equal(block.units[0].source,source);
+    if(name==="section_edits")assert.equal(block.focus,"concision");
+    const result=name==="section_edits"?{edits:[{id:0,text}]}:
+      {edits:[{id:0,quote:source,claimsSupported:true,actionPreserved:true,noNewFirstPerson:true,noNewSpecifics:true,benefit:"concision"}]};
+    return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
+  });
+  const result=await request("/api/draft",{kind:"section",purpose:"wording",type:"summary",heading:"Summary",
+    focus:"concision",language:"en",alignment:"Main",job:"",units:[{id:0,source,field:"summary",context:""}]});
+  const body=await result.json();
+  assert.equal(result.status,200);
+  assert.deepEqual(calls,["section_edits","resume_edit_evidence"]);
+  assert.deepEqual(body.localIds,[]);
+  assert.equal(body.edits[0].text,text);
+});
+
+test("explicit wording retries only the rejected lines and never uses a job requirement as evidence",async t=>{
+  const {request,db,env}=setup();
+  Object.assign(env,{AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_KEY:"fixture",MODEL_API_MODEL:"fixture"});
+  db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,?,?,?,?,?,?)")
+    .run("test",createHash("sha256").update("u").digest("hex"),"DE",1,2299,"EUR",Date.now(),Date.now());
+  const notes=["I was responsible for preparing the reports in SQL.","Worked with developers to identify and resolve issues."];
+  const shorter=["Prepared reports in SQL.","Worked with developers to find and fix issues."];
+  const longer="Collaborated with developers to identify and resolve issues.";
+  const job="QA testing. Perform manual testing and report defects to the team.";
+  const drafts=[],reviews=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const payload=JSON.parse(options.body),name=payload.response_format.json_schema.name;
+    const block=JSON.parse(payload.messages[1].content);
+    let edits;
+    if(name==="section_edits"){
+      drafts.push(block);
+      edits=block.units.map(({id,revision})=>({id,text:block.focus==="concision"?
+        (id===1 && !revision?longer:shorter[id]):
+        revision?"Identified defects and reported them to the team.":"Identified defects through manual testing and reported them to the team."}));
+    }else{
+      reviews.push(block);
+      edits=block.edits.map(({id,text})=>({id,quote:block.units.find(unit=>unit.id===id).source,
+        claimsSupported:true,actionPreserved:true,noNewFirstPerson:true,noNewSpecifics:!text.includes("manual testing"),
+        benefit:block.focus==="concision"?"concision":"relevance"}));
+    }
+    return Response.json({choices:[{message:{content:JSON.stringify({edits})}}]});
+  });
+  const run=async(focus,lines,job="")=>{
+    const response=await request("/api/draft",{kind:"section",purpose:"wording",type:"experience",heading:"Experience",
+      focus,language:"en",alignment:"Main",job,units:lines.map((source,id)=>({id,source,field:"bullets",context:"QA Engineer"}))});
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const brief=await run("concision",notes);
+  assert.deepEqual(brief.edits.map(edit=>edit.text),shorter);
+  assert.deepEqual(drafts[0].units.map(unit=>unit.maxCharacters),notes.map(line=>line.length-1));
+  assert.deepEqual(drafts[1].units.map(unit=>unit.id),[1]);
+  assert.deepEqual(drafts[1].units[0].revision,{reason:"not_shorter",previous:longer});
+  const fit=await run("relevance",["Found bugs and told the team about them."],job);
+  assert.equal(fit.edits[0].text,"Identified defects and reported them to the team.");
+  assert.equal(drafts.length,4);
+  assert.equal(drafts[2].job,job);
+  assert.equal(drafts[3].units[0].revision.reason,"noNewSpecifics");
+  assert.equal(reviews.length,4);
+  assert.ok(reviews.every(review=>!Object.hasOwn(review,"job") && review.units.every(line=>!line.context)));
 });

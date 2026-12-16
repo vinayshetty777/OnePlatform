@@ -1,7 +1,8 @@
-import {markets,offersForMarket,marketForCountry} from "./prepaid.mjs";
+import {launchCountry,pauseMessageFor,markets,offersForMarket,purchaseMarket,paymentsPaused} from "./prepaid.mjs";
 import {countryNames} from "./countries.mjs";
 import {priceCard} from "./pricing-card.mjs";
 import {cvUpload} from "./cv-upload.mjs";
+import {POSTING_LIMIT} from "./posting-context.mjs";
 
 // Example copy belongs to the public preview. The editor loads the user's documents separately.
 const tools={
@@ -39,7 +40,7 @@ const tools={
     takeaway:{
       heading:"What belongs first on your résumé?",
       explanation:"Lead with the section that best demonstrates a requirement. For a project coordinator role, a course project where you scheduled volunteer shifts can come before an unrelated part-time job. Give the project a clear label and explain your role so the reader can tell what you did.",
-      links:[["/guides/ats-resume","How to format an ATS-friendly résumé"],["/enhance-cv","Start with an existing CV"]]
+      links:[["/guides/first-resume","Write your first résumé"],["/guides/ats-resume","Format an ATS-friendly résumé"],["/enhance-cv","Start with an existing CV"]]
     },
     example:"Sample layout",views:["One column","Two columns"],initial:0,
     samples:["one","two"].map(layout=>'<small>Résumé layout</small><strong>Alex Morgan</strong><div class="guide-columns '+layout+'"><div><b>Experience</b><p>Project coordinator<br>Scheduled volunteer shifts</p></div><div><b>Skills</b><p>Scheduling<br>Excel</p></div></div>')
@@ -50,7 +51,7 @@ const tools={
     takeaway:{
       heading:"How should you use a job match score?",
       explanation:"The score estimates how closely your résumé matches the listing. For example, a product analyst opening might mention SQL and dashboards but also require experience designing experiments. Read the requirements before you choose a job. Open the listing to bring the posting into your résumé or cover letter.",
-      links:[["/guides/tailor-resume","Turn a posting into a tailored résumé"],["/cover-letter","Draft a cover letter"]]
+      links:[["/guides/search-jobs-by-resume","Find jobs by skill"],["/guides/tailor-resume","Tailor your résumé"],["/cover-letter","Draft a cover letter"]]
     },
     example:"Sample search",views:["All cities","Berlin"],initial:0,
     samples:[
@@ -73,21 +74,23 @@ function radioGroup(label,id,values,selected){
   ).join("")}</fieldset>`;
 }
 
-export function renderPricing(country,{signedIn=false,locale}={}){
-  const market=country?marketForCountry(country):"INTL";
-  const listing=offersForMarket(market);
+export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,scope,paidScope}={}){
+  const policy={LAUNCH_COUNTRIES:scope,PAID_COUNTRIES:paidScope,INDIA_PAYMENTS_PAUSED:indiaPaused?"1":"0"};
+  const market=country?purchaseMarket(country,policy):"INTL";
+  const paused=paymentsPaused(policy,market);
+  const listing=paused?[]:offersForMarket(market);
   const name=countryNames[country] || markets.INTL.name;
   const selector=signedIn
     ? `<p>Pricing for <strong>${name}</strong></p>`
     : `<form method="post" class="guide-country"><label for="pricing-country">See prices for your country</label>
-      <select id="pricing-country" name="country" required onchange="this.form.requestSubmit()"><option value="" disabled${country?"":" selected"}>Choose a country or territory</option>${Object.entries(countryNames).map(([id,label])=>
+      <select id="pricing-country" name="country" required onchange="this.form.requestSubmit()"><option value="" disabled${country?"":" selected"}>Choose a country or territory</option>${Object.entries(countryNames).filter(([id])=>launchCountry(id,scope)).map(([id,label])=>
         `<option value="${id}"${country===id?" selected":""}>${label}</option>`).join("")}</select>
       <noscript><button type="submit">Show prices</button></noscript></form>`;
-  let cards='<p>Pro pricing is currently unavailable for your selected country.</p>';
+  let cards=paused?`<p role="status">${pauseMessageFor(market)}</p>`:'<p>Pro pricing is currently unavailable for your selected country.</p>';
   if(listing.length){
     cards=`<div class="guide-prices" data-market="${market}">${listing.map(plan=>{
       return `<article class="guide-plan">${priceCard(plan,listing,false,locale).details}
-        <a class="guide-action" href="/plans?market=${market}&amp;months=${plan.months}" aria-label="Review ${plan.months}-month plan in ${name}">Review plan <span aria-hidden="true">↗</span></a></article>`;
+        <a class="guide-action" href="/plans?market=${market}&amp;${plan.days?"days="+plan.days:"months="+plan.months}${design?"&amp;template="+encodeURIComponent(design.id):""}" aria-label="Review ${plan.days?"1-week":plan.months+"-month"} plan in ${name}">Review plan <span aria-hidden="true">↗</span></a></article>`;
     }).join("")}</div>`;
   }
   return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all Pro tools</h2>
@@ -95,20 +98,35 @@ export function renderPricing(country,{signedIn=false,locale}={}){
     ${selector}</div>${cards}</section>`;
 }
 
-export function renderOverview(path,{country,signedIn,locale}){
+export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,scope,paidScope}){
   const tool=tools[path];
   const freePreview=path==="/enhance-cv" && signedIn;
   const preview=freePreview?`<section class="free-preview-form"><h1>Preview one tailored résumé</h1>
-    <form id="preview-build">
+    <aside id="preview-limit" hidden>
+      <strong>You’ve used your one free résumé preview.</strong>
+      <span>You can still review it and change the template.</span>
+      <a href="/plans">Upgrade to Pro to build another résumé</a>
+    </aside>
+    <form id="preview-build" hidden>
       <fieldset><legend>1. Upload CV</legend>${cvUpload("preview-file",{required:true})}
         <p class="guide-hint">Use a text PDF, including a LinkedIn export. Scanned PDFs need text recognition first.</p></fieldset>
       <fieldset><legend>2. Job link or description</legend>
-        <label for="preview-url">Job link</label><input id="preview-url" type="url" name="url" placeholder="https://…">
-        <label for="preview-job">Paste the job description</label><textarea id="preview-job" name="job" rows="4"></textarea></fieldset>
-      <fieldset><legend>3. Build preview</legend><button type="submit">Build preview</button></fieldset>
-    </form><p id="preview-message" role="status"></p>
+        <label for="preview-url">Job link</label>
+        <div class="preview-import">
+          <input id="preview-url" type="url" name="url" placeholder="https://…" maxlength="3000" aria-describedby="preview-import-status">
+          <button type="button" id="preview-fetch">Fetch description</button>
+        </div>
+        <p id="preview-import-status" class="guide-hint" role="status"></p>
+        <label for="preview-job">Job description</label>
+        <textarea id="preview-job" name="job" rows="5" maxlength="${POSTING_LIMIT}" placeholder="Paste the description here or fetch it from the link above."></textarea></fieldset>
+      <fieldset><legend>3. Choose a template</legend>
+        <select id="preview-template" aria-label="Résumé template"><option value="auto">Choose automatically</option></select>
+        <button type="submit">Build preview</button></fieldset>
+    </form><p id="preview-message" role="status">Checking for a saved preview…</p>
     <button hidden id="preview-retry" type="button">Retry PDF preview</button>
     <article hidden id="free-result" aria-label="Résumé PDF preview">
+      <label for="preview-change-template">Change template</label>
+      <select id="preview-change-template"></select>
       <div class="preview-tools">
         <div class="preview-pages">
           <button type="button" id="preview-prev" aria-label="Previous page">‹</button>
@@ -126,7 +144,8 @@ export function renderOverview(path,{country,signedIn,locale}){
     path==="/enhance-cv"?'<a class="guide-preview-link" href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>':"";
   const heroHeading=freePreview?"h2":"h1";
   const hero=`<div class="guide-hero"><div class="guide-intro"><p class="guide-name">${tool.name}</p>
-    <${heroHeading}>${tool.headline}</${heroHeading}><p class="guide-description">${tool.description}</p>${freePreview?"":preview}</div>
+    <${heroHeading}>${tool.headline}</${heroHeading}><p class="guide-description">${tool.description}</p>
+    ${design?`<p class="guide-selection">You chose <strong>${design.name}</strong>. You can change templates in the builder.</p>`:""}${freePreview?"":preview}</div>
     <div class="guide-example"><div class="guide-example-head"><span>${tool.example}</span>
     ${radioGroup(tool.example+" view","sample",tool.views.map((v,i)=>[String(i),v]),String(tool.initial))}</div>
     ${tool.samples.map((s,i)=>`<div class="guide-paper" data-sample="${i}">${s}</div>`).join("")}</div></div>`;
@@ -136,5 +155,5 @@ export function renderOverview(path,{country,signedIn,locale}){
     <div><p>${explanation}</p>
       <ul>${links.map(([href,label])=>`<li><a href="${href}">${label}<span aria-hidden="true"> →</span></a></li>`).join("")}</ul>
     </div></section>`;
-  return `<section class="tool-guide" data-tone="${tool.tone}">${freePreview?`<div class="free-preview-layout">${preview}${hero}</div>`:hero}${renderPricing(country,{signedIn,locale})}${takeaway}</section>`;
+  return `<section class="tool-guide" data-tone="${tool.tone}">${freePreview?`<div class="free-preview-layout">${preview}${hero}</div>`:hero}${renderPricing(country,{signedIn,locale,design,indiaPaused,scope,paidScope})}${takeaway}</section>`;
 }

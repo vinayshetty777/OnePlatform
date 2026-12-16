@@ -460,3 +460,76 @@ test("completed roles align sentence openers and adverbs without counting tense-
   assert.equal(result.changed,1);
   assert.ok(experience.split("\n").every(bullet=>bulletTenses(bullet,"en").every(tense=>tense==="past")));
 });
+
+test("manual wording can clean a title but cannot promote, demote or change a specialty",async()=>{
+  for(const [source,text,accepted] of [
+    ["working as a junior software engineer","Junior Software Engineer",true],
+    ["data engineer","Data Engineer",true],
+    ["Junior Software Engineer","Software Engineer",false],
+    ["Software Engineer","Senior Software Engineer",false],
+    ["Software Engineer","Software Architect",false]
+  ]){
+    const block={...input,job:"",type:"headline",purpose:"wording",units:[{id:0,field:"headline",source,context:""}]};
+    const result=await reviseSection(block,async()=>({edits:[{id:0,text,quote:source}]}));
+    assert.equal(result.edits.length,Number(accepted),source+" → "+text);
+    assert.deepEqual(result.localIds,[]);
+    assert.equal(validSection({...block,fast:true}),false);
+  }
+});
+
+test("manual wording refuses ungrounded edits and never presents local cleanup as AI",async()=>{
+  const source="I helped to test SQL reports for 4 teams.";
+  const block={...input,job:"",purpose:"wording",units:[{...input.units[0],source}]};
+  for(const text of ["Led SQL testing for 4 teams.","Helped test SQL reports for 40 teams.","Helped test SQL reports for 4 teams with Docker."]){
+    const result=await reviseSection(block,async()=>({edits:[{id:0,text,quote:source}]}));
+    assert.deepEqual(result.edits,[]);
+  }
+  for(const provider of [null,async()=>{throw Error("offline");}]){
+    const result=await reviseSection(block,provider);
+    assert.equal(result.outcome,"unavailable");
+    assert.deepEqual(result.edits,[]);
+  }
+});
+
+test("a separately verified short paraphrase survives low word overlap only in manual wording",async()=>{
+  const source="Involved in QA.",text="Participated in QA.";
+  const block={...input,language:"en",type:"experience",job:"",purpose:"wording",focus:"clarity",units:[{...input.units[0],source}]};
+  const edits=[{id:0,quote:source,text}],proof=[{id:0,kind:"clarity",evidence:source,meaningVerified:true}];
+  assert.deepEqual(reviewSectionEdits(block,{edits}).edits,[]);
+  assert.deepEqual(reviewSectionEdits({...block,purpose:undefined},{edits},undefined,proof).edits,[]);
+  assert.deepEqual(reviewSectionEdits(block,{edits},undefined,proof).edits,edits);
+  for(const unsafe of ["Participated in QA for 5 years.","Led QA.","Participated in QA using Docker.",'{"id":0,"text":"Participated in QA."}']){
+    assert.deepEqual(reviewSectionEdits(block,{edits:[{...edits[0],text:unsafe}]},undefined,proof).edits,[]);
+  }
+});
+
+test("wording retries empty drafts and keeps verified work if another line cannot be repaired",async()=>{
+  const source="I was responsible for preparing the reports in SQL.";
+  const block={...input,job:"",language:"en",purpose:"wording",focus:"clarity",units:[{...input.units[0],source}]};
+  const edits=[{id:0,text:"Prepared reports in SQL.",quote:source}];
+  const calls=[];
+  const repaired=await reviseSection(block,async(repair,ids)=>{
+    calls.push([repair,ids]);
+    return {edits:repair?edits:[]};
+  });
+  assert.deepEqual(calls,[[false,[]],[true,[]]]);
+  assert.deepEqual(repaired.edits,edits);
+  const partial=await reviseSection({...block,units:[...block.units,{...input.units[0],id:1}]},async repair=>{
+    if(repair)throw Error("offline");
+    return {edits};
+  });
+  assert.deepEqual(partial.edits,edits);
+  assert.equal(partial.unavailable,true);
+});
+
+test("matching blocks a new method imported from a posting even if an AI reviewer missed it",()=>{
+  const source="Identified faults and reported them to the operations team.";
+  const job="Find defects through automated inspection and report issues.";
+  const block={...input,language:"en",job,purpose:"wording",focus:"relevance",units:[{...input.units[0],source}]};
+  const benefits=[{id:0,kind:"relevance",evidence:source,meaningVerified:true}];
+  const rejected=[];
+  const attempt=text=>reviewSectionEdits(block,{edits:[{id:0,text,quote:source}]},undefined,benefits,(_,why)=>rejected.push(why));
+  assert.deepEqual(attempt("Identified defects through automated inspection and reported them to the operations team.").edits,[]);
+  assert.deepEqual(rejected,["noNewSpecifics"]);
+  assert.equal(attempt("Identified defects and reported them to the operations team.").edits.length,1);
+});

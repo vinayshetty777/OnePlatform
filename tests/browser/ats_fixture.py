@@ -13,12 +13,37 @@ from common import PROJECT
 
 
 @contextmanager
-def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False, india_upi=False):
+def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False, india_upi=False, india_paused=False, razorpay=False):
     server = """
         import {createServer} from 'node:http';
         import {localAccounts} from './local-accounts.mjs';
         import worker from './dist/server/index.js';
         const env = localAccounts();
+        if(process.argv.includes("india-paused")) env.INDIA_PAYMENTS_PAUSED="1";
+        if(process.env.TEST_MOCK_INTERVIEW_CHAT==="1" && !process.argv.includes("live-openai")){
+          env.OPENAI_API_KEY="fixture";
+          env.modelTransport=async (url,options)=>{
+            const body=JSON.parse(options.body),name=body.response_format.json_schema.name;
+            if(body.model!=="gpt-6-luna" || body.store!==false)throw Error("Unexpected chat route");
+            const result={
+              interview_scope:{intent:"practice"},
+              interview_answer:{allowed:true,answer:"Example <b>safe</b>",evidence:[]},
+              interview_check:{onTopic:true,safe:true,grounded:true}
+            }[name];
+            return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
+          };
+        }
+        if(process.env.TEST_LOCAL_DRAFT_QUEUE==="1"){
+          const {localDraftQueue}=await import("./local-draft-queue.mjs");
+          Object.assign(env,{DRAFT_QUEUE:localDraftQueue(batch=>worker.queue(batch,env)),DRAFT_PROVIDER:"api",
+            MODEL_API_BASE_URL:"https://stub.invalid",MODEL_API_MODEL:"test",MODEL_API_KEY:"fixture",
+            AI_SPEND_DAY_USD:"1",AI_PRICE_TEST_IN:"1",AI_PRICE_TEST_OUT:"1",
+            modelTransport:async()=>{
+              await new Promise(resolve=>setTimeout(resolve,700));
+              return Response.json({usage:{prompt_tokens:120,completion_tokens:10},
+                choices:[{message:{content:JSON.stringify({summary:"Reporting analyst with SQL experience."})}}]});
+            }});
+        }
         if(process.argv.includes("free-job-sources")) Object.assign(env,{JOB_SOURCES_LOCAL_EXPANSION:"1",ATS_BOARDS_PER_SEARCH:"50",GOOGLE_JOBS_PROVIDER:"off",THEIRSTACK_ENABLED:"0"});
         if (process.argv.includes("india-upi")) {
           Object.assign(env,{STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_INDIA_UPI_CONFIGURATION:"pmc_IndiaFixture"});
@@ -29,13 +54,43 @@ def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, captur
             if(url==="https://api.stripe.com/v1/checkout/sessions" && options.method==="POST"){
               const get=key=>options.body.get(key);
               const excluded=get("excluded_payment_method_types[0]");
-              const method=excluded==="card"?"upi":excluded==="upi"?"card":"default";
+              const method=excluded==="card"?"upi":excluded==="upi"?"card":get("allowed_payment_method_types[0]") || "default";
               const back=new URL(get("cancel_url"));
+              if(process.argv.includes("capture-mail")){
+                const {writeFileSync}=await import("node:fs");
+                const {join}=await import("node:path");
+                writeFileSync(join(process.env.LOCALAPPDATA,"checkout-return.txt"),get("success_url"));
+              }
               back.searchParams.set("fixture",method);
               return Response.json({id:"cs_"+get("client_reference_id"),url:back.href,livemode:false,payment_method_types:[method]});
             }
+            if(String(url).startsWith("https://api.stripe.com/v1/checkout/sessions/cs_") && options.method!=="POST")
+              return Response.json({id:String(url).split("/").pop(),mode:"payment",payment_status:"unpaid",status:"open",livemode:false});
             if(String(url).startsWith("https://api.stripe.com/"))throw Error("Unexpected payment request");
             return upstream(url,options);
+          };
+        }
+        if (process.argv.includes("razorpay")) {
+          Object.assign(env,{INDIA_PAYMENT_PROVIDER:"razorpay",RAZORPAY_KEY_ID:"rzp_test_fixture",
+            RAZORPAY_KEY_SECRET:"fixture",RAZORPAY_WEBHOOK_SECRET:"fixture"});
+          const stripe=globalThis.fetch;
+          let link, capture;
+          globalThis.fetch=async (url,options)=>{
+            if(url.startsWith("https://api.stripe.com/"))return stripe(url,options);
+            if(!url.startsWith("https://api.razorpay.com/v1/"))throw Error("Unexpected payment request");
+            if(url.includes("?reference_id="))return Response.json({payment_links:[]});
+            if(url.endsWith("/payment_links")){
+              const body=JSON.parse(options.body);
+              const suffix=body.reference_id.replaceAll("-","");
+              link={...body,id:"plink_"+suffix,status:"created",short_url:"https://rzp.io/i/"+body.reference_id};
+              capture="pay_"+suffix;
+              return Response.json(link);
+            }
+            if(url.endsWith("/payment_links/"+link.id))return Response.json({...link,status:"paid",
+              amount_paid:link.amount,payments:[{payment_id:capture,status:"captured"}]});
+            if(url.endsWith("/payments/"+capture))return Response.json({id:capture,currency:"INR",
+              amount:link.amount,status:"captured",captured:true,amount_refunded:0});
+            throw Error("Unexpected payment request");
           };
         }
         if (process.argv.includes("hosted-confirmation")) {
@@ -71,7 +126,9 @@ def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, captur
           const {existsSync,unlinkSync,writeFileSync}=await import("node:fs");
           const {join}=await import("node:path");
           Object.assign(env,{RESEND_API_KEY:"fixture",SUPPORT_INBOX:"support@example.invalid"});
+          const checkoutStub=globalThis.fetch;
           globalThis.fetch=async (target,options)=>{
+            if(process.argv.includes("india-upi") && String(target).startsWith("https://api.stripe.com/"))return checkoutStub(target,options);
             if(target!=="https://api.resend.com/emails")throw Error("Unexpected request");
             const message=JSON.parse(options.body);
             if(!message.to.every(address=>address.endsWith("@example.invalid")))throw Error("Unexpected recipient");
@@ -133,7 +190,11 @@ def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, captur
             };
           }
           env.MODEL_API_KEY = process.env.MODEL_API_KEY || process.env.OPENAI_API_KEY;
-          if (!env.MODEL_API_KEY) throw Error("The local OpenAI drafting credential is unavailable.");
+          if (!env.MODEL_API_KEY && process.env.TEST_LIVE_SHARED_OPENAI==="1") {
+            const {configurePreviewOpenAI}=await import("./preview-openai.mjs");
+            configurePreviewOpenAI(env,["--cv","--shared-openai"]);
+          }
+          if (!env.MODEL_API_KEY && !env.OPENAI_API_KEY) throw Error("The local OpenAI drafting credential is unavailable.");
         }
         const server = createServer(async (req, res) => {
           try {
@@ -155,7 +216,7 @@ def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, captur
         server.listen(0, '127.0.0.1', () => console.log(server.address().port));
     """
     with tempfile.TemporaryDirectory() as tmp:
-        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["free-job-sources"] if free_job_sources else []), *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else []), *(["india-upi"] if india_upi else [])], cwd=PROJECT,
+        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["free-job-sources"] if free_job_sources else []), *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else []), *(["india-upi"] if india_upi else []), *(["india-paused"] if india_paused else []), *(["razorpay"] if razorpay else [])], cwd=PROJECT,
                                 env={**os.environ, "LOCALAPPDATA": tmp}, stdout=subprocess.PIPE, text=True)
         try:
             url = "http://127.0.0.1:" + str(int(proc.stdout.readline()))

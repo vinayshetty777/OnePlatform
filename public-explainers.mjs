@@ -41,5 +41,5 @@ export const explainers = {
       <p><strong>Result.</strong> The totals agreed in time for the review. We added a duplicate check to the monthly process.</p></section>
     <section><h2>How can you practise with your own résumé?</h2>
       <p>Pick one requirement and find a time you demonstrated it. Say the answer out loud, then practise a follow-up about a trade-off or a decision. If the result was qualitative, describe what changed.</p>
-      <p><a href="/jobs">Find a job to practise for</a> or <a href="/guides/cover-letter">use an example in a cover letter</a>.</p></section>`)
+      <p><a href="/guides/star-interview-answers">Turn a résumé bullet into a STAR answer</a> or <a href="/jobs">find a job to practise for</a>.</p></section>`)
 };

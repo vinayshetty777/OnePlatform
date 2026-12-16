@@ -7,7 +7,12 @@ with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge"); ctx = fresh_context(b, viewport={"width": 1400, "height": 2200}); page = ctx.new_page()
     page.on("dialog", lambda d: d.accept())
     page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
-    page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build").click(); page.wait_for_timeout(1800)
+    if not page.locator("#build-source").is_visible():
+        page.locator("#build-options > summary").click()
+    page.locator("#build-source").select_option("cv")
+    page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build").click(); page.wait_for_timeout(1800)
+    if not page.locator("#download-docx").is_visible():
+        page.locator("#download-menu").click()
     with page.expect_download() as info: page.locator("#download-docx").click()
     dl = info.value; path = OUT / "ui_download.docx"; dl.save_as(path)
     z = zipfile.ZipFile(path)

@@ -8,10 +8,10 @@ export async function archiveOrder(env,row){
   const db=env.FINANCE_DB;
   if(!db)throw Error("Billing archive unavailable");
   const when=row.paid || row.refunded;
-  await db.prepare(`INSERT INTO billing_evidence(order_id,session_id,intent,market,months,currency,gross,paid_at,invoice_expected,retain_until)
-    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET intent=COALESCE(billing_evidence.intent,excluded.intent),
+  await db.prepare(`INSERT INTO billing_evidence(order_id,session_id,intent,market,months,days,currency,gross,paid_at,invoice_expected,retain_until)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET intent=COALESCE(billing_evidence.intent,excluded.intent),
     session_id=COALESCE(billing_evidence.session_id,excluded.session_id)`)
-    .bind(row.id,row.provider_id,row.stripe_intent,row.market,row.months,row.currency,row.charged_amount ?? row.amount,when,row.invoice_expected||0,retentionEnd(when)).run();
+    .bind(row.id,row.provider_id,row.stripe_intent,row.market,row.months,row.days??0,row.currency,row.charged_amount ?? row.amount,when,row.invoice_expected||0,retentionEnd(when)).run();
 }
 
 const invoiceHosts=["pay.stripe.com","invoice.stripe.com","files.stripe.com","invoice.stripecdn.com"];
@@ -38,16 +38,30 @@ export async function queueInvoice(env,invoice){
   const id=invoice?.metadata?.oneplatform_order_id;
   if(!id || !invoice.livemode || invoice.status!=="paid")return;
   const currency=invoice.currency?.toUpperCase();
-  const order=await env.DB.prepare("SELECT amount AS gross,currency FROM prepaid_orders WHERE id=? AND payment_mode='live' AND payment_provider='stripe'").bind(id).first();
+  const order=await env.DB.prepare("SELECT COALESCE(charged_amount,amount) AS gross,charged_amount,paid,market,currency FROM prepaid_orders WHERE id=? AND payment_mode='live' AND payment_provider='stripe'").bind(id).first();
   const archive=await env.FINANCE_DB.prepare("SELECT gross,currency,invoice_id FROM billing_evidence WHERE order_id=?").bind(id).first();
-  const purchase=order||archive;
-  if(!purchase || invoice.amount_paid!==purchase.gross || currency!==purchase.currency || !invoice.id || !invoice.invoice_pdf || !allowedInvoiceUrl(new URL(invoice.invoice_pdf)))throw Error("Invoice awaits verification");
+  const purchase=archive||order;
+  const tax=Array.isArray(invoice.total_taxes)?invoice.total_taxes.reduce((s,t)=>s+t.amount,0):null;
+  // US prices exclude sales tax. An invoice arriving before Checkout may be
+  // queued, but archiveInvoices still requires a matching settled gross amount.
+  const earlyUS=!archive && order?.market==="US" && !order.paid && order.charged_amount==null
+    && Number.isSafeInteger(tax) && tax>0 && invoice.total_excluding_tax===order.gross
+    && invoice.total===order.gross+tax && invoice.amount_paid===invoice.total;
+  // A signed discounted invoice may arrive before checkout.session.completed.
+  // Queue only the matching total. Neither pass access nor PDF storage happens
+  // until Checkout independently confirms the final amount.
+  const discounts=invoice.total_discount_amounts;
+  const earlyPromo=!archive && order?.currency==="EUR" && !order.paid && order.charged_amount==null
+    && invoice.subtotal===order.gross && invoice.amount_paid===invoice.total && invoice.total>=0
+    && Array.isArray(discounts) && discounts.length>0 && discounts.every(d=>Number.isSafeInteger(d?.amount) && d.amount>0)
+    && invoice.total===order.gross-discounts.reduce((sum,d)=>sum+d.amount,0);
+  if(archive?.invoice_id && archive.invoice_id!==invoice.id)throw Error("Invoice awaits verification");
+  if(!purchase || (!earlyUS && !earlyPromo && invoice.amount_paid!==purchase.gross) || currency!==purchase.currency || !invoice.id || !invoice.invoice_pdf || !allowedInvoiceUrl(new URL(invoice.invoice_pdf)))throw Error("Invoice awaits verification");
   if(order)await env.DB.prepare("UPDATE prepaid_orders SET invoice_url=? WHERE id=? AND payment_mode='live' AND payment_provider='stripe'").bind(invoice.invoice_pdf,id).run();
   if(archive?.invoice_id===invoice.id)return;
-  const tax=Array.isArray(invoice.total_taxes)?invoice.total_taxes.reduce((s,t)=>s+t.amount,0):null;
   await env.FINANCE_DB.prepare(`INSERT INTO invoice_archive_jobs(order_id,invoice_id,number,pdf_url,gross,currency,issued,tax)
     VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET pdf_url=excluded.pdf_url WHERE invoice_id=excluded.invoice_id`)
-    .bind(id,invoice.id,invoice.number??null,invoice.invoice_pdf,purchase.gross,currency,invoice.created,tax).run();
+    .bind(id,invoice.id,invoice.number??null,invoice.invoice_pdf,invoice.amount_paid,currency,invoice.created,tax).run();
 }
 
 export async function archiveInvoices(env,onFailure){

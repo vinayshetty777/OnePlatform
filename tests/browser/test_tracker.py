@@ -1,44 +1,83 @@
-import sys, json, datetime
-from common import BASE, CV, JOB, LINKEDIN_JOB, OUT  # sets up the Playwright path first
-from playwright.sync_api import sync_playwright
+"""Check application state and draft isolation using two real projects on an isolated Worker."""
+from common import BASE, CV, JOB
+from playwright.sync_api import sync_playwright, expect
 from authctx import fresh_context
+
 JOB2 = "Data Analyst\nWe need SQL, Power BI dashboards and stakeholder reporting for our finance team every week."
-fails, errors = [], []
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + (" | " + detail if detail else "")); fails.append(name) if not ok else None
+
 with sync_playwright() as p:
-    b = p.chromium.launch(channel="msedge"); page = fresh_context(b, viewport={"width":1400,"height":2200}).new_page()
-    page.on("pageerror", lambda e: errors.append(str(e))); page.on("dialog", lambda d: d.accept())
-    proj = lambda n: page.evaluate("async (n) => (await (await fetch('/api/resume-projects?name=' + encodeURIComponent(n))).json())", n)
-    page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
+    browser = p.chromium.launch(channel="msedge")
+    page = fresh_context(browser, viewport={"width":1400,"height":1200}).new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    page.goto(BASE + "/enhance-cv")
+    expect(page.locator("#sheet .doc")).to_be_visible(timeout=20000)
+    projects = page.locator("#project-list")
+    status = page.locator("#app-status")
+    date = page.locator("#app-date")
+    message = page.locator("#project-status")
     page.locator("#show-projects").click()
-    page.locator("#app-status").select_option("applied"); page.wait_for_timeout(300)
-    check("asks to save first when there is no project", "Save this résumé as a project first" in page.locator("#project-status").inner_text())
-    page.locator("#app-status").select_option("")
+    status.select_option("applied")
+    expect(message).to_contain_text("Save this résumé as a project first")
+    status.select_option("")
     page.locator("#close-projects").click()
-    page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build").click(); page.wait_for_timeout(1800)
-    page.locator("#show-projects").click()
-    page.locator("#app-status").select_option("applied"); page.wait_for_timeout(800)
-    today = datetime.date.today().isoformat()
-    check("date set to today", page.locator("#app-date").input_value() == today, page.locator("#app-date").input_value())
-    d = proj("Senior Data Engineer (m/f/d)")
-    check("status and date saved with project", d.get("status") == "applied" and d.get("appliedOn") == today, str((d.get("status"), d.get("appliedOn"))))
-    label = page.locator("#project-list option").first.inner_text()
-    check("list shows status", "Applied" in label, label)
-    page.locator("#app-status").select_option("interview"); page.wait_for_timeout(800)
-    check("status change saved", proj("Senior Data Engineer (m/f/d)")["status"] == "interview")
+
+    def build(posting, role):
+        if not page.locator("#build-source").is_visible():
+            page.locator("#build-options > summary").click()
+        page.locator("#build-source").select_option("cv")
+        page.locator("#cv-text").fill(CV)
+        page.locator("#build-job").fill(posting)
+        page.locator("#build").click()
+        expect(page.locator("#build-status")).to_contain_text("Saved as project “"+role, timeout=60000)
+        page.locator("#show-projects").click()
+        expect(projects.locator("option:checked")).to_contain_text(role)
+        return projects.input_value()
+
+    def reopen(name):
+        projects.select_option(name)
+        page.locator("#open-project").click()
+        expect(page.locator("#projects-drawer")).to_be_hidden()
+        page.locator("#show-projects").click()
+        expect(projects).to_have_value(name)
+
+    first = build(JOB, "Senior Data Engineer")
+    status.select_option("applied")
+    expect(message).to_contain_text("as applied.")
+    today = page.evaluate("new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)")
+    expect(date).to_have_value(today)
+    expect(projects.locator("option:checked")).to_contain_text("Applied")
+    status.select_option("interview")
+    expect(message).to_contain_text("as interview.")
     page.locator("#close-projects").click()
-    # new job → new project starts untracked
-    page.locator("#build-job").fill(JOB2); page.locator("#build").click(); page.wait_for_timeout(1800)
-    check("new application starts untracked", page.locator("#app-status").input_value() == "" and proj("Data Analyst").get("status") in ("", None))
-    check("old project keeps its status", proj("Senior Data Engineer (m/f/d)")["status"] == "interview")
-    # open the old one: fields restored
+
+    second = build(JOB2, "Data Analyst")
+    assert first != second
+    expect(projects.locator("option")).to_have_count(2)
+    expect(status).to_have_value("")
+    expect(date).to_have_value("")
+    reopen(first)
+    expect(status).to_have_value("interview")
+    expect(date).to_have_value(today)
+    page.locator("#close-projects").click()
+
+    # An automatic draft save must keep the interview state and date.
+    headline = page.locator("#resume-headline")
+    if not headline.is_visible():
+        page.locator("#contact-panel > summary").click()
+    with page.expect_response(lambda r: "/api/resume-projects?" in r.url and r.request.method=="PUT") as saved:
+        headline.fill("Data Engineering Specialist")
+    assert saved.value.ok
+    page.reload()
     page.locator("#show-projects").click()
-    page.locator("#project-list").select_option("Senior Data Engineer (m/f/d)"); page.locator("#open-project").click(); page.wait_for_timeout(900)
-    check("opening restores status", page.locator("#app-status").input_value() == "interview" and page.locator("#app-date").input_value() == today)
-    # edits keep status
-    page.get_by_label("Location").first.fill("Remote"); page.wait_for_timeout(2400)
-    check("autosave keeps the status", proj("Senior Data Engineer (m/f/d)")["status"] == "interview")
-    check("no page errors", not errors, "; ".join(errors[:2]))
-    b.close()
-print("TRACKER TEST PASSED" if not fails else "FAILURES: " + ", ".join(fails))
+    reopen(second)
+    expect(status).to_have_value("")
+    expect(date).to_have_value("")
+    reopen(first)
+    expect(status).to_have_value("interview")
+    expect(date).to_have_value(today)
+    expect(headline).to_have_value("Data Engineering Specialist")
+    assert not errors, errors
+    browser.close()
+print("TRACKER TEST PASSED")

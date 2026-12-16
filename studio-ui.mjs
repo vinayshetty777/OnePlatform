@@ -246,6 +246,50 @@ function fitLadder(size, leading,minimum) {
   return ladder;
 }
 
+// A saved two-page break is a starting point. Use the actual typeset height
+// after the font, paper, badge allowance and mobile scale are known. Work on
+// the rendered copy so moving an entry never changes its project or edit ID.
+function fillFirstResumePage(sheet,limit,scale) {
+  const parts=sheet.querySelectorAll(":scope > .doc");
+  if(parts.length!==2 || !parts[1].classList.contains("resume-continuation"))return;
+  const [first,second]=parts;
+  const height=el=>el.getBoundingClientRect().height/scale;
+  const start=height(first), total=start+height(second);
+  // Keep a deliberate two-page choice for short documents. Avoid stranding
+  // a handful of lines on page two when pulling content forward.
+  if(total<=limit || start>=limit*.94)return;
+  const minTail=Math.min(limit*.32,total*.24);
+  const fits=()=>height(first)<=limit && height(second)>=minTail;
+  for(const block of [...second.querySelectorAll("section")]){
+    const from=block.parentElement;
+    const to=from===second?first:first.querySelector(".cols > "+from.localName);
+    if(!to)break;
+    const next=block.nextSibling;
+    to.append(block);
+    if(fits())continue;
+    from.insertBefore(block,next);
+    // Keep headings with the first entry. Never cut through a job, project,
+    // qualification or its bullets to satisfy a numeric fill target.
+    const entries=[...block.querySelectorAll(":scope > .entry, :scope > .fent, :scope > .fproj")];
+    if(entries.length<2)break;
+    const prefix=block.cloneNode(false);
+    const title=block.querySelector(":scope > h2");
+    if(title)prefix.append(title);
+    to.append(prefix);
+    let moved=0;
+    for(const entry of entries.slice(0,-1)){
+      prefix.append(entry);
+      if(!fits()){block.prepend(entry);break;}
+      moved++;
+    }
+    if(!moved){
+      if(title)block.prepend(title);
+      prefix.remove();
+    }
+    break;
+  }
+}
+
 // Renders each candidate into the sheet, measures the real height and returns the first that fits the target.
 // Returns the last candidate tried with fits:false when nothing fits.
 // minPages (for example 1.5 for a 2-page target): when the content fits at the user's settings but fills less
@@ -269,14 +313,18 @@ export function fitToPages({sheet, render, settings, target, paper, minPages = 0
   };
   const base = {size: Number(settings.size), leading: Number(settings.leading)};
   let result = null;
-  for (const candidate of fitLadder(base.size,base.leading,Number(settings.minSize)||0)) {
+  // Only automatic dimensions may be adjusted to fit a page. An explicit
+  // choice also takes precedence over a market's default minimum size.
+  for (const candidate of fitLadder(base.size,base.leading,settings.sizeSelected?0:Number(settings.minSize)||0)) {
+    if(settings.sizeSelected && candidate.size!==base.size)continue;
+    if(settings.leadingSelected && candidate.leading!==base.leading)continue;
     result = measure(candidate);
     if (result.fits) break;
   }
   if (result.fits && minPages && result.fill < minPages && result.size === base.size && result.leading === base.leading) {
     const growth = [];
-    for (const extraLeading of [0, 0.07, 0.14]) {
-      for (const extraSize of [0, 0.4, 0.9]) {
+    for (const extraLeading of settings.leadingSelected?[0]:[0, 0.07, 0.14]) {
+      for (const extraSize of settings.sizeSelected?[0]:[0, 0.4, 0.9]) {
         if (extraLeading || extraSize) {
           growth.push({size: +(base.size + extraSize).toFixed(2), leading: +(base.leading + extraLeading).toFixed(2),
             amount: extraSize / 0.9 + extraLeading / 0.14});
@@ -290,6 +338,9 @@ export function fitToPages({sheet, render, settings, target, paper, minPages = 0
     }
   }
   sheet.innerHTML = render({size: result.size, leading: result.leading});
+  // Whole entries have a measured end, so the extra 5% reserve for a heading
+  // moving to the next page is unnecessary. Keep print margins and badges.
+  if(target===2)fillFirstResumePage(sheet,result.limit+(printableHeight-limit),scale);
   return result;
 }
 
@@ -315,6 +366,35 @@ export function applyPrintSize(paper) {
 // header with the name), then the left column, then the right column, each from top to bottom. One-column pages are
 // read as before.
 const knownPdfHeading=value=>!sectionHeadingKey(value).startsWith("custom:");
+
+// Some PDFs draw one glyph at a time. PDF.js inserts a space for every tracking
+// gap, losing the real spaces in company names, headings and job titles.
+// Restore only unambiguous exact character matches from the same font on this page.
+const trackedRun=value=>/(?:^|\s)(?:[\p{L}\p{N}]\s+){3}[\p{L}\p{N}](?:\s|$)/u.test(value);
+export function restorePdfSpacing(items,ops,OPS){
+  const key=(font,text)=>font+"|"+text.normalize("NFKC").replace(/\s/gu,"");
+  const targets=new Set(items.filter(item=>item.str && trackedRun(item.str)).map(item=>key(item.fontName,item.str)));
+  const matches=new Map();
+  let font="",run="";
+  const flush=()=>{
+    const text=run.replace(/\s+/gu," ").trim(),id=key(font,text);
+    if(targets.has(id) && !trackedRun(text))matches.set(id,matches.has(id) && matches.get(id)!==text?null:text);
+    run="";
+  };
+  for(let i=0;i<ops.fnArray.length;i++){
+    const op=ops.fnArray[i],args=ops.argsArray[i];
+    if(op===OPS.showText){
+      for(const glyph of args?.[0] || [])if(glyph?.unicode)run+=glyph.unicode;
+    }else if(op===OPS.setFont){flush();font=args[0];}
+    else if(op===OPS.endText || op===OPS.beginText || op===OPS.setTextMatrix ||
+      op===OPS.nextLine || (op===OPS.moveText && args?.[1]))flush();
+  }
+  flush();
+  return items.map(item=>{
+    const fixed=item.str && trackedRun(item.str) && matches.get(key(item.fontName,item.str));
+    return fixed?{...item,str:fixed}:item;
+  });
+}
 export function columnOrderedText(items, width) {
   const words = items.filter(it => (it.str || "").trim());
   if(!width)return joinPdfItems(items);
@@ -389,9 +469,49 @@ function pdfRows(items) {
   }
   return rows;
 }
+// PDF bullet markers can be vector graphics with no text. Repeated indentation
+// below short labels still identifies the hierarchy inside an employment block.
 function joinPdfItems(items) {
-  return pdfRows(items).map((row,i,rows)=>
-    (i && rows[i-1].y-row.y > row.size*1.9 ? "\n" : "") + row.text).join("\n");
+  const rows=pdfRows(items),output=[];
+  const x=row=>row.items[0].transform[4];
+  const heading=row=>[row.text,...row.items.map(item=>item.str)].map(sectionHeadingKey)
+    .find(key=>!key.startsWith("custom:"));
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i];
+    const gap=i && rows[i-1].y-row.y>row.size*1.9;
+    output.push((gap?"\n":"")+row.text);
+    if(heading(row)!=="experience")continue;
+    const groups=[];
+    let j=i+1;
+    for(;j<rows.length && !heading(rows[j]);j++){
+      const label=rows[j],next=rows[j+1];
+      if(!next || heading(next) || !/^[\p{L}\p{M}][\p{L}\p{M} ,’'&()/+-]{1,65}:?$/u.test(label.text) ||
+        label.text.split(/\s+/).length>9 || /^[-•▪●–*]/u.test(next.text) ||
+        x(next)-x(label)<label.size*.7 || x(next)-x(label)>label.size*4 ||
+        label.y-next.y>label.size*1.95 || next.text.length<22)continue;
+      let end=j+1,body=next.text;
+      while(end+1<rows.length){
+        const part=rows[end+1];
+        if(Math.abs(x(part)-x(next))>2 || heading(part) || /^[-•▪●–*]/u.test(part.text) ||
+          rows[end].y-part.y>part.size*1.9 || /[.!?。！？]$/u.test(body))break;
+        body+=" "+part.text;end++;
+      }
+      groups.push({j,end,body});
+    }
+    for(const group of groups){
+      const label=rows[group.j];
+      if(!groups.some(other=>other!==group && Math.abs(x(rows[other.j])-x(label))<3 &&
+        Math.abs(x(rows[other.j+1])-x(rows[group.j+1]))<3))continue;
+      label.text=label.text.replace(/:?$/u,":");
+      rows[group.j+1].text="• "+group.body;
+      for(let k=group.j+2;k<=group.end;k++)rows[k].text="";
+    }
+    for(let k=i+1;k<j;k++){
+      if(rows[k].text)output.push((rows[k-1].y-rows[k].y>rows[k].size*1.9?"\n":"")+rows[k].text);
+    }
+    i=j-1;
+  }
+  return output.join("\n");
 }
 
 function positionedLinks(items,annotations){
@@ -479,7 +599,11 @@ export function pdfPageText(items, view, contacts, annotations=[], firstPage=tru
       const lead=row.items[0], rest=row.items.slice(1);
       const headline=rest.map(item=>item.str.trim()).join(" ").replace(/\s+/g," ").trim();
       const larger=lead.height>(rest.find(item=>item.str.trim())?.height || lead.height)*1.18;
-      if(larger && /^[\p{L}\p{M} ’'-]{3,70}$/u.test(lead.str.trim()) &&
+      if(larger && /@|https?:|(?:phone|mobile|address|email)\s*:/iu.test(headline) &&
+         /^[\p{L}\p{M} ’'-]{3,75}$/u.test(lead.str.trim())){
+        header.unshift(lead.str.trim());
+        header.push(joinPdfItems(rest));
+      }else if(larger && /^[\p{L}\p{M} ’'-]{3,70}$/u.test(lead.str.trim()) &&
          /\b(?:engineer|tester|developer|analyst|manager|designer|specialist|consultant)\b/i.test(headline)){
         header.push(lead.str.trim(),headline.replace(/\s+[-–—]\s+/g," "));
       }else header.push(row.text);
@@ -679,7 +803,10 @@ export async function extractCvText(file,{allowScan=false,onPortrait,onPages}={}
       const pages = [], contacts = new Set();
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
-        const {items} = await page.getTextContent();
+        let {items} = await page.getTextContent();
+        if(items.some(item=>item.str && trackedRun(item.str))){
+          try{items=restorePdfSpacing(items,await page.getOperatorList(),pdfjs.OPS);}catch{/* Use the positioned text when glyph metadata is unavailable. */}
+        }
         if(i===1 && onPortrait)onPortrait(await pdfPortrait(page,pdfjs).catch(()=>""));
         if(!allowScan && !items.some(it=>/[\p{L}]/u.test(it.str||""))){
           const ops=await page.getOperatorList();

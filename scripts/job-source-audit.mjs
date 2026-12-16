@@ -14,6 +14,7 @@ try{settings=parseEnv(readFileSync(new URL("../.env.local",import.meta.url),"utf
 Object.assign(settings,process.env);
 const env=Object.fromEntries(sourceEnvNames.map(k=>[k,settings[k]]));
 env.JOB_SOURCES_LOCAL_EXPANSION="1";
+env.theirStackEvaluation=true;
 const context=new AsyncLocalStorage(), nativeFetch=globalThis.fetch;
 if(!paid)Object.assign(env,{GOOGLE_JOBS_PROVIDER:"off",SEARCHAPI_API_KEY:"",SERPAPI_API_KEY:"",JSEARCH_API_KEY:"",THEIRSTACK_ENABLED:"0",ARBEITNOW_COMMERCIAL_APPROVED:"0"});
 // Keep free audits isolated from the preview account database.

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Job search | One Platform</title>
+<title>AI Job Search | One Platform</title>
 <link rel="stylesheet" href="/cv-assets/job-search.css">
 </head>
 <body>
 __PLATFORM_MENU__
 <main class="finder">
-  <header class="search-title">
-    <div><h1>Job search</h1><p>Search by role or use your résumé to see your best matches first.</p></div>
+  <header class="search-title op-tool-banner"><canvas class="op-art" data-scene="globe" aria-hidden="true"></canvas>
+    <div><h1>AI Job <em>Search</em></h1><p>Search by role or use your résumé to see your best matches first.</p></div>
     <button id="saved" type="button" class="secondary">Saved listings</button>
   </header>
   <section class="search-panel" aria-label="Job search">
@@ -27,7 +27,7 @@ __PLATFORM_MENU__
           <button type="button" id="remove-cv" hidden>Remove</button>
         </div>
       </div>
-      <p class="hint" id="search-disclosure">Adding a résumé starts a search. Job providers receive search terms and filters. <a href="/profile#settings">Privacy choices</a></p>
+      <p class="hint" id="search-disclosure">Adding a résumé starts a search. Job providers receive search terms and filters. <a href="/profile#settings">Privacy choices</a> · <a href="/terms?lang=en#job-data" target="_blank" rel="noopener">Job listing terms</a></p>
       <div id="paste-panel" hidden>
         <label for="cv-text">Résumé text</label>
         <textarea id="cv-text" placeholder="Paste your summary, skills and experience" rows="5"></textarea>
@@ -59,7 +59,7 @@ __PLATFORM_MENU__
         <div id="region-field" hidden><label for="region">Region or state</label><input id="region" name="region" maxlength="100" placeholder="All regions"></div>
         <div id="area-field"><label for="area">Search area</label><select id="area"><option value="city">City only</option><option value="metro">City and nearby</option><option value="state">State or region</option></select></div>
         <div id="entry-field"><label for="entry-scope">Experience level</label><select id="entry-scope"><option value="">All levels</option><option value="entry">Entry</option><option value="Mid">Mid-level</option><option value="Senior">Senior</option><option value="Lead">Lead or higher</option><option value="unknown">Entry or unspecified</option></select></div>
-        <div><label for="days">Posted within</label><select id="days"><option value="">Any time</option><option value="1">24 hours</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option></select></div>
+        <div><label for="days">Posted within</label><select id="days"><option value="">Any time</option><option value="1">Last 24 hours</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option></select></div>
         <label class="search-remote"><input id="remote-wide" type="checkbox">Include remote</label>
         <button id="search" type="submit" class="primary"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Search jobs</button>
       </div>
@@ -82,6 +82,7 @@ __PLATFORM_MENU__
     <p id="rank-status" role="status" hidden></p>
     <button id="rank-more" type="button" class="secondary" hidden>Check more matches</button>
   </div>
+  <button id="retry-search" type="button" class="secondary" hidden>Retry search</button>
   <div id="variants"></div><button id="widen" type="button" hidden></button>
   <p id="coverage" class="muted"></p>
   <div id="filters" class="filters" role="group" aria-label="Filter job results" hidden>
@@ -203,32 +204,39 @@ const listingKey=job=>job.url || JSON.stringify([job.title,job.company,job.descr
 function node(tag, value = "", css = "") {
   const el = document.createElement(tag); el.textContent = value; el.className = css; return el;
 }
+function searchError(status,kind="service"){
+  return Object.assign(new Error("Search request failed"),{status,kind});
+}
 async function api(url, data,stream) {
   const headers={"X-Data-Role-Desk":"session"};
   if(accountKey && (url.startsWith("/api/jobs?") || url.startsWith("/api/application") || url.startsWith("/api/studio/")))headers["X-Workspace-Account"]=accountKey;
   if(stream)headers.Accept="application/x-ndjson";
-  const res = await fetch(url, data === undefined ? {headers,signal:stream?.signal} : {method:"POST", headers:{...headers,"Content-Type":"application/json"}, body:JSON.stringify(data)});
+  const send=document.querySelector(".op-header")?.workspaceFetch || fetch;
+  const res = await send(url, data === undefined ? {headers,signal:stream?.signal} : {method:"POST", headers:{...headers,"Content-Type":"application/json"}, body:JSON.stringify(data)});
   if (res.redirected || [401,403].includes(res.status)) {
     $("signin").hidden = false;
+    if(stream)throw searchError(res.status,"auth");
     throw new Error("Open the site directly or sign in again to continue.");
   }
+  if(stream && !res.ok)throw searchError(res.status);
   if(stream && res.headers.get("Content-Type")?.includes("application/x-ndjson")){
-    const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
+    const reader=res.body.getReader(),decoder=new TextDecoder();
     let pending="";
-    for(;;){
-      const {done,value}=await reader.read();
-      if(done)break;
-      const lines=(pending+value).split("\n");
-      pending=lines.pop();
-      for(const line of lines){
-        if(!line)continue;
-        const event=JSON.parse(line);
-        if(event.matches)stream.accept(event.matches);
-        if(event.page && !event.page.error)return event.page;
-        if(event.error || event.page?.error)throw Error(event.error || event.page.error);
+    try{
+      for(;;){
+        const {done,value}=await reader.read();
+        const lines=(pending+decoder.decode(value,{stream:!done})).split("\n");
+        pending=done?"":lines.pop();
+        for(const line of lines){
+          if(!line.trim())continue;
+          const event=JSON.parse(line);
+          if(event.error || event.page?.error)throw searchError(event.status || event.page?.status || 503);
+          if(event.matches)stream.accept(event.matches);
+          if(event.page)return event.page;
+        }
+        if(done)throw searchError(0,"interrupted");
       }
-    }
-    throw Error("Source connection closed.");
+    }finally{reader.cancel().catch(()=>{});}
   }
   if (!res.headers.get("Content-Type")?.includes("application/json")) {
     throw new Error("The search service did not respond. Try again shortly.");
@@ -285,7 +293,7 @@ function passes(job, skip = "") {
     const found=jobMatchLevel(job);
     if(level==="unknown" ? found && found!=="Entry" : found!==(level==="entry"?"Entry":level))return false;
   }
-  const days = Number(!showingSaved ? lastQuery?.get("days") : $("posted").value);
+  const days = Number(showingSaved ? $("posted").value : $("days").value);
   if (skip!=="date" && !withinJobSearchWindow(job,days)) return false;
   const [currency, minimum] = $("salary").value.split(":");
   if (minimum && !(job.salaryCurrency === currency && job.salaryMin >= Number(minimum))) return false;
@@ -665,6 +673,21 @@ function listingCredit(job){
   return credit;
 }
 const cards=new WeakMap();
+function displayedPostingDate(job){
+  if(!job.posted)return job.updated?"Updated "+new Date(job.updated).toLocaleDateString():"Date unavailable";
+  if(/^\d{4}-\d{2}-\d{2}$/.test(job.posted))
+    return "Posted "+new Date(job.posted).toLocaleDateString(undefined,{timeZone:"UTC"})+" · time unavailable";
+  return "Posted "+new Date(job.posted).toLocaleString(undefined,{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+}
+// Recheck the rolling cutoff when a results tab is left open or resumed.
+let expiryTimer;
+function refreshCutoff(){
+  if(!showingSaved && $("days").value==="1" && jobs.length){
+    setFilterChoices();
+    render();
+  }
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshCutoff();});
 function render() {
   const levelChanged=(sourceTotals.fantasticAts || sourceTotals.fantasticBoards) &&
     (lastQuery?.get("level") || "")!==$("entry-scope").value;
@@ -692,6 +715,14 @@ function render() {
   }
   const available = showingSaved ? [...applications.values()].filter(job=>inProgress?!job.submitted:Boolean(job.submitted))
     .sort((a,b)=>inProgress?b.updatedAt-a.updatedAt:Date.parse(b.submitted)-Date.parse(a.submitted)) : filteredJobs();
+  clearTimeout(expiryTimer);
+  if(!showingSaved && $("days").value==="1"){
+    const now=Date.now();
+    const next=jobs.reduce((time,job)=>withinJobSearchWindow(job,1,now)?
+      Math.min(time,Date.parse(job.posted)+86400000):time,Infinity);
+    if(Number.isFinite(next))expiryTimer=setTimeout(refreshCutoff,Math.max(1,next-now+1));
+    $("coverage").textContent=available.length ? available.length+(available.length===1?" job":" jobs")+" posted in the last 24 hours" : "";
+  }
   $("count").textContent = showingSaved ? (available.length ? available.length+(inProgress?" in progress":" recorded") : "") :
     jobs.length ? (available.length === jobs.length ? jobs.length+" matches" : available.length+" of "+jobs.length+" matches") : "";
   $("cv-progress").hidden=!cvSearchActive || showingSaved || !profile;
@@ -721,10 +752,7 @@ function render() {
       if(credit.mark==="adzuna"){link.style.minWidth="116px";link.style.minHeight="23px";link.style.display="inline-block";}
       top.append(link);
     }
-    const selectedDays=Number($("days").value || $("posted").value);
-    const date=job.posted?new Date(job.posted).toLocaleDateString():
-      job.updated?"Updated "+new Date(job.updated).toLocaleDateString():
-        selectedDays && !(job.providerWindowDays>0 && job.providerWindowDays<=selectedDays)?"Date unavailable":"";
+    const date=displayedPostingDate(job);
     card.append(top,node("p",[job.company,job.location,date].filter(Boolean).join(" · "),"muted"));
     const tags = [job.workMode,job.employmentType,job.seniority,job.language && job.language !== "Unspecified" && job.language + " posting",
       job.visa === "Offered" && "Visa or relocation support", job.applyEmail && "Apply by email"].filter(value => value && value !== "Unspecified");
@@ -888,8 +916,6 @@ async function submitSearch(ev,auto=false){
   }
   const searchLocation = [city, isWorld ? $("region").value.trim() : ""].filter(Boolean).join(", ");
   cancelSearch();
-  clearResults();
-  showingSaved=false;searchedRole=role;searchedLocation=searchLocation;render();
   const params = new URLSearchParams({role});
   if(variantRole===role && variantSelection!==undefined)params.set("variants",variantSelection.join("|"));
   else if(profile?.titles.includes(role)){
@@ -920,6 +946,16 @@ async function submitSearch(ev,auto=false){
   shared.delete("relatedTitles");shared.delete("signals");
   if(!auto)history.replaceState(null,"","/" + country + "?" + shared);
   params.set("country",country);
+  // Retain results during a refresh only for the same search. The f_ fields
+  // are display filters. Uploads and country switches reset lastQuery.
+  const identity=query=>JSON.stringify([...query].filter(([key])=>!key.startsWith("f_") && key!=="auto"));
+  if(!lastQuery || identity(params)!==identity(lastQuery))clearResults();
+  else{
+    jobs=jobs.filter(job=>withinJobSearchWindow(job,Number(params.get("days"))));
+    $("widen").hidden=true;$("widen").onclick=null;
+    widerMatches.clear();
+  }
+  showingSaved=false;searchedRole=role;searchedLocation=searchLocation;
   lastQuery=params;
   cvSearchActive=Boolean(profile);
   const pending=readResults(++searchVersion,false);
@@ -943,6 +979,7 @@ function clearResults(){
   detailsGeneration++;details=new Map();detailBusy=0;detailQueue=[];detailCount=0;detailLimit=12;
   widerMatches.clear();
   $("coverage").textContent="";$("variants").replaceChildren();
+  $("retry-search").hidden=true;
   $("widen").hidden=true;$("widen").onclick=null;$("widen").textContent="";
   resetScores();
 }
@@ -954,22 +991,28 @@ async function readResults(version,more,requestedMore=false){
     const offset=-new Date().getTimezoneOffset();
     params.set("timezone",(offset<0?"-":"+")+Math.floor(Math.abs(offset)/60)+":"+String(Math.abs(offset)%60).padStart(2,"0"));
   }
+  $("retry-search").hidden=true;
+  $("retry-search").onclick=()=>{if(!loading)submitSearch(null,false);};
   loading=true;$("load-more").disabled=true;$("load-more").hidden=!more;
   $("job-search").setAttribute("aria-busy","true");
   $("search").disabled = !more && !params.has("auto"); $("status").textContent = more?"Finding more jobs…":"Finding jobs…"; $("status").className = "muted";
   $("coverage").textContent = "";
   const previous=more ? jobs.slice() : [];
-  const early=new Map(previous.map(job=>[listingKey(job),job]));
+  const retained=!more && jobs.length>0;
+  if(retained)$("status").textContent="Refreshing matches…";
+  const early=new Map(jobs.map(job=>[listingKey(job),job]));
   const controller=requestController=new AbortController();
   const slow=setTimeout(()=>{
     if(version===searchVersion && loading && !showingSaved)$("status").textContent=jobs.length?"Finding more matches…":"Still searching. You can change the filters while we look.";
   },4500);
   const timeout=setTimeout(()=>controller.abort(),60000);
+  let received=false;
   try {
     const data = await api("/api/jobs?" + params,undefined,{signal:controller.signal,accept:rows=>{
       if(version!==searchVersion)return;
       const newRows=[];
       for(const row of rows){
+        if(!withinJobSearchWindow(row,Number(params.get("days"))))continue;
         const key=listingKey(row);
         if(early.has(key))continue;
         if(row.detailId && row.provider==="bundesagentur")row.description="";
@@ -977,20 +1020,28 @@ async function readResults(version,more,requestedMore=false){
       }
       jobs=[...early.values()];
       scoreJobs(newRows);
-      if(!showingSaved)$("status").textContent="Showing early matches while we search…";
+      if(newRows.length && !showingSaved)$("status").textContent="Showing early matches while we search…";
       queuePaint(jobs.length===newRows.length);
     }});
     if(version!==searchVersion)return;
     if (data.redirect) { location.replace(data.redirect); return; }
+    if(!Array.isArray(data.jobs))throw searchError(502);
+    if(retained && !data.jobs.length && data.failed && !data.checked)throw searchError(503);
+    received=true;
     const already=new Set(previous.map(listingKey));
     const extra=[];
     for(const job of data.jobs){
+      if(!withinJobSearchWindow(job,Number(params.get("days")))){
+        widerMatches.set(listingKey(job),job);
+        continue;
+      }
       const key=listingKey(job);
       if(already.has(key))continue;
       already.add(key);
       const existing=early.get(key);
       if(job.detailId && job.provider==="bundesagentur")job.description="";
-      if(existing && (existing.fullText || detailQuery(existing)))extra.push(existing);
+      if(retained)extra.push(job);
+      else if(existing && (existing.fullText || detailQuery(existing)))extra.push(existing);
       else extra.push(existing && scoreKey(existing)===scoreKey(job) ? Object.assign(existing,job) : job);
     }
     jobs=previous.concat(extra);
@@ -1008,12 +1059,21 @@ async function readResults(version,more,requestedMore=false){
     Object.assign(sourceTotals,data.sourceMetrics || {});
     setFilterChoices();
     if(!params.has("auto"))saveFiltersToUrl();
+    clearTimeout(slow);
+    clearTimeout(timeout);
     const visible=filteredJobs().length;
     const summary = visible ? "" : jobs.length ?
       "These filters hide all current matches. Change the experience level or clear your filters." :
+      params.get("days")==="1" ? "No matches posted in the last 24 hours. Try a wider time window." :
       "No matches for these filters. Try a wider area or time window.";
-    $("status").textContent=!jobs.length && data.failed ?
-      "We couldn’t check every listing. Try again or widen your search." : summary;
+    const unavailable=!jobs.length && data.failed && !data.checked;
+    const limited=!jobs.length && Object.values(data.sourceMetrics || {}).some(source=>
+      /budget|quota|credit limit|paid-call limit|rate limit|daily limit/i.test(source.skipped || ""));
+    $("status").textContent=limited ?
+      "No matches in the available listings. A search limit prevented a full check. Try again later." :
+      unavailable ? "Job listings are temporarily unavailable. Retry with the same filters." :
+      !jobs.length && data.failed ? "No matches in the listings checked. Some listings are temporarily unavailable." : summary;
+    $("retry-search").hidden=Boolean(jobs.length || (!data.failed && !limited));
     $("coverage").textContent=jobs.length ? jobs.length+(jobs.length===1?" relevant job":" relevant jobs") : "";
     function offerWiderWindow(){
       const days=Number(lastQuery.get("days")),target=days<30?30:0;
@@ -1021,9 +1081,13 @@ async function readResults(version,more,requestedMore=false){
       const count=filteredJobs().length;
       const available=candidates.filter(job=>passes(job,"date")).length;
       $("widen").hidden=!(days && count<5 && available>count);
-      $("widen").textContent=(count || "No")+" jobs in the last "+days+" days. "+available+(target?" in the last 30 days":" at any time")+". Show them";
+      $("widen").textContent=(count || "No")+(count===1?" job":" jobs")+" in the last "+(days===1?"24 hours":days+" days")+". "+available+(target?" in the last 30 days":" at any time")+". Show them";
       $("widen").onclick=()=>{
         jobs=candidates;lastQuery.set("days",String(target || ""));$("days").value=String(target || "");$("posted").value="";
+        const page=new URL(location.href);
+        page.searchParams.set("days",$("days").value);page.searchParams.delete("f_posted");page.searchParams.delete("recent");
+        history.replaceState(null,"",page);
+        $("status").textContent="";$("coverage").textContent="";
         nextPage=null;scoreJobs(jobs);setFilterChoices();render();offerWiderWindow();
       };
     }
@@ -1031,13 +1095,32 @@ async function readResults(version,more,requestedMore=false){
     render();
     // A strict city, date and experience query often has its first match on page two.
     // Bound automatic pagination to one extra round. Further pages are user initiated.
-    if(regional && !more && !visible && nextPage && !data.paidDeferred && !showingSaved)await readResults(version,true);
+    if(!more && !visible && nextPage && !data.paidDeferred && !showingSaved)await readResults(version,true);
   } catch (e) {
     if(version===searchVersion){
+      const auth=e.kind==="auth" || e.status===409;
+      if(auth)clearResults();
+      jobs=jobs.filter(job=>withinJobSearchWindow(job,Number(params.get("days"))));
       setFilterChoices();
-      $("status").textContent=!$("signin").hidden ? "Sign in again to continue." : jobs.length ?
-        "Showing the matches received so far. Try again for more jobs." :
-        "This search took longer than expected. Please try again.";
+      $("retry-search").hidden=auth || e.status===400;
+      const reason=auth ? "Your session changed. Reload this page and sign in again." :
+        e.status===400 ? "Check the job title and location, then search again." :
+        e.status===410 ? "This search has expired. Start a new search." :
+        e.status===429 ? "Search is busy. Please wait a moment before retrying." :
+        controller.signal.aborted || e.status===504 ? "The search timed out." :
+        e.kind==="interrupted" ? "The connection closed before the search finished." :
+        !received && e instanceof TypeError ?
+          (location.hostname==="127.0.0.1" || location.hostname==="localhost" ?
+            "The local preview lost connection. Check that the preview is running." :
+            "The connection to job search was interrupted.") :
+        "Job search is temporarily unavailable.";
+      $("status").textContent=reason+(filteredJobs().length?" Keeping the matches already displayed.":"");
+      if(e.status===410)nextPage=null;
+      $("retry-search").onclick=()=>{
+        if(loading || version!==searchVersion)return;
+        if(more && nextPage)readResults(version,true,requestedMore);
+        else submitSearch(null,false);
+      };
     }
   }finally{
     clearTimeout(slow);clearTimeout(timeout);
@@ -1058,7 +1141,15 @@ $("job-search").addEventListener("input",event=>{
   }
   cancelSearch();
   $("status").className="muted";
+  $("retry-search").hidden=true;
   $("status").textContent="Search again to apply your changes.";
+  if(event.target===$("days")){
+    $("widen").hidden=true;$("widen").onclick=null;
+    $("coverage").textContent="";
+    visibleLimit=30;
+    setFilterChoices();
+    $("status").textContent="Filtered the current results. Select Search jobs to refresh the listings.";
+  }
   render();
 });
 function saveListing({title,company,url,description,descriptionTruncated,location,source,attribution,workMode,seniority,skills},extra={}){

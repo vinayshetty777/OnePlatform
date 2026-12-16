@@ -12,6 +12,8 @@ const locations = {
 };
 const usState = /,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY)(?:\s*\d{5})?(?:$|\s*\()/;
 const aliases = {bangalore:"bengaluru", bombay:"mumbai", gurgaon:"gurugram", calcutta:"kolkata", madras:"chennai", cochin:"kochi",
+  cracow:"krakow",warszawa:"warsaw",praha:"prague",wien:"vienna",roma:"rome",milano:"milan",torino:"turin",
+  lisboa:"lisbon",bruxelles:"brussels",brussel:"brussels",københavn:"copenhagen",goteborg:"gothenburg",göteborg:"gothenburg",
   mysore:"mysuru", baroda:"vadodara", trivandrum:"thiruvananthapuram", vizag:"visakhapatnam",
   münchen:"munich", munchen:"munich", muenchen:"munich", köln:"cologne", koln:"cologne", koeln:"cologne", nürnberg:"nuremberg", nurnberg:"nuremberg", nuernberg:"nuremberg", dusseldorf:"düsseldorf", hannover:"hanover", nyc:"new york"};
 const place = (name, address) => ({name: name || "", city: address?.addressLocality || address?.city || "",

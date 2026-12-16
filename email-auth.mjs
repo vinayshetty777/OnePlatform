@@ -1,8 +1,13 @@
 const SESSION_COOKIE = "__Host-role-desk-session";
 const FORM_COOKIE = "__Host-role-desk-form";
 const SIGNUP_COOKIE = "__Host-role-desk-signup";
+// Only remember the requested public tool during hosted verification. Never
+// persist campaign data, a pasted job, a template or a user-provided URL.
+const SIGNUP_TOOL = "__Host-role-desk-signup-tool";
+const signupTools = new Set(["/ats-checker","/jobs","/enhance-cv","/resume-builder","/cover-letter","/jobs/prep"]);
 const RESET_VERIFIER_COOKIE = "__Host-role-desk-reset-verifier";
 const RESET_CODE_COOKIE = "__Host-role-desk-reset-code";
+const RESET_DESTINATION = "__Host-role-desk-reset-destination";
 const SESSION_SECONDS = 8 * 60 * 60;
 const EMAIL_PASSWORD_MIN_LENGTH = 11;
 
@@ -90,21 +95,26 @@ async function confirmSignup(req,env,url,ctx) {
   const delivery=PrivacyMail.deliver(env,welcomeId).catch(()=>console.error("Welcome email remains queued for delivery"));
   if(ctx?.waitUntil)ctx.waitUntil(delivery);
   else await delivery;
-  return welcome('<h2>Email confirmed</h2><p>Your One Platform account is ready. Sign in with the password you chose.</p><a class="primary" href="/login">Log in</a>');
+  const tool=readCookie(req,SIGNUP_TOOL);
+  const destination=signupTools.has(tool)?"/login?"+new URLSearchParams({next:tool}):"/login";
+  const confirmed=welcome('<h2>Email confirmed</h2><p>Your One Platform account is ready. Sign in with the password you chose.</p><a class="primary" href="'+escapeHtml(destination)+'">Log in</a>'+
+    (!signupTools.has(tool)?'<p><a href="/login?next=%2Fats-checker">Log in to check my CV</a></p>':''));
+  return tool?attachCookie(confirmed,sessionCookie(SIGNUP_TOOL,"",0)):confirmed;
 }
 
 async function currentUser(req,env) {
   const token = readCookie(req,SESSION_COOKIE);
   if (!/^[a-f0-9]{64}$/.test(token) || !env.DB) return {id:null,email:null};
   const hash = await tokenDigest(token);
-  const record = await env.DB.prepare(
-    "SELECT s.user_id,l.erasing FROM email_sessions s LEFT JOIN account_lifecycle l ON l.user_id=s.user_id WHERE s.token_hash = ? AND s.expires_at > unixepoch()"
-  ).bind(hash).first();
+  const record = await retryD1Read(()=>env.DB.prepare(
+    "SELECT s.user_id,l.erasing,a.display_name,a.country FROM email_sessions s JOIN accounts a ON a.user_id=s.user_id LEFT JOIN account_lifecycle l ON l.user_id=s.user_id WHERE s.token_hash = ? AND s.expires_at > unixepoch()"
+  ).bind(hash).first());
   if(record && !record.erasing && env.FINANCE_DB && await env.FINANCE_DB.prepare("SELECT 1 FROM erased_identities WHERE account_key=?").bind(await accountKey({id:record.user_id})).first()){
     await env.DB.prepare("UPDATE account_lifecycle SET erasing=unixepoch(),next_review=0 WHERE user_id=?").bind(record.user_id).run();
     record.erasing=1;
   }
-  return {id:record?.user_id || null,email:null,sessionHash:hash,erasing:Boolean(record?.erasing)};
+  return {id:record?.user_id || null,email:null,sessionHash:hash,erasing:Boolean(record?.erasing),
+    profile:record && {display_name:record.display_name,country:record.country}};
 }
 
 function emailPage(req, env, mode, next, message = "", status = 200, fields = new URLSearchParams()) {
@@ -119,7 +129,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
   const settings = register ? `
     <label for="display-name">Display name</label>
     <input id="display-name" name="display_name" value="${escapeHtml((fields.get("display_name") || "").slice(0,80))}" autocomplete="nickname" minlength="2" maxlength="80" required>
-    <label for="country">Country for job search and pricing</label><select id="country" name="country" required><option value="" disabled${selectedCountry?"":" selected"}>Select your country or territory</option>${Object.entries(countryNames)
+    <label for="country">Country for job search and pricing</label><select id="country" name="country" required><option value="" disabled${selectedCountry?"":" selected"}>Select your country or territory</option>${Object.entries(countryNames).filter(([id])=>Prepaid.launchCountry(id,env.LAUNCH_COUNTRIES))
       .map(([id,label]) => `<option value="${id}"${selectedCountry===id?" selected":""}>${escapeHtml(label)}</option>`).join("")}</select>
     <p class="detail">This sets your billing country for future purchases. You can search for jobs in other countries.</p>` : "";
   const page = welcome(`<h2>${title}</h2>
@@ -162,7 +172,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
       window.addEventListener("pageshow",()=>{submit.disabled=false;submit.textContent=initial;form.removeAttribute("aria-busy");password.type="password";toggle.textContent="Show password";feedback();});
     })();
     </script>
-    ${register ? "" : '<p><a href="/forgot-password">Forgot your password?</a></p>'}
+    ${register ? "" : '<p><a href="/forgot-password'+escapeHtml(query)+'">Forgot your password?</a></p>'}
     <p><a href="/support">Contact support</a> · <a href="/privacy" lang="de">Datenschutz</a> · <a href="/privacy?lang=en">Privacy notice</a></p>
     <div class="switch">${register ? "Already have an account?" : "New to One Platform?"} <a href="/${register ? "login" : "register"}${escapeHtml(query)}">${register ? "Log in" : "Create an account"}</a></div>`,status);
   page.headers.set("Content-Security-Policy","default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
@@ -183,6 +193,7 @@ function recoveryForm(req,title,detail,action,inputs,button,{status=200,message=
   const page=welcome(`<h2>${title}</h2><p class="detail">${detail}</p>
     ${message?'<p class="error" role="alert">'+escapeHtml(message)+'</p>':""}
     <form method="post" action="${action}"><input type="hidden" name="auth_form" value="${csrf}">
+      <input type="hidden" name="next" value="${escapeHtml(next)}">
       ${inputs}<div class="actions"><button type="submit" class="primary">${button}</button></div>
     </form><p><a href="${escapeHtml(login)}">Log in</a></p>`,status);
   page.headers.set("Referrer-Policy","same-origin");
@@ -230,6 +241,20 @@ function newPasswordPage(req,message="",status=200){
     "Save new password",{status,message});
 }
 
+// Carry a tool or plan choice through same-browser recovery. Never include a
+// project, job query, account identifier or order number in the reset email.
+function recoveryDestination(value,origin){
+  const safe=safeSearchPath(value,origin);
+  if(!safe)return "";
+  const target=new URL(safe,origin);
+  for(const key of [...target.searchParams.keys()]){
+    if(!["market","months","days","template","extend"].includes(key) ||
+       !/^[a-zA-Z0-9_-]{1,24}$/.test(target.searchParams.get(key)))target.searchParams.delete(key);
+    else target.searchParams.set(key,target.searchParams.get(key));
+  }
+  return target.pathname+target.search;
+}
+
 async function passwordRecovery(req,env,url){
   const provider=emailAuthProvider(env);
   if(!provider)return welcome('<h2>Password reset is unavailable</h2><p>Please try again later or <a href="/support">contact support</a>.</p>',503);
@@ -238,7 +263,7 @@ async function passwordRecovery(req,env,url){
   const validCode=value=>typeof value==="string" && /^[A-Za-z0-9_-]{16,160}$/.test(value);
   const expired=()=>passwordRequestPage(req,"",false,"","This reset link is invalid or has expired. Request a new one and open the latest email.",410);
   if(req.method==="GET"){
-    if(requestLink)return passwordRequestPage(req);
+    if(requestLink)return passwordRequestPage(req,"",false,recoveryDestination(url.searchParams.get("next"),url.origin));
     if(url.searchParams.has("code")){
       const code=url.searchParams.get("code");
       if(!validCode(code) || (!provider.finishPasswordReset && !/^[a-f0-9]{64}$/.test(verifier)))return expired();
@@ -255,8 +280,10 @@ async function passwordRecovery(req,env,url){
   if(!/^[a-f0-9]{64}$/.test(csrf) || fields.get("auth_form")!==csrf)return json({error:"Reload the form and try again."},403);
   if(requestLink){
     const email=(fields.get("email")||"").trim().toLowerCase();
-    if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return passwordRequestPage(req,"",false,"","Enter a valid email address.",400);
-    const sent=welcome('<h2>Check your email</h2><p class="detail">If this email has an account, you’ll receive a password reset link. Open the latest link in this browser.</p><p><a href="/login">Back to login</a></p>');
+    const next=recoveryDestination(fields.get("next"),url.origin);
+    if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return passwordRequestPage(req,"",false,next,"Enter a valid email address.",400);
+    const login=next?"/login?"+new URLSearchParams({next}):"/login";
+    const sent=welcome('<h2>Check your email</h2><p class="detail">If this email has an account, you’ll receive a password reset link. Open the latest link in this browser.</p><p><a href="'+escapeHtml(login)+'">Back to login</a></p>');
     let status;
     if(provider.beginPasswordReset){
       status=await provider.beginPasswordReset(email,(token,country,id)=>{
@@ -274,9 +301,9 @@ async function passwordRecovery(req,env,url){
       status=result.status;
       if(result.ok)attachCookie(sent,sessionCookie(RESET_VERIFIER_COOKIE,secret,1800));
     }
-    if(status===429)return passwordRequestPage(req,email,false,"","Too many requests. Try again shortly.",429);
-    if(status<200 || status>=300)return passwordRequestPage(req,email,false,"","We couldn’t send the reset email. Please try again.",503);
-    return sent;
+    if(status===429)return passwordRequestPage(req,email,false,next,"Too many requests. Try again shortly.",429);
+    if(status<200 || status>=300)return passwordRequestPage(req,email,false,next,"We couldn’t send the reset email. Please try again.",503);
+    return attachCookie(sent,sessionCookie(RESET_DESTINATION,new URLSearchParams({next}).toString(),next?1800:0));
   }
   const code=readCookie(req,RESET_CODE_COOKIE),password=fields.get("password")||"";
   if(!validCode(code))return expired();
@@ -291,7 +318,10 @@ async function passwordRecovery(req,env,url){
     if(!updated.ok)return passwordRequestPage(req,"",false,"","Your password could not be changed. Request a new link and choose a different password.",updated.status>=500?503:400);
     await env.DB.prepare("DELETE FROM email_sessions WHERE user_id=?").bind("email:"+grant.data.user.id).run();
   }
-  const success=welcome('<h2>Your password has been reset</h2><p><a class="primary" href="/login">Log in with your new password</a></p>');
+  const next=recoveryDestination(new URLSearchParams(readCookie(req,RESET_DESTINATION)).get("next"),url.origin);
+  const login=next?"/login?"+new URLSearchParams({next}):"/login";
+  const success=welcome('<h2>Your password has been reset</h2><p><a class="primary" href="'+escapeHtml(login)+'">Log in with your new password</a></p>');
+  attachCookie(success,sessionCookie(RESET_DESTINATION,"",0));
   return attachCookie(success,sessionCookie(RESET_CODE_COOKIE,"",0));
 }
 
@@ -314,7 +344,7 @@ function signupCodePage(req,next,message="",status=200,resent=false){
       <form method="post" action="/verify-email">
         <input type="hidden" name="auth_form" value="${csrf}"><input type="hidden" name="next" value="${escapeHtml(next)}">
         <button type="submit" name="intent" value="resend">Send a fresh code</button></form>`}
-    <p><a href="${escapeHtml(again)}">Register again for a new code</a> · <a href="/login">Log in</a></p>`,status);
+    <p><a href="${escapeHtml(again)}">Register again for a new code</a> · <a href="${escapeHtml(again.replace("/register","/login"))}">Log in</a></p>`,status);
   page.headers.set("Referrer-Policy","same-origin");
   return attachCookie(page,sessionCookie(FORM_COOKIE,csrf,signupVerificationMinutes*60));
 }
@@ -440,8 +470,8 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
     const name = (fields.get("display_name") || "").trim();
     const country = fields.get("country");
     if (name.length < 2 || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name) ||
-        !Object.hasOwn(countryNames,country)) {
-      return emailPage(req,env,mode,next,"Enter a display name and choose a country.",400,fields);
+        !Prepaid.launchCountry(country,env.LAUNCH_COUNTRIES)) {
+      return emailPage(req,env,mode,next,"Enter a display name and choose a listed country.",400,fields);
     }
     if(provider.beginRegistration){
       const result=await provider.beginRegistration(email,password,name,country,(code,id)=>sendSignupCode(env,email,country,code,id));
@@ -466,7 +496,10 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
       return emailPage(req,env,mode,next,"We couldn’t register with those details. Check your email and password.",400,fields);
     }
     if(!Array.isArray(identity?.identities) && await env.DB.prepare("SELECT 1 FROM account_contacts WHERE user_id LIKE 'email:%' AND email=? COLLATE NOCASE LIMIT 1").bind(email).first())return passwordRequestPage(req,email,true,next);
-    return checkEmailPage(next);
+    const sent=checkEmailPage(next);
+    if(signupTools.has(next))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,next,signupVerificationMinutes*60));
+    if(readCookie(req,SIGNUP_TOOL))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,"",0));
+    return sent;
   }
   const result = await emailAuthRequest(provider,"token?grant_type=password",{email,password});
   if (result.status === 429) return emailPage(req,env,mode,next,"Too many attempts. Try again shortly.",429,fields);

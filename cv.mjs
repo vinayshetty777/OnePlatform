@@ -1,3 +1,4 @@
+import {draftFetch} from "/cv-assets/draft-client.mjs";
 import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {bindLanguagePicker} from "./document-language.mjs";
 import {extractCvDocument} from "/cv-assets/studio-ui.js";
@@ -362,7 +363,7 @@ method.onchange = () => {
   get("output-language-field").hidden = !ai;
   get("consent").required = ai;
   get("method-note").textContent = ai
-    ? "Uses the configured model to rewrite your résumé. Hosted AI uses your drafting subscription."
+    ? "Use AI to rewrite your résumé with your drafting subscription."
     : "Move relevant bullets up within each group while keeping your wording.";
 };
 get("tailor-form").onsubmit = async event => {
@@ -376,7 +377,7 @@ get("tailor-form").onsubmit = async event => {
   try {
     if (method.value === "ai") {
       status.textContent = "Tailoring your résumé…";
-      const response = await fetch("/api/draft",{
+      const response = await draftFetch("/api/draft",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({profile,job:description,kind:"resume",template:selectedTemplate,
           language:outputLanguage.read(),pages:Number(pageTarget.value),keywords:postingTerms(description).map(term => term.label)}),

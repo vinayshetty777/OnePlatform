@@ -1,23 +1,27 @@
+import {draftFetch,workspaceFetch} from "/cv-assets/draft-client.mjs";
 import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {detectLanguage,marketDocumentDefaults} from "/cv-assets/global-language.mjs";
 import {bindLanguagePicker} from "./document-language.mjs";
 import {certificateUrl,supportedIssuer,readCertificateImage} from "./certificate-images.mjs";
 import {takeAtsInput} from "/cv-assets/ats-handoff.js";
 import {projectPosting} from "./posting-context.mjs";
-import {enhanceDocument,createAtsReviewer,atsTargetRewrites,atsKeywordRewrites,sectionJobContext,sectionUnits,sectionBatches,sectionGuidance,reviewSectionEdits,spellingTermsFor,rules as sectionRules} from "/cv-assets/section-agent.js";
+import {enhanceDocument,summaryEvidence,createAtsReviewer,atsTargetRewrites,atsKeywordRewrites,sectionJobContext,sectionUnits,sectionBatches,reviewSectionEdits,rules as sectionRules} from "/cv-assets/section-agent.js";
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
 import {headerLinksEditor} from "/cv-assets/studio-ui.js";
 import {downloadDocumentPdf,requireProExport} from "/cv-assets/document-download.mjs";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
-  SECTION_TYPES, RESUME_TEMPLATES, RESUME_FONTS, COMPETENCY_FORMATS, emptyResume, migrateResume, newItem, newSection, sectionHeadingKey, importLines, detectDomain,
+  SECTION_TYPES, RESUME_TEMPLATES, RESUME_FONTS, COMPETENCY_FORMATS, emptyResume, migrateResume, newItem, newSection, sectionHeadingKey, importLines, detectDomain, documentJobTitle,
   renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, rankKeywordLines, decodeCvEntities,
-  CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, postingTitle, keywordCoverage, originalCase, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, restoreSelectedAtsTerms, placeAutomaticKeywords, assignedKeywordLines, expandAtsTerm, planAtsTarget, atsTargetDistance, rememberAtsWording, atsMissingEvidence, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
+  CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, keywordCoverage, originalCase, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, restoreSelectedAtsTerms, placeAutomaticKeywords, assignedKeywordLines, expandAtsTerm, planAtsTarget, atsTargetDistance, rememberAtsWording, atsMissingEvidence, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
 import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, fitToPages, applyPrintSize, extractCvDocument} from "/cv-assets/studio-ui.js";
 
 const $ = id => document.getElementById(id);
 const enhanceMode = location.pathname.replace(/\/+$/, "").toLowerCase() === "/enhance-cv";
+let guide;
+const guideModule = enhanceMode ? null : import("/cv-assets/resume-guide.js");
+if (!enhanceMode) document.head.append(h("link",{rel:"stylesheet",href:"/cv-assets/resume-guide.css"}));
 const defaultSource = enhanceMode ? "cv" : "current";
 $("build-source").value=defaultSource;
 // Reopening a saved project restores its inputs and selected editor tab asynchronously.
@@ -99,36 +103,56 @@ function displayExample() {
   const own = !$("resume-example").hidden && $("cv-text").value.trim().length >= 80 && $("build-source").value === "cv" && imported;
   const source = own ? imported.get() : exampleResume;
   $("resume-example").querySelector("summary").textContent = own ? "Your CV in this template" : "Sample résumé";
-  $("example-sheet").innerHTML = renderResumeHtml({...source,template:$("example-layout").value,settings:{...source.settings,font:resume.settings.font,
-    competencyFormat:resume.settings.competencyFormat,...(own && uploadPortrait!==undefined?{portrait:uploadPortrait}:{})}});
+  const active=stagedImport || resume;
+  const template=$("example-layout").value;
+  const settings=layoutSettings({...active.settings},active.template,template);
+  if(!own)delete settings.portrait;
+  $("example-sheet").innerHTML = renderResumeHtml({...source,template,settings});
 }
 // The gallery, sample and build form all select the layout of the same draft.
+const layoutNameFor=id=>RESUME_TEMPLATES.find(t=>t.id===id)?.name;
+function layoutSettings(settings,from,to){
+  if(FORMAT_TEMPLATES.has(from)===FORMAT_TEMPLATES.has(to))return settings;
+  const format=FORMAT_TEMPLATES.has(to);
+  return {...settings,size:settings.sizeSelected?settings.size:format?9.6:10.5,
+    leading:settings.leadingSelected?settings.leading:format?1.3:1.35};
+}
 function syncLayoutControls() {
-  $("example-layout").value = resume.template;
-  $("build-layout").value = resume.layoutChoice || "auto";
-  $("view-layout").textContent = "Choose template · " + (resume.layoutChoice && resume.layoutChoice !== "auto" ? RESUME_TEMPLATES.find(t => t.id === resume.template)?.name : "Automatic");
-  const portrait=uploadPortrait ?? resume.settings.portrait;
+  const active=stagedImport || resume;
+  const choice=active.layoutChoice || "auto";
+  $("example-layout").value = active.template;
+  $("build-layout").value = choice;
+  $("view-layout").textContent = "Choose template · " + (choice==="auto" ? "Automatic" : layoutNameFor(active.template));
+  $("preview-layout").textContent = "Template · "+layoutNameFor(active.template);
+  if($("built-template"))$("built-template").textContent=layoutNameFor(resume.template);
+  const portrait=uploadPortrait ?? active.settings.portrait;
   showPortraitThumbnail($("photo-thumb"),portrait);
-  $("portrait-shape").value = resume.settings.portraitShape || (resume.template === "studio" ? "round" : "square");
-  $("portrait-side").value = resume.settings.portraitSide || "left";
+  $("portrait-shape").value = active.settings.portraitShape || (active.template === "studio" ? "round" : "square");
+  $("portrait-side").value = active.settings.portraitSide || "left";
   $("remove-portrait").disabled = !portrait;
   displayExample();
+  guide?.sync();
 }
 
 function selectLayout(choice) {
+  // A new upload can sit over an open saved project. Change only the upload
+  // until Build creates its own project, and keep the import mapping pristine.
+  if(stagedImport){
+    stageCv(imported.get(),choice);
+    syncLayoutControls();
+    return;
+  }
   resume.layoutChoice = choice;
   if (choice !== "auto") {
-    const format = FORMAT_TEMPLATES.has(choice);
-    if (format !== FORMAT_TEMPLATES.has(resume.template)) {
-      resume.settings.size = format ? 9.6 : 10.5;
-      resume.settings.leading = format ? 1.3 : 1.35;
+    const settings=layoutSettings(resume.settings,resume.template,choice);
+    if(settings!==resume.settings){
+      resume.settings=settings;
       bindStyle();
     }
     resume.template = choice;
   }
   syncLayoutControls();
-
-  refresh();
+  refreshStyle();
 }
 
 function h(tag, props = {}, ...children) {
@@ -155,7 +179,12 @@ const button = (label, onClick, className = "ghost", extra = {}) =>
   h("button", {type: "button", class: className, onclick: onClick, ...extra}, label);
 const handle = title => h("span", {class: "handle", title: title + " (drag to reorder)", "aria-hidden": "true"}, "⋮⋮");
 
-imported = importReview({$,h,button,input,area,onChange:()=>{displayExample();showDetectedTitle();}});
+imported = importReview({$,h,button,input,area,onChange:()=>{
+  if(stagedImport && $("build-source").value==="cv"){
+    stageCv(imported.get());
+  }
+  displayExample();showDetectedTitle();
+}});
 function markEntries(doc) {
   for (const section of doc.sections) for (const item of section.items || []) item.reviewId ||= crypto.randomUUID();
   return doc;
@@ -317,10 +346,49 @@ function refresh({structure = false} = {}) {
 const isBlank = doc => !(doc.summary || Object.values(doc.personal).some(Boolean) ||
   doc.sections.some(section => section.text?.trim() || section.items?.length));
 let stagedImport=null;
+function applyStyleChoices(target,source){
+  for(const key of ["font","accent","accentSelected","sizeSelected","leadingSelected","competencyFormat",
+    "portraitSide","portraitShape","certificatePlacement"]){
+    if(source[key]!==undefined)target[key]=source[key];
+  }
+  for(const key of ["size","leading","paper"]){
+    if(source[key+"Selected"]){target[key]=source[key];target[key+"Selected"]=true;}
+  }
+  return target;
+}
+function copyCertificateChoices(from,to){
+  const certs=doc=>doc.sections.filter(s=>s.type==="certifications").flatMap(s=>s.items || []);
+  const identity=i=>JSON.stringify([i.name,i.issuer,i.date]);
+  const badges=new Map(certs(from).filter(i=>i.badge?.image).map(i=>[identity(i),i.badge]));
+  for(const item of certs(to)){
+    const badge=badges.get(identity(item));
+    if(badge)item.badge={...badge};
+  }
+}
+function stageCv(source,choice=$("build-layout").value){
+  const template=choice==="auto"?source.template:choice;
+  const active=stagedImport || resume;
+  const settings=applyStyleChoices({...source.settings,portrait:uploadPortrait ?? source.settings.portrait},active.settings);
+  if(Number($("build-pages").value))settings.pages=Number($("build-pages").value);
+  const next={...structuredClone(source),template,layoutChoice:choice,settings:layoutSettings(settings,source.template,template)};
+  if(stagedImport)copyCertificateChoices(stagedImport,next);
+  stagedImport=next;
+  bindStyle();renderCertificates();
+  $("preview-layout").textContent="Template · "+layoutNameFor(template);
+  renderPreview();
+}
+// A replacement upload is previewed before the next build. Its name, paper
+// and content must travel together, even when a prior project is still open.
+const previewDocument=()=>stagedImport || visibleResume();
 function renderPreview() {
   if(keywordPreview && (stagedImport || !keywordPreview.stillCurrent()))clearKeywordPreview();
   const doc=visibleResume();
-  if(stagedImport){$("sheet").innerHTML=renderResumeHtml(stagedImport);$("sheet").classList.remove("sample-sheet");return;}
+  if(stagedImport){
+    $("sheet").className="sheet"+(stagedImport.settings.paper==="letter"?" letter":"");
+    $("sheet").innerHTML=renderResumeHtml(stagedImport);
+    $("page-meta").textContent="Uploaded CV · "+layoutNameFor(stagedImport.template);
+    return;
+  }
   updateLanguageAction();
   const sheet = $("sheet");
   const paper = doc.settings.paper === "letter" ? "letter" : "a4";
@@ -329,20 +397,24 @@ function renderPreview() {
     sheet.innerHTML = renderResumeHtml({...exampleResume, template: doc.template, settings: {...doc.settings}});
     measured = 1;
     $("page-meta").textContent = "This is a sample résumé in the " + (RESUME_TEMPLATES.find(t => t.id === doc.template)?.name || "selected") +
-      " template. Type your details on the left, or build from your CV, and your résumé replaces it.";
+      (enhanceMode ? " template. Type your details on the left, or build from your CV, and your résumé replaces it."
+        : " template. Your details will replace the sample as you type.");
     applyPrintSize(paper);
     $("print").disabled = true;
     return;
   }
-  const target = doc.settings.pages === 1 ? 1 : 2;
+  const target = [1,2,3].includes(doc.settings.pages)?doc.settings.pages:2;
   sheet.className = "sheet" + (paper === "letter" ? " letter" : "");
   // A 2-page resume should fill at least 1.5 pages; a 1-page resume most of its page.
   const fit = fitToPages({sheet, paper, target, settings: doc.settings, minPages: target === 2 ? 1.5 : 0.8,
     render: overrides => renderResumeHtml(doc, overrides)});
-  sheet.innerHTML = renderResumeHtml(doc, {size: fit.size, leading: fit.leading});
+  if($("size").options[0].value==="auto")$("size").options[0].textContent="Auto · "+fit.size+" pt";
+  if($("leading").options[0].value==="auto")$("leading").options[0].textContent="Auto · "+fit.leading;
+  // fitToPages has placed complete entries into the available first-page space.
   if(keywordPreview)keywordPreview.fit=fit;
   else measured = fit.pages;
-  const pageName = target === 1 ? "1 page" : "2 pages";
+  if($("built-pages"))$("built-pages").textContent=fit.pages+(fit.pages===1?" page":" pages");
+  const pageName = target+(target===1?" page":" pages");
   const paperName = paper === "letter" ? "US Letter" : "A4";
   const reduced = fit.size < Number(doc.settings.size) || fit.leading < Number(doc.settings.leading);
   if (fit.fits) {
@@ -352,7 +424,9 @@ function renderPreview() {
       : ".";
     const short = target === 2 && fit.fill < 1.2
       ? " There is room for more detail. Add a project outcome or an example from your work to use the space." : "";
-    $("page-meta").textContent = "Fits " + pageName + " on " + paperName + filled + note + short;
+    $("page-meta").textContent = enhanceMode
+      ? "Fits " + pageName + " on " + paperName + filled + note + short
+      : paperName+" · "+fit.pages+(fit.pages===1?" page":" pages")+(reduced?" · Text adjusted to "+fit.size+" pt":"");
   } else {
     const linePx = fit.size * fit.leading * 96 / 72;
     const lines = Math.ceil((fit.height - fit.limit * target) / linePx);
@@ -380,12 +454,8 @@ function samplePortrait() {
 const placeholderPortrait=samplePortrait();
 let previewId, previewSource;
 function previewDoc(id) {
-  const settings = {...resume.settings};
-  if(previewSource!==resume && previewSource!==exampleResume && uploadPortrait!==undefined)settings.portrait=uploadPortrait;
-  if (FORMAT_TEMPLATES.has(id) !== FORMAT_TEMPLATES.has(resume.template)) {
-    settings.size = FORMAT_TEMPLATES.has(id) ? 9.6 : 10.5;
-    settings.leading = FORMAT_TEMPLATES.has(id) ? 1.3 : 1.35;
-  }
+  const base=previewSource===exampleResume?resume:previewSource;
+  const settings=layoutSettings({...base.settings},base.template,id);
   if (previewSource === exampleResume && portraitExamples[id] && !settings.portrait) {
     const [side,shape] = portraitExamples[id];
     settings.portrait = placeholderPortrait;
@@ -402,37 +472,37 @@ function compareLayout(id) {
   measure.classList.toggle("letter",doc.settings.paper==="letter");
   const fit=fitToPages({sheet:measure,paper:doc.settings.paper,target,settings:doc.settings,
     render:overrides=>renderResumeHtml(doc,overrides)});
-  $("layout-paper").innerHTML=renderResumeHtml(doc,{size:fit.size,leading:fit.leading});
+  $("layout-paper").innerHTML=measure.innerHTML;
   $("layout-name").textContent=RESUME_TEMPLATES.find(t=>t.id===id).name;
   $("layout-fit").textContent=(previewSource===exampleResume?"Sample résumé":"Your résumé")+
     (fit.fits?" · Fits the ":" · Exceeds the ")+target+"-page target (estimated).";
   for (const card of $("gallery").children) card.setAttribute("aria-pressed",String(card.value===id));
 }
 function renderPicker() {
-  const templates=RESUME_TEMPLATES.filter(t=>$("template-filter").value==="all" || t.portrait);
+  const templates=RESUME_TEMPLATES.filter(t=>$("template-filter").value==="all" || ($("template-filter").value==="ats"?t.ats:t.portrait));
   $("gallery").replaceChildren(...templates.map(t=>{
     const mini=h("span",{class:"layout-mini","aria-hidden":"true",inert:true});
     mini.innerHTML=renderResumeHtml(previewDoc(t.id));
-    return h("button",{type:"button",value:t.id,onclick:()=>compareLayout(t.id)},mini,t.name);
+    return h("button",{type:"button",value:t.id,...(t.ats?{title:t.note}:{}),onclick:()=>compareLayout(t.id)},mini,t.name);
   }));
   compareLayout(templates.some(t=>t.id===previewId)?previewId:templates[0].id);
 }
 function openPicker(selected) {
-  previewSource=!$("resume-example").hidden && $("build-source").value==="cv" && $("cv-text").value.trim().length>=80 ?
-    imported.get() : isBlank(resume)?exampleResume:resume;
-  previewId=typeof selected==="string" ? selected : resume.template;
+  previewSource=stagedImport || (isBlank(resume)?exampleResume:visibleResume());
+  previewId=typeof selected==="string" ? selected : (stagedImport || resume).template;
   $("template-filter").value="all";
   $("layout-dialog").showModal();
   renderPicker();
+  $("gallery").querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
 }
-$("view-layout").onclick=$("style-picker").onclick=openPicker;
+$("view-layout").onclick=$("style-picker").onclick=$("preview-layout").onclick=openPicker;
 $("template-filter").onchange=renderPicker;
 $("use-layout").onclick=()=>{selectLayout(previewId);$("layout-dialog").close();};
 $("auto-layout").onclick=()=>{selectLayout("auto");$("layout-dialog").close();};
 $("close-layout").onclick=()=>$("layout-dialog").close();
-$("portrait-shape").onchange = e => {resume.settings.portraitShape=e.target.value;refresh();};
-$("portrait-side").onchange = e => {resume.settings.portraitSide=e.target.value;refresh();};
-$("remove-portrait").onclick = () => {uploadPortrait="";delete resume.settings.portrait;displayExample();$("portrait-file").value="";syncLayoutControls();refresh();};
+$("portrait-shape").onchange = e => {styleDocument().settings.portraitShape=e.target.value;refreshStyle();};
+$("portrait-side").onchange = e => {styleDocument().settings.portraitSide=e.target.value;refreshStyle();};
+$("remove-portrait").onclick = () => {uploadPortrait="";delete styleDocument().settings.portrait;displayExample();$("portrait-file").value="";syncLayoutControls();refreshStyle();};
 $("portrait-file").onchange = async e => {
   const file=e.target.files[0];
   if (!file) return;
@@ -444,31 +514,62 @@ $("portrait-file").onchange = async e => {
     canvas.width=canvas.height=144;
     canvas.getContext("2d").drawImage(bitmap,(bitmap.width-crop)/2,(bitmap.height-crop)/2,crop,crop,0,0,144,144);
     bitmap.close();
-    resume.settings.portrait=canvas.toDataURL("image/jpeg",0.76);
-    uploadPortrait=resume.settings.portrait;displayExample();
-    syncLayoutControls();refresh();
+    styleDocument().settings.portrait=canvas.toDataURL("image/jpeg",0.76);
+    uploadPortrait=styleDocument().settings.portrait;displayExample();
+    syncLayoutControls();refreshStyle();
     $("portrait-status").textContent="Photo added.";
   } catch(error) { $("portrait-status").textContent=error.message || "Choose another photo."; }
 };
+function styleDocument(){return stagedImport || resume;}
+function refreshStyle(){
+  displayExample();
+  if(stagedImport){renderPreview();return;}
+  // A picker can return focus to a text field. A style change must not
+  // enter the typing debounce or leave the next download one edit behind.
+  saver(resume);
+  runRefresh();
+}
 function bindStyle() {
-  const font = $("resume-font");
-  if (font.options.length === 1) for (const face of RESUME_FONTS) font.add(new Option(face,face));
-  font.value = resume.settings.font || "";
-  font.onchange = () => { resume.settings.font = font.value; displayExample(); refresh(); };
-  $("accent").value = resume.settings.accent;
-  $("paper").value = resume.settings.paper;
-  $("size").value = String(resume.settings.size);
-  $("leading").value = String(resume.settings.leading);
-  $("accent").oninput = e => { resume.settings.accent = e.target.value; refresh(); };
-  $("paper").onchange = e => { resume.settings.paper = e.target.value; resume.settings.paperSelected=true; refresh(); };
-  $("size").onchange = e => { resume.settings.size = Number(e.target.value); refresh(); };
-  $("leading").onchange = e => { resume.settings.leading = Number(e.target.value); refresh(); };
-  $("pages").value = String(resume.settings.pages === 1 ? 1 : 2);
-  $("pages").onchange = e => {
-    resume.settings.pages = Number(e.target.value);
-    $("build-pages").value = e.target.value;
-    delete resume.pageBreakBefore;
-    refresh();
+  const settings=styleDocument().settings;
+  const font=$("resume-font");
+  if(font.options.length===1)for(const face of RESUME_FONTS)font.add(new Option(face,face));
+  font.value=settings.font || "";
+  font.onchange=()=>{styleDocument().settings.font=font.value;refreshStyle();};
+  $("accent").value=settings.accent;
+  $("paper").value=settings.paper;
+  for(const key of ["size","leading"]){
+    const select=$(key);
+    if(select.options[0].value!=="auto")select.prepend(new Option("Auto","auto"));
+    select.value=settings[key+"Selected"]?String(settings[key]):"auto";
+    select.onchange=()=>{
+      const active=styleDocument(),format=FORMAT_TEMPLATES.has(active.template);
+      const automatic=select.value==="auto";
+      active.settings[key+"Selected"]=!automatic;
+      active.settings[key]=automatic?(key==="size"?(format?9.6:10.5):(format?1.3:1.35)):Number(select.value);
+      refreshStyle();
+    };
+  }
+  $("accent").oninput=e=>{
+    Object.assign(styleDocument().settings,{accent:e.target.value,accentSelected:true});
+    refreshStyle();
+  };
+  $("paper").onchange=e=>{
+    Object.assign(styleDocument().settings,{paper:e.target.value,paperSelected:true});
+    refreshStyle();
+  };
+  const pages=$("pages"),build=$("build-pages");
+  if(!build.querySelector('[value="3"]').hidden && !pages.querySelector('[value="3"]'))pages.add(new Option("Up to 3 pages","3"));
+  pages.value=String(settings.pages || 2);
+  pages.onchange=()=>{build.value=pages.value;build.onchange();};
+  build.onchange=()=>{
+    const active=styleDocument();
+    active.lengthChoice=build.value;
+    if(build.value!=="auto"){
+      active.settings.pages=Number(build.value);
+      pages.value=build.value;
+      if(build.value!=="2")delete active.pageBreakBefore;
+    }
+    refreshStyle();
   };
 }
 
@@ -482,24 +583,26 @@ const personalFields = [
 // Keep field locations in the editor. The model can only refer to a numbered line.
 function sectionSnapshot(type,section,focus,entry,onlyField){
   const items=type==="summary"?[resume]:type==="headline"?[resume.personal]:section.items || [section];
-  const language=resume.language || resume.sourceLanguage;
+  const language=resume.language || resume.sourceLanguage || detectLanguage(resumeText(resume)) || "";
   const refs=sectionUnits(type,items,language).filter(row=>(!entry || row.item===entry) && (!onlyField || row.field===onlyField));
   const units=refs.map(({field,source,context,experienceStyle,roleTense},id)=>({id,field,source,context,experienceStyle,roleTense}));
   const layout=RESUME_TEMPLATES.find(t=>t.id===resume.template);
   const placement=resume.template==="sidebar" && ["skills","languages","certifications"].includes(type)?"side column":"main column";
-  const payload={kind:"section",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
-    alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),job:sectionJobContext(jobText()),focus,language,spellingTerms:spellingTermsFor(resume),
-    documentContext:[resume.personal.headline,...resume.sections.filter(s=>s.visible!==false).map(s=>s.title)].filter(Boolean).join(" | ").slice(0,800),units};
+  // A manual wording request uses only this section. Never use an unrelated
+  // saved posting or another section as evidence for a new claim.
+  const payload={kind:"section",purpose:"wording",type,heading:section?.title || (type==="summary"?"Summary":"Headline"),
+    alignment:[layout?.name,layout?.note,placement].filter(Boolean).join(" · "),
+    job:focus==="relevance"?sectionJobContext(jobText()):"",focus,language,units};
   return {refs,payload};
 }
 async function getSectionChanges(initial,stillCurrent,status){
-  const {type}=initial.payload;
+  const {focus}=initial.payload;
   const edits=[],outcomes=new Set();
   let copyEdits=0,unavailable=false;
   const rows=initial.payload.units.filter(u=>u.source.length<=16000);
   const skipped=rows.length!==initial.refs.length?" Split paragraphs longer than 16,000 characters to review those too.":"";
   for(const batch of sectionBatches(rows)){
-    status.textContent="Reviewing lines "+(batch[0].id+1)+"–"+(batch.at(-1).id+1)+" of "+initial.refs.length+"…";
+    status.textContent="AI is reviewing lines "+(batch[0].id+1)+"–"+(batch.at(-1).id+1)+" of "+initial.refs.length+"…";
     const input={...initial.payload,units:batch.map((unit,id)=>({...unit,id}))};
     let result;
     try {result=await askAi(input);}
@@ -520,11 +623,12 @@ async function getSectionChanges(initial,stillCurrent,status){
     unavailable ||= result.unavailable===true;
   }
   if(!edits.length){
-    const reason=unavailable?"AI was unavailable.":outcomes.has("unverified")?"The proposed rewrites could not be verified against this section.":outcomes.has("formatted")?"The entries already follow a consistent format.":rows.length?"No wording changes improved this section.":"";
-    const detail=initial.refs.length?reason:"Add some content first.";
-    const next=rows.length && !unavailable && !outcomes.has("formatted") && !outcomes.has("unverified")
-      ? "Try another editing goal, or add a detail to the line you want to expand." : sectionGuidance[type];
-    return {edits,message:[detail,next,skipped.trim()].filter(Boolean).join(" ")};
+    const message=!rows.length?(skipped.trim() || "Enter the text you want to rewrite."):
+      unavailable?"AI didn’t finish. Try Enhance again.":
+      outcomes.has("formatted")?"The entries already follow a consistent format.":
+      focus==="concision"?"No shorter version kept all the facts. Try Clarify for another phrasing.":
+      "No equivalent rewrite passed review. Try Enhance again for a different version.";
+    return {edits,message};
   }
   const note=(unavailable?"AI was unavailable for part of this review. ":"")+
     (copyEdits?"Includes wording or formatting cleaned up directly from your text. ":"")+skipped.trim();
@@ -546,11 +650,46 @@ function sectionEditor(type,section=null){
   const status=h("p",{class:"status",role:"status"}),review=h("div",{class:"section-proposals"});
   const intent=h("select",{"aria-label":"Editing goal"},
     ...[["auto","Choose for me"],["concision","Shorten"],["clarity","Clarify"],["relevance","Match the posting"]].map(([value,label])=>h("option",{value},label)));
+  const fieldHelp={
+    headline:"Enter a headline above. AI can polish the title while keeping your role and seniority.",
+    summary:"Write a rough summary below, or use Write with AI to draft one from your résumé.",
+    experience:"Add a position and write what you did in Achievements. A rough sentence is enough.",
+    projects:"Add a project description or a highlight to rewrite.",
+    education:"Enter coursework, research or an achievement in Details.",
+    skills:"Enter your skills above. AI can tidy the formatting while keeping the same skills.",
+    certifications:"Add a certification name. AI can tidy the formatting while preserving the credential.",
+    languages:"Add a language and level. AI can tidy the formatting while preserving the level."
+  }[type] || "Add text to this section first.";
+  const help=h("p",{class:"hint"});
   const snapshot=()=>sectionSnapshot(type,section,intent.value);
+  const posting=area("",value=>{
+    $("job").value=value;
+    $("job").oninput();
+    review.replaceChildren();
+    status.textContent="";
+  },4,{placeholder:"Paste the job description here"});
+  const postingField=h("label",{},"Job description for this résumé",posting);
+  function showGoal(){
+    if(intent.value!=="relevance"){postingField.remove();return;}
+    posting.value=jobText();
+    generate.before(postingField);
+  }
+  intent.addEventListener("change",()=>{
+    review.replaceChildren();
+    status.textContent="";
+    showGoal();
+  });
   const generate=button("Enhance "+(type==="headline"?"headline":type==="summary"?"summary":"section"),async()=>{
     const initial=snapshot(),doc=resume;
     review.replaceChildren();
-    generate.disabled=true;
+    showScope(initial);
+    if(!initial.refs.length){status.textContent="Add text before requesting a rewrite.";return;}
+    if(intent.value==="relevance" && !initial.payload.job){
+      status.textContent="Paste the posting above to match its wording.";
+      posting.focus();
+      return;
+    }
+    generate.disabled=intent.disabled=posting.disabled=true;
     const stillCurrent=()=>panel.isConnected && resume===doc && JSON.stringify(snapshot().payload)===JSON.stringify(initial.payload);
     try{
       const changes=await getSectionChanges(initial,stillCurrent,status),{edits}=changes;
@@ -565,11 +704,20 @@ function sectionEditor(type,section=null){
         applySectionChanges(initial,changes);
       },"solid"),button("Discard",()=>{review.replaceChildren();status.textContent="Original wording kept."; }));
       status.textContent=((edits.length===1?"1 change is":edits.length+" changes are")+" ready to apply. "+changes.note).trim();
-    }catch(error){status.textContent=error.message;}finally{generate.disabled=false;}
+    }catch(error){status.textContent=error.message;}finally{generate.disabled=intent.disabled=posting.disabled=false;}
   });
   const limits=Object.entries(sectionRules[type]).map(([field,[n]])=>field+" around "+n+" words or fewer").join(", ");
-  panel.append(h("label",{},"Editing goal ",intent),generate,h("details",{},h("summary",{},"Length targets"),h("small",{class:"hint"},limits+". Longer source lines can use more space to preserve their facts.")),status,review);
-  return h("details",{class:"editor-assistant"},h("summary",{},"AI wording suggestions"),panel);
+  panel.append(help,h("label",{},"Editing goal ",intent),generate,h("details",{},h("summary",{},"Length targets"),h("small",{class:"hint"},limits+". Longer source lines can use more space to preserve their facts.")),status,review);
+  const assistant=h("details",{class:"editor-assistant"},h("summary",{},"AI wording suggestions"),panel);
+  function showScope({refs}){
+    help.textContent=refs.length?"AI will review "+refs.length+(refs.length===1?" line":" lines")+" in this section. You choose whether to apply the changes.":fieldHelp;
+  }
+  assistant.addEventListener("toggle",()=>{
+    if(!assistant.open)return;
+    showScope(snapshot());
+    showGoal();
+  });
+  return assistant;
 }
 function renderPersonal() {
   $("personal").replaceChildren(...personalFields.map(([key, label]) => h("label", {},
@@ -622,15 +770,15 @@ function renderItemFields(section, item) {
 }
 
 function renderCertificates() {
-  const section=resume.sections.find(s=>s.type==="certifications"), items=section?.items || [];
+  const section=styleDocument().sections.find(s=>s.type==="certifications"), items=section?.items || [];
   draw($("certificate-options"),$("certificate-status"),false);
   const inline=$("entry-certificate-options");
   if(inline)draw(inline,$("entry-certificate-status"),true);
   function draw(container,status,inline){
   const place=h("select",{},h("option",{value:"header"},"Top right of first page"),h("option",{value:"footer"},"Bottom right of every page"));
-  const defaultPlace=resume.settings.certificatePlacement || (items.some(i=>i.badge?.image) || !inline?"footer":"header");
+  const defaultPlace=styleDocument().settings.certificatePlacement || (items.some(i=>i.badge?.image) || !inline?"footer":"header");
   place.value=defaultPlace;
-  place.onchange=()=>{resume.settings.certificatePlacement=place.value;renderCertificates();refresh();};
+  place.onchange=()=>{styleDocument().settings.certificatePlacement=place.value;renderCertificates();refreshStyle();};
   const choices=items.filter(item=>item.name.trim()).map(item=>{
     const show=h("input",{type:"checkbox",checked:item.badge?.shown===true});
     const file=h("input",{type:"file",accept:"image/png,image/jpeg,image/webp"});
@@ -638,7 +786,7 @@ function renderCertificates() {
     const link=h("input",{type:"url",placeholder:"https://…",value:item.badge?.url||existingLink||""});
     const thumb=item.badge?.image ? h("img",{src:item.badge.image,alt:"",class:"certificate-thumb"}) : null;
     const load=button("Get image from website",()=>attach(null,inline),"ghost");
-    const live=()=>file.isConnected && resume.sections.includes(section) && section.items.includes(item);
+    const live=()=>file.isConnected && styleDocument().sections.includes(section) && section.items.includes(item);
     async function attach(upload,display) {
       if(file.disabled)return;
       file.disabled=link.disabled=show.disabled=load.disabled=true;
@@ -657,9 +805,9 @@ function renderCertificates() {
         if(!live())return;
         if(!item.badge?.image && items.filter(i=>i.badge?.image).length>=3)throw Error("Remove an attached image before adding a fourth.");
         item.badge={image,url:upload?"":link.value,shown:display || item.badge?.shown===true};
-        resume.settings.certificatePlacement??=place.value;
+        styleDocument().settings.certificatePlacement??=place.value;
         status.textContent=item.badge.shown?"Image added to your résumé.":"Image ready. Select it to show it on your résumé.";
-        renderCertificates();refresh();
+        renderCertificates();refreshStyle();
       }catch(error){if(live())status.textContent=error instanceof TypeError?"The website did not share its image. Upload the image file instead.":error.message;}
       finally{if(live()){file.disabled=link.disabled=show.disabled=load.disabled=false;file.value="";show.checked=item.badge?.shown===true;}}
     }
@@ -670,9 +818,9 @@ function renderCertificates() {
         else {show.checked=false;status.textContent="Upload an image or enter the issuer link for "+item.name+".";link.focus();}
         return;
       }
-      if(item.badge){item.badge.shown=show.checked;renderCertificates();refresh();}
+      if(item.badge){item.badge.shown=show.checked;renderCertificates();refreshStyle();}
     };
-    const remove=item.badge?.image && button("Remove image",()=>{delete item.badge;status.textContent="Image removed.";renderCertificates();refresh();},"ghost");
+    const remove=item.badge?.image && button("Remove image",()=>{delete item.badge;status.textContent="Image removed.";renderCertificates();refreshStyle();},"ghost");
     return h("div",{class:"certificate-choice"},h("label",{class:"certificate-toggle"},show,thumb,item.name),
       h("label",{},"Issuer page or image link",link),load,h("label",{},"Upload image",file),remove);
   });
@@ -940,6 +1088,7 @@ function renderSections() {
     $("add-section").textContent=select.value!=="custom" && resume.sections.some(s=>s.type===select.value) ? "Edit section" : "Add section";
   };
   select.onchange();
+  guide?.sync();
 }
 
 // ---------- Job match ----------
@@ -1034,12 +1183,15 @@ const validTarget = value => /^\d{2,3}$/.test(value) && Number(value)>=50 && Num
 const atsOptions = () => ({sourceCv: sourceCv(), includeAll:true, allowHeadline: $("ats-headline").checked});
 
 // Measures a candidate document in the real layout, so a fix is kept only if the page target still holds.
-function measureDoc(doc) {
+function measureDoc(doc,{forDownload=false}={}) {
   const paper = doc.settings.paper === "letter" ? "letter" : "a4";
   const sheet=h("div",{class:"length-measure sheet"+(paper==="letter"?" letter":""),"aria-hidden":"true"});
   document.body.append(sheet);
   try{
-    return fitToPages({sheet,paper,target:doc.settings.pages,settings:doc.settings,render:overrides=>renderResumeHtml(doc,overrides)});
+    const target=doc.settings.pages;
+    const fit=fitToPages({sheet,paper,target,settings:doc.settings,minPages:forDownload?(target===2?1.5:0.8):0,
+      render:overrides=>renderResumeHtml(doc,overrides)});
+    return forDownload?{...fit,markup:sheet.innerHTML}:fit;
   }finally{sheet.remove();}
 }
 
@@ -1166,10 +1318,21 @@ function renderAtsKeywords(report,job){
       return h("label",{"data-term":term},h("span",{},label),select,detail);
     }));
   }
+  const examples=new Map(),evidence=new Map(report.missing.map(row=>[row.term,row]));
+  for(const term of words){
+    const row=evidence.get(term);
+    if(!row?.excerpt)continue;
+    if(!examples.has(row.excerpt))examples.set(row.excerpt,[]);
+    examples.get(row.excerpt).push(originalCase(term,job));
+  }
+  $("ats-keyword-evidence").hidden=!examples.size;
+  $("ats-keyword-lines").replaceChildren(...Array.from(examples,([excerpt,terms])=>
+    h("p",{},h("strong",{},terms.join(" · ")),h("span",{},excerpt))));
   const chips=words.map(term=>[term,button(originalCase(term,job),()=>{
     if(selected.has(term))selected.delete(term);else selected.set(term,"");
     updateSelection();
-  },"ghost",{"aria-pressed":"false","aria-label":originalCase(term,job)})]);
+  },"ghost",{"aria-pressed":"false","aria-label":originalCase(term,job),title:evidence.get(term)?.excerpt,
+    "data-preferred":evidence.get(term)?.optional?"true":undefined})]);
   const all=$("ats-select-all");
   all.onclick=()=>{
     if(selected.size===words.length)selected.clear();
@@ -1247,12 +1410,29 @@ async function openAtsKeywords(placements,job,report){
   }
 
   function showPreview(){
-    // The automatic pass may find no source-backed paraphrase. Complete the
-    // selected set locally without turning new terms into an employment claim.
+    // Show exact placements and keep anything we cannot substantiate out of the draft.
     const found=covered(next);
     const proposed=placeAutomaticKeywords(next,job,automatic.filter(term=>!found.has(term)));
     next=proposed.doc;
     const before=measuredMatch(resume).score;
+    const placed=covered(next);
+    const unresolved=selected.filter(term=>!placed.has(term));
+    const adjust=()=>{
+      discardKeywordDraft();
+      const options=$("ats-placement-options");
+      options.open=true;
+      const row=[...options.querySelectorAll("[data-term]")].find(el=>el.dataset.term===unresolved[0]);
+      row?.querySelector("select")?.focus();
+      row?.scrollIntoView({block:"nearest"});
+    };
+    const pending=unresolved.length ? h("p",{class:"hint"},
+      "No matching line for "+unresolved.map(label).join(", ")+". Only add these if accurate. ",
+      button("Review placement",adjust,"ats-link")) : "";
+    if(!placed.size){
+      status.textContent="Your résumé is unchanged.";
+      content.replaceChildren(pending);
+      return;
+    }
     const preview={doc:next,stillCurrent};
     keywordPreview=preview;
     renderPreview();
@@ -1277,7 +1457,8 @@ async function openAtsKeywords(placements,job,report){
       button(cards.length===1?"Apply rewrite":"Apply rewrites",apply,"primary"),
       button("Discard draft",discardKeywordDraft),
       button("Preview pages",openPagePreview,"ats-link"));
-    content.replaceChildren(review,actions,...cards);
+    const interests=proposed.interests.length ? h("p",{class:"hint"},"Listed as interests only — "+proposed.interests.join(", ")+".") : "";
+    content.replaceChildren(pending,review,interests,actions,...cards);
     const bar=$("keyword-preview-bar");
     bar.hidden=false;
     bar.replaceChildren(h("strong",{},"Keyword draft · "+score+"%"),
@@ -1289,7 +1470,9 @@ async function openAtsKeywords(placements,job,report){
   }
 
   function rowsFor(key){
-    return atsKeywordDestinations(next).filter(d=>key ? d.key===key : ["summary","experience","projects"].includes(d.type))
+    const priority=["experience","projects","achievements","summary"];
+    return atsKeywordDestinations(next).filter(d=>key ? d.key===key : priority.includes(d.type))
+      .sort((a,b)=>priority.indexOf(a.type)-priority.indexOf(b.type))
       .flatMap(d=>{
         const rows=sectionUnits(d.type,[d.item],language).map(row=>({...d,...row}));
         if(!rows.length && key)rows.push({...d,index:0,source:(d.item[d.field] || "").split(/\r?\n/)[0],context:""});
@@ -1539,7 +1722,7 @@ $("ats-undo").onclick = () => {
 // ---------- AI ----------
 
 async function askAi(body,signal) {
-  const response = await fetch("/api/draft", {
+  const response = await draftFetch("/api/draft", {
     method: "POST", headers: {"Content-Type": "application/json",...(storageKey?{"X-Workspace-Account":storageKey}:{})}, body: JSON.stringify(body),signal,
   });
   const data = await response.json().catch(() => ({}));
@@ -1752,8 +1935,8 @@ function proExport(action){
 // ---------- Import, export, reset ----------
 
 $("export-json").onclick = proExport(() => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(visibleResume(), null, 2)], {type: "application/json"}));
-  const link = h("a", {href: url, download: "resume-" + (resume.personal.name || "draft").toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".json"});
+  const url = URL.createObjectURL(new Blob([JSON.stringify(previewDocument(), null, 2)], {type: "application/json"}));
+  const link = h("a", {href: url, download: "resume-" + (previewDocument().personal.name || "draft").toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".json"});
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   $("io-status").textContent = "Exported JSON.";
@@ -1778,7 +1961,7 @@ $("import-json").onchange = async event => {
 };
 
 $("download-txt").onclick = proExport(() => {
-  const url = URL.createObjectURL(new Blob([plainResumeForDownload(visibleResume())], {type: "text/plain;charset=utf-8"}));
+  const url = URL.createObjectURL(new Blob([plainResumeForDownload(previewDocument())], {type: "text/plain;charset=utf-8"}));
   const link = h("a", {href: url, download: "resume.txt"});
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1812,13 +1995,14 @@ $("reset").onclick = $("new-project").onclick = () => {
   $("build-options").open=false;
   startEditor();
   rebuildAll();
+  guide?.reset();
 };
 
 // The page title becomes the suggested PDF file name, for example "Jane Doe - Resume".
 // Word download: a single-column document with real headings and bullets, for applications that ask for .docx.
 $("europass-docx").onclick = proExport(() =>{
-  if(isBlank(resume))return;
-  const cv=structuredClone(visibleResume());
+  if(isBlank(previewDocument()))return;
+  const cv=structuredClone(previewDocument());
   cv.settings.paper="a4";
   const order=["experience","education","languages","skills","certifications","projects"];
   const priority=type=>order.includes(type)?order.indexOf(type):order.length;
@@ -1828,9 +2012,10 @@ $("europass-docx").onclick = proExport(() =>{
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
 });
 $("download-docx").onclick = proExport(() => {
-  if (isBlank(resume)) { $("save-status").textContent = "Add your details first: the page shows a sample résumé until then."; return; }
-  const blob = new Blob([resumeDocx(visibleResume())], {type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
-  const base = [resume.personal.name, resume.personal.headline].filter(Boolean).join(" ").toLowerCase()
+  const doc=previewDocument();
+  if (isBlank(doc)) { $("save-status").textContent = "Add your details first: the page shows a sample résumé until then."; return; }
+  const blob = new Blob([resumeDocx(doc)], {type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+  const base = [doc.personal.name, doc.personal.headline].filter(Boolean).join(" ").toLowerCase()
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "resume";
   const url = URL.createObjectURL(blob);
   const link = h("a", {href: url, download: base + ".docx"});
@@ -1846,31 +2031,36 @@ $("print").onclick = () => {
 };
 let previewGeneration = 0;
 async function openPagePreview() {
-  if (isBlank(resume)) { $("notice").textContent = "Add résumé details before previewing pages."; return; }
+  const doc=previewDocument();
+  if (isBlank(doc)) { $("notice").textContent = "Add résumé details before previewing pages."; return; }
   renderPreview();
   const generation=++previewGeneration;
   $("page-dialog").showModal();
   $("preview-print").disabled=true;
   $("preview-count").textContent="Preparing pages…";
   try {
-    const result=await paginate($("preview-frame"),$("sheet").innerHTML,resume.settings.paper,(resume.personal.name || "Résumé")+" - Resume");
+    const result=await paginate($("preview-frame"),$("sheet").innerHTML,doc.settings.paper,(doc.personal.name || "Résumé")+" - Resume");
     if (generation!==previewGeneration) return;
-    const tooLong=result.pages>resume.settings.pages;
-    $("preview-count").textContent=result.pages+(result.pages===1?" page":" pages")+" · "+(resume.settings.paper==="letter"?"US Letter":"A4")+
+    const tooLong=result.pages>doc.settings.pages;
+    $("preview-count").textContent=result.pages+(result.pages===1?" page":" pages")+" · "+(doc.settings.paper==="letter"?"US Letter":"A4")+
       (tooLong?" · Exceeds target. Shorten the résumé before printing.":"") + " " + result.warnings.join(" ");
     $("preview-print").disabled=tooLong;
   } catch(error) {
     if(generation===previewGeneration) $("preview-count").textContent="Could not preview pages. "+error.message;
   }
 }
-$("download-pdf").onclick=()=>downloadPdf(resume,$("download-pdf"));
+$("download-pdf").onclick=()=>downloadPdf(previewDocument(),$("download-pdf"));
 async function downloadPdf(doc,button){
   if(isBlank(doc)){ $("notice").textContent="Add résumé details before downloading.";return; }
   button.disabled=true;
   try{
     $("notice").textContent="Preparing PDF…";
-    if(doc===resume)renderPreview();
-    await downloadDocumentPdf(doc===resume?$("sheet").innerHTML:renderResumeHtml(doc),doc.settings.paper,(doc.personal.name || "Résumé")+" - Resume");
+    const onSheet=doc===previewDocument();
+    if(onSheet)renderPreview();
+    // A previous free preview can be downloaded while a different project
+    // is open. Fit that document independently, leaving the editor intact.
+    const markup=onSheet?$("sheet").innerHTML:measureDoc(doc,{forDownload:true}).markup;
+    await downloadDocumentPdf(markup,doc.settings.paper,(doc.personal.name || "Résumé")+" - Resume");
     $("notice").textContent="PDF ready.";
   }catch(error){$("notice").textContent="PDF download failed. "+error.message;}
   finally{button.disabled=false;}
@@ -1890,7 +2080,7 @@ async function digestText(value){
 async function cachedImport(text,template){
   const key=await digestText(JSON.stringify([text,template]));
   if(importPlans.has(key))return importPlans.get(key);
-  const cachePrefix="studio:import-plan:"+storageKey+":";
+  const cachePrefix="studio:import-plan:"+storageKey+":v2:";
   if(storageKey)try{
     const saved=JSON.parse(sessionStorage.getItem(cachePrefix+key));
     if(Array.isArray(saved?.plan?.blocks))return saved;
@@ -1932,8 +2122,8 @@ async function readCvFile(event) {
     omittedMarketPhoto=Boolean(document.portrait && marketProfile.privateFields);
     $("cv-text").value = text;
     $("build-name").value="";
-    imported.reset(true);syncLayoutControls(); showSample(false);
-    stagedImport=imported.get();renderPreview();
+    imported.reset(true);showSample(false);
+    stageCv(imported.get());syncLayoutControls();
     showSourceMatch();showDetectedTitle();
     const mapping="";
     mapImport(text,$("build-job").value).then(note=>{if(note && $("cv-text").value.trim()===text && stagedImport)status.textContent+=note;});
@@ -1965,6 +2155,11 @@ $("cv-text").addEventListener("input",()=>{
   $("build-name").value="";
   if(!$("cv-text").value.trim())uploadPortrait="";
   imported.reset();
+  if($("build-source").value==="cv" && $("cv-text").value.trim().length>=80){
+    stageCv(imported.get());
+  }else if(stagedImport){
+    stagedImport=null;bindStyle();renderCertificates();syncLayoutControls();renderPreview();
+  }
   showSourceMatch();showDetectedTitle();
   if (isBlank(resume) && $("cv-text").value.trim().length>=80) showSample(true);
   displayExample();
@@ -1975,7 +2170,7 @@ function showDetectedTitle() {
   const box = $("detected-title");
   const job = $("build-job").value.trim();
   const typed = $("build-title").value.trim();
-  const found = $("build-job").dataset.importedTitle || postingTitle(job);
+  const found = $("build-job").dataset.importedTitle || documentJobTitle(job);
   const cv=$("build-source").value==="current" ? resume :
     $("build-source").value==="cv" && $("cv-text").value.trim() ? imported?.get() : null;
   const name=cv?.personal.name || "";
@@ -1988,8 +2183,9 @@ function showDetectedTitle() {
   box.replaceChildren();
   const strong = document.createElement("strong");
   if (typed) {
-    strong.textContent = typed;
-    box.append("Headline: ", strong, " (your custom headline).");
+    strong.textContent = documentJobTitle(job,found,typed);
+    if(typed===$("build-title").dataset.suggested)box.append("Résumé headline: ",strong);
+    else box.append("Headline: ", strong, " (your custom headline).");
   } else if (found) {
     strong.textContent = found;
     box.append("Résumé headline: ", strong, ". You can edit it after the build.");
@@ -1997,11 +2193,24 @@ function showDetectedTitle() {
     box.append("No job title found in this description. Enter a résumé headline override if you want to use a different headline.");
   }
 }
-$("build-title").addEventListener("input", showDetectedTitle);
+$("build-title").addEventListener("input", () => {
+  delete $("build-title").dataset.suggested;
+  showDetectedTitle();
+});
+function showListingTitle(listing,override=""){
+  const field=$("build-title");
+  field.value=documentJobTitle($("build-job").value,listing,override);
+  if(!override)field.dataset.suggested=field.value;
+  else delete field.dataset.suggested;
+  showDetectedTitle();
+}
 $("build-job").oninput = () => {
   showSourceMatch();
   delete $("build-job").dataset.importedTitle;
-  $("build-title").placeholder = postingTitle($("build-job").value) || "Optional title override";
+  const title=$("build-title");
+  if(title.value===title.dataset.suggested)title.value="";
+  delete title.dataset.suggested;
+  title.placeholder = documentJobTitle($("build-job").value) || "Optional title override";
   showDetectedTitle();
   $("job").value = $("build-job").value;
   if(!enhanceMode && document.activeElement!==$("job"))$("ats-job-field").open=$("job").value.trim().length<40;
@@ -2036,9 +2245,9 @@ $("fetch-job").onclick = async () => {
     }
     if (!response.ok) throw Error(data.error || "Could not read that page. Paste the job description instead.");
     $("build-job").value = data.text;
-    // Runs the usual updates (ATS check, title hint), then keeps the title the job page itself names.
+    // Use the advertised role first, with the job page title as a fallback.
     $("build-job").oninput();
-    $("build-job").dataset.importedTitle = postingTitle(data.text,data.title);
+    $("build-job").dataset.importedTitle = documentJobTitle(data.text,data.title);
     $("build-job").dataset.importedCompany=data.company || "";
     $("build-job").dataset.importedLocation=data.location || "";
     $("build-job").dataset.importedText=$("build-job").value.trim();
@@ -2119,12 +2328,17 @@ async function fitBuildLength(full, job, choice, retryTwo=false,deadline=Infinit
       const doc = level < 0 ? full : compactResume(full, sectionJobContext(job), level);
       let fit = measure(doc);
       if (!fit.fits) continue;
-      if (target === 2 && fit.pages === 1) {
+      // On a natural two-page layout, try a section break before letting
+      // pagination split a project. Never shrink the text to force a break.
+      if (target === 2 && (fit.pages === 1 || fit.fill<1.9 && doc.template!=="sidebar")) {
         const cut = balancedSection(doc, sheet);
         if (cut) {
+          const natural=fit;
           doc.pageBreakBefore = cut;
           fit = measure(doc);
-          if (!fit.fits) { delete doc.pageBreakBefore; fit = measure(doc); }
+          if (!fit.fits || natural.pages===2 && (fit.size<natural.size || fit.leading<natural.leading)) {
+            delete doc.pageBreakBefore; fit = measure(doc);
+          }
         }
       }
       const markup = sheet.innerHTML;
@@ -2186,7 +2400,9 @@ function sectionRequester(buildId,deadline){
         }else if(!result.unavailable){
           pendingReviews.delete(key);
         }
-        if(result.unavailable && result.reviewDraft?.length && attempt===0 && deadline-performance.now()>8000)continue;
+        // A queue response can succeed at HTTP level even when a model timed
+        // out. Retry just this batch once, reusing any completed draft.
+        if(result.unavailable && attempt===0 && deadline-performance.now()>(pending?8000:10000))continue;
         return result;
       }catch(error){
         if(error.status && error.status<500)throw error;
@@ -2195,19 +2411,35 @@ function sectionRequester(buildId,deadline){
     }
   };
 }
-async function enhanceBuild(doc,job,status,choice,only=null){
+async function enhanceBuild(doc,job,status,choice,only=null,originalSummary){
   if(!$("build-ai").checked && !only)return "";
   const buildId=buildRun?.id || crypto.randomUUID(),started=performance.now();
-  const deadline=Math.min(started+19000,(buildRun?.started ?? started)+23000);
+  // Allow the server's section deadline (25s) plus queue/polling overhead.
+  const deadline=started+27000;
+  // The importer can select a whole bullet when no summary exists. A copied
+  // bullet is still evidence, but must not prevent a new profile being written.
+  if(originalSummary && summaryEvidence(doc,"").split(/\r?\n/).some(line=>line.trim()===originalSummary.trim()))originalSummary="";
+  const brief=!only && typeof originalSummary==="string" && (originalSummary.trim().length<100 ||
+    originalSummary.length>460 || !doc.summary || doc.summary.length<originalSummary.length/2);
+  const profile=brief?summaryEvidence(doc,originalSummary):"";
+  const summaryRequest=profile.length>=140 && doc.sections.some(s=>s.visible!==false &&
+    ["experience","projects"].includes(s.type) && s.items?.length) ?
+    async()=>{
+      const request=retry=>askAi({kind:"summary",automatic:true,buildId,profile,summary:originalSummary,
+        language:doc.language || doc.sourceLanguage,job:sectionJobContext(job) || "General professional role",retry},
+        AbortSignal.timeout(Math.max(1,Math.floor(deadline-performance.now()))));
+      const first=await request(false);
+      return first?.verified===false && deadline-performance.now()>6500?request(true):first;
+    }:null;
   const result=await enhanceDocument(doc,job,sectionRequester(buildId,deadline),(heading,completed,total)=>{
     const bar=$("build-progress");bar.hidden=false;bar.max=total;bar.value=completed;
     status.textContent="Enhancing "+heading+"…";
-  },choice,only);
+  },choice,only,summaryRequest);
   logBuildTiming(buildRun || {id:buildId,started},"tailoring",result.failedSections.length,started);
   Object.assign(doc,result.document);
   doc.aiIncomplete=result.failedSections;doc.aiRejected=result.rejectedEdits;
   if(result.aiChanged)markAgentTuned(doc,job);
-  return "Reviewed "+result.checked+" lines and applied "+result.changed+" evidence-checked edits." +
+  return "Reviewed "+result.checked+" lines and applied "+result.changed+" evidence-checked "+(result.changed===1?"edit.":"edits.") +
     (result.tenseChanged?" Aligned tense or bullet style in "+result.tenseChanged+" additional "+(result.tenseChanged===1?"line.":"lines."):"")+
     (result.busyMessage?" "+result.busyMessage+" Remaining sections kept their wording.":"")+
     (result.unavailable?(result.unavailableReasons.length?" "+result.unavailableReasons.join(". ")+".":" AI was unavailable for part of the review."):"")+
@@ -2257,7 +2489,7 @@ $("build").onclick = async () => {
     $("cv-text").value=decodeCvEntities($("cv-text").value);
     const cvText=$("cv-text").value.trim();
     if($("build-source").value==="cv" && cvText.length>=80 && cvText.length<=24000){
-      stagedImport=parseCv(cvText);showSample(false);renderPreview();
+      showSample(false);stageCv(imported.get());
       logBuildTiming(run,"first_cv");
     }
     if(!$("build-job").value.trim() && $("job-url").value.trim())await $("fetch-job").onclick();
@@ -2286,18 +2518,12 @@ async function prepareUpload({jobText,choice,selectedTitle,selectedLayout}) {
   const built = buildResume({cvText, reviewedCv:reviewed, jobText, targetTitle:selectedTitle, jobTitle: $("build-job").dataset.importedTitle || "",
       preserveAll:true,country:accountCountry,company:$("build-job").dataset.importedText===jobText?$("build-job").dataset.importedCompany || "":"",
     location:$("build-job").dataset.importedText===jobText?$("build-job").dataset.importedLocation || "":"", pages: choice === "auto" ? undefined : Number(choice)});
-  const candidate = {...built.doc, settings: {...resume.settings,
-    paper:resume.settings.paperSelected?resume.settings.paper:built.doc.settings.paper,
+  const active=stagedImport || resume;
+  const candidate = {...built.doc, settings: applyStyleChoices({...resume.settings,
+    paper:built.doc.settings.paper,
     marketCountry:accountCountry,minSize:10,
-    pages:built.pages,size: built.doc.settings.size, leading: built.doc.settings.leading}};
-  if(resume.sourceCv===cvText){
-    const identity=i=>JSON.stringify([i.name,i.issuer,i.date]);
-    const prior=new Map(resume.sections.filter(s=>s.type==="certifications").flatMap(s=>s.items)
-      .filter(i=>i.badge?.image).map(i=>[identity(i),i.badge]));
-    for(const cert of candidate.sections.filter(s=>s.type==="certifications").flatMap(s=>s.items)){
-      if(prior.has(identity(cert)))cert.badge={...prior.get(identity(cert))};
-    }
-  }
+    pages:built.pages,size: built.doc.settings.size, leading: built.doc.settings.leading},active.settings)};
+  if(stagedImport || resume.sourceCv===cvText)copyCertificateChoices(active,candidate);
   if(selectedName)candidate.personal.name=selectedName;
   if(uploadPortrait!==undefined)candidate.settings.portrait=uploadPortrait;
   return {candidate,reviewed,cvText,mapping,selectedName};
@@ -2323,8 +2549,7 @@ async function prepareExisting({source,jobText,choice,selectedTitle}) {
   candidate.postingCompany=posting.importedText===jobText ? posting.importedCompany || "" : samePosting ? base.postingCompany || "" : "";
   candidate.postingLocation=posting.importedText===jobText ? posting.importedLocation || "" : samePosting ? base.postingLocation || "" : "";
   const settings=candidate.settings;
-  settings.font=resume.settings.font;
-  settings.competencyFormat=resume.settings.competencyFormat;
+  applyStyleChoices(settings,resume.settings);
   if(!settings.paperSelected && !settings.marketCountry && accountCountry)settings.paper=marketProfile.paper;
   settings.marketCountry ||= accountCountry;
   settings.minSize ||= 10;
@@ -2366,15 +2591,19 @@ async function buildFromSource() {
   if(marketProfile.signature && $("include-signature").checked)addMarketNote("Ort, Datum","____________________    Unterschrift: ____________________");
   if(marketProfile.consent)addMarketNote("Recruitment data consent",$("consent-clause").value.trim());
   candidate.layoutChoice = $("build-layout").value;
-  if ($("build-layout").value !== "auto") candidate.template = $("build-layout").value;
+  if ($("build-layout").value !== "auto"){
+    candidate.settings=layoutSettings(candidate.settings,candidate.template,candidate.layoutChoice);
+    candidate.template=candidate.layoutChoice;
+  }
   candidate.sourceCv=cvText;
   stagedImport=candidate;renderPreview();
-  const aiSummary = await enhanceBuild(candidate, jobText, status, choice);
+  const aiSummary = await enhanceBuild(candidate, jobText, status, choice, null, reviewed?.summary || "");
   const tunedBeforeTranslation=isAgentTuned(candidate,jobText);
   let translationWarning="";
   try{await translateDoc(candidate,language,body=>askAi(body,AbortSignal.timeout(draftAttemptTimeoutMs)));}catch{translationWarning="Translation was unavailable. The source language was kept.";}
   status.textContent = "Fitting the résumé and checking its printed pages…";
-  const length=await fitBuildLength(candidate,jobText,choice,false,(buildRun?.started ?? performance.now())+24000)
+  // An AI retry must not consume the time needed to check the actual PDF.
+  const length=await fitBuildLength(candidate,jobText,choice,false,performance.now()+8000)
     .catch(()=>({doc:candidate,pages:candidate.settings.pages}));
   candidate = length.doc;
   if (tunedBeforeTranslation) markAgentTuned(candidate, jobText);
@@ -2411,10 +2640,10 @@ async function buildFromSource() {
   rebuildAll();
   renderPreview();
 
-  const layoutName = {centred: "Centred (A)", left: "Left-aligned (B)", split: "Split header (C)"}[candidate.template] || RESUME_TEMPLATES.find(t => t.id === candidate.template)?.name;
+  const layoutName = layoutNameFor(candidate.template);
   const match=displayedAtsReport(resume,jobText,{sourceCv:cvText,measuredPages:measured});
   const missing=match.missing.map(k=>originalCase(k.term,jobText));
-  const resultRows=[h("h3",{},"Résumé built"),h("p",{},length.pages+" page"+(length.pages===1?"":"s")+" · "+layoutName+" · ATS match ",h("span",{id:"build-match-score"},match.score+"%"))];
+  const resultRows=[h("h3",{},"Résumé built"),h("p",{},h("span",{id:"built-pages"},length.pages+" page"+(length.pages===1?"":"s"))," · ",h("span",{id:"built-template"},layoutName)," · ATS match ",h("span",{id:"build-match-score"},match.score+"%"))];
   if(match.score<60 && candidate.sourceLanguage && candidate.postingLanguage && candidate.sourceLanguage!==candidate.postingLanguage)resultRows.push(h("p",{},"Low match across document languages. This role may be a weak fit. Review the requirements and consider a résumé in the posting’s language."));
   if(candidate.settings.preferredPages===1 && length.pages>1)resultRows.push(h("p",{},"One page is preferred for this market and experience level. This version uses more space to keep text readable at 10 pt or above."));
   for(const warning of candidate.marketWarnings || [])resultRows.push(h("p",{},warning));
@@ -2432,6 +2661,9 @@ async function buildFromSource() {
   // A résumé built for a job description becomes a project for that job. Rebuilding for the same job updates the
   // open project instead of adding a numbered copy.
   const saved = await saveForJob(resume.personal.headline || "Résumé", sameJob ? previousProject : "");
+  // saveForJob assigns the project after the first render. Bind the number
+  // inputs to that project now so an unrelated edit cannot discard an answer.
+  renderNumbers();
   if(saved.name)void saver.flush();
   if(saved.name)resultRows.push(h("p",{},(saved.updated?"Updated project “":"Saved as project “")+saved.name+"”."));
   else resultRows.push(h("p",{},"Your draft is ready. Open Projects to save a named copy."));
@@ -2540,6 +2772,10 @@ function setupEditorNavigation() {
     layout,preferences,$("length-hint"),build.querySelector('label[for="build-title"]'),$("build-title"),
     build.querySelector('label[for="build-name"]'),$("build-name"),$("build-ai").closest("label"),$("market-extras")])extra.append(node);
   $("build").parentElement.after(extra);
+  if(enhanceMode){
+    $("cv-inputs").after(layout);
+    $("preview-layout").hidden=false;
+  }
   if(!enhanceMode){
     const tailor=h("button",{type:"button",id:"tailor-draft"},"Tailor to a job");
     $("editor-tools-edit").append(tailor);
@@ -2651,10 +2887,20 @@ function rebuildAll() {
 rebuildAll();
 
 const pendingProjectWrites=new Map();
+if (guideModule) {
+  const {createResumeGuide} = await guideModule;
+  guide=createResumeGuide({h,navigation:editorNav,current:()=>resume,templates:RESUME_TEMPLATES,
+    choose:selectLayout,types:SECTION_TYPES,storageKey,hasJob:()=>jobText().length>=40,
+    thumbnail:id=>renderResumeHtml({...exampleResume,template:id}),
+    add:type=>{$("new-type").value=type;$("add-section").click();}
+  });
+  // Project and job handoffs have their own entry point in the full editor.
+  if (!restoringStudio && !new URLSearchParams(location.search).has("posting")) guide.open();
+}
 async function projectRequest(name,options={}) {
   const url = "/api/resume-projects" + (name ? "?" + new URLSearchParams({name}) : "");
   const request=async()=>{
-    const response=await fetch(url,{...options,headers:{...options.headers,...(storageKey?{"X-Workspace-Account":storageKey}:{})}});
+    const response=await workspaceFetch(url,{...options,headers:{...options.headers,...(storageKey?{"X-Workspace-Account":storageKey}:{})}});
     const data=await response.json();
     if(!response.ok)throw Error(data.error || "Could not access your projects.");
     return data;
@@ -2701,6 +2947,8 @@ function showBuildSource() {
 }
 $("build-source").onchange = () => {
   stagedImport=null;
+  bindStyle();renderCertificates();
+  syncLayoutControls();
   showBuildSource();
   discardKeywordDraft();
   renderPreview();
@@ -2715,9 +2963,9 @@ const projectStatus = message => {
 
 // What a project stores: the résumé, the CV it came from and the job description it was tailored to.
 function projectPayload() {
-  return {...projectExtras, status: $("app-status").value, appliedOn: $("app-date").value, document: resume, cv: sourceCv(),
-    job: jobText() || String(resume.builtFor || ""), title: $("build-title").value,
-    layout: $("build-layout").value, pages: $("build-pages").value, matchJob: $("job").value};
+  return {...projectExtras, status: $("app-status").value, appliedOn: $("app-date").value, document: resume, cv: stagedImport ? resume.sourceCv || "" : sourceCv(),
+    job: jobText() || String(resume.builtFor || ""), title: $("build-title").value===$("build-title").dataset.suggested?"":$("build-title").value,
+    layout: resume.layoutChoice || "auto", pages: stagedImport ? resume.lengthChoice || "auto" : $("build-pages").value, matchJob: $("job").value};
 }
 
 // A name not used by another saved project: the job title, then "(2)", "(3)" and so on.
@@ -2929,9 +3177,9 @@ $("open-project").onclick = async (event, skipConfirm = false, signal) => {
     showBuildSource();
     const posting=projectPosting(data);
     $("job-url").value=posting.url;
-    $("build-title").value = fromJobSearch?posting.title:data.title || posting.title;
     $("build-job").value = fromJobSearch?posting.description:data.job || data.matchJob || posting.description;
     $("build-job").oninput();
+    showListingTitle(posting.title,fromJobSearch?"":data.title);
     resume.layoutChoice = data.layout || resume.layoutChoice || "auto";
     $("build-pages").value = data.pages || "auto";
     $("job").value = $("build-job").value;
@@ -2959,14 +3207,14 @@ async function loadVersions() {
   if (!name) { list.textContent="Open a saved project to view its versions."; return; }
   const versionsUrl=id=>"/api/resume-projects?"+new URLSearchParams({name,history:id});
   try {
-    const response=await fetch(versionsUrl(""));
+    const response=await workspaceFetch(versionsUrl(""));
     if(!response.ok) throw Error("Could not load versions.");
     const {versions}=await response.json();
     if(name!==activeProject) return;
     async function restore(id) {
       if(name!==activeProject || !confirm("Restore this version as the working résumé?")) return;
       try {
-        const response=await fetch(versionsUrl(id));
+        const response=await workspaceFetch(versionsUrl(id));
         if(!response.ok) throw Error("Could not load this version.");
         const data=await response.json();
         if(name!==activeProject) return;
@@ -3008,7 +3256,7 @@ if (/^posting-[a-f0-9-]{36}$/.test(incomingPosting || "")) {
   if (storageKey && posting?.account==="desk-applications:"+storageKey) {
     $("build-job").value = posting.description?.trim() || "";
     $("build-job").oninput();
-    $("build-title").value = posting.title || "";
+    showListingTitle(posting.title);
     $("job-url").value = posting.url || "";
     editorNav?.select("setup");
     $("job-url").closest("details").open = true;
@@ -3032,7 +3280,7 @@ if (acceptsAtsInput) {
     }
     $("build-job").value = $("job").value = input.job;
     $("build-title").value = "";
-    $("build-title").placeholder = postingTitle(input.job) || "Optional title override";
+    $("build-title").placeholder = documentJobTitle(input.job) || "Optional title override";
     $("job-url").value = input.url || "";
     showBuildSource();
     showSourceMatch();

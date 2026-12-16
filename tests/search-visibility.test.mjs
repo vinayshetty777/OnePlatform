@@ -68,6 +68,40 @@ test("site verification tags only appear for valid configured values on the live
   }
 });
 
+test("the homepage links to Europe, USA and India campaigns with public examples and private signup paths",async()=>{
+  const homepage=await (await get("/")).text();
+  for(const [slug,example,count] of [
+    ["english-speaking-jobs-europe","tester oprogramowania",6],
+    ["career-change-resume-us","inventory export in Excel",3],
+    ["off-campus-fresher-resume-india","placement coordinator",3]
+  ]){
+    const path="/guides/"+slug;
+    assert.ok(homepage.includes('href="'+path+'"'));
+    for(const origin of [site,appOrigin]){
+      const body=await (await get(path+"?utm_source=linkedin&utm_campaign=job_guides",live,origin)).text();
+      assert.ok(body.includes('rel="canonical" href="'+site+path+'"'));
+      assert.ok(body.includes(example));
+      assert.ok(body.includes('href="#worksheet"'));
+      assert.match(body, /<section id="worksheet"><h2>[^<]+\?<\/h2>\s*<p>[^<]+<\/p>/);
+      assert.equal(body.match(/<details\b/g).length,count);
+      assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/register?next=%2Fats-checker"'));
+      assert.doesNotMatch(body,/utm_source|job_guides|noindex/);
+    }
+  }
+});
+
+test("the student guide sends visitors to ATS registration without passing campaign identifiers to the app",async()=>{
+  const path="/guides/english-speaking-jobs-germany";
+  for(const origin of [site,appOrigin]){
+    const body=await (await get(path+"?utm_source=instagram&utm_campaign=student_jobs",live,origin)).text();
+    assert.ok(body.includes('rel="canonical" href="'+site+path+'"'));
+    assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/register?next=%2Fats-checker"'));
+    assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/login?next=%2Fats-checker"'));
+    assert.doesNotMatch(body,/utm_source|student_jobs|noindex/);
+    assert.equal(body.match(/<details\b/g).length,3);
+  }
+});
+
 test("public host routes sign-in and checkout to the app and never serves account APIs",async()=>{
   for(const path of ["/login?next=%2Fjobs","/register?next=%2Fats-checker","/plans?market=DE&months=3","/confirm-email","/reset-password","/profile"]){
     const res=await get(path);

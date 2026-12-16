@@ -13,7 +13,7 @@ __PLATFORM_MENU__
 <main class="studio">
   <aside class="editor-pane" aria-label="Cover letter editor">
     <div id="enhance-editor-nav" hidden>
-      <h1>Cover letter editor</h1>
+      <h1>Cover <em>Letter</em></h1>
       <div class="editor-tabs" role="tablist" aria-label="Cover letter editing tools">
         <button type="button" role="tab" id="editor-tab-setup" aria-controls="editor-tools-setup" aria-selected="true"><i aria-hidden="true" class="tab-paper"></i>Set up</button>
         <button type="button" role="tab" id="editor-tab-edit" aria-controls="editor-tools-edit" aria-selected="false" tabindex="-1"><i aria-hidden="true" class="tab-lines"></i>Edit</button>
@@ -43,9 +43,11 @@ __PLATFORM_MENU__
       <div class="two">
         <label>Accent colour<input id="accent" type="color" value="#1f5f5b"></label>
         <label>Paper<select id="paper"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>
-        <label>Font size<select id="size"><option value="10.4">10.4 pt · Reference</option><option value="10.5">10.5 pt</option><option value="11">11 pt</option><option value="12">12 pt</option></select></label>
+        <label>Font family<select id="letter-font"><option value="">Template default</option></select></label>
+        <label>Font size<select id="size"><option value="auto">Auto · 10.4–12 pt</option><option value="10.4">10.4 pt · Reference</option><option value="10.5">10.5 pt</option><option value="11">11 pt</option><option value="12">12 pt</option></select></label>
         <label>Line height<select id="leading"><option value="1.3654">Reference</option><option value="1.35">Standard</option><option value="1.45">Relaxed</option><option value="1.6">Airy</option></select></label>
       </div>
+      <p class="hint">Changes appear immediately. Choose Auto for font size or line height to let the editor fit your text to the page.</p>
     </details>
 
     <details class="pane-section" id="letter-details">
@@ -98,6 +100,6 @@ __PLATFORM_MENU__
       </table>
     </div>
   </section>
-</main><dialog id="layout-dialog" aria-labelledby="picker-title"><header class="picker-head"><h2 id="picker-title">Compare cover letter templates</h2><button id="close-layout">Close</button></header><div class="picker-body"><div class="picker-library"><label>Show templates<select id="letter-filter"><option value="all">All templates</option><option value="photo">Portrait layouts</option></select></label><div id="gallery" class="gallery"></div></div><div class="picker-preview"><div class="picker-tools"><h3 id="layout-name"></h3><button id="use-layout">Use this template</button></div><div id="layout-paper"></div></div></div></dialog>
+</main><dialog id="layout-dialog" aria-labelledby="picker-title"><header class="picker-head"><h2 id="picker-title">Compare cover letter templates</h2><button id="close-layout">Close</button></header><div class="picker-body"><div class="picker-library"><label>Show templates<select id="letter-filter"><option value="all">All templates</option><option value="photo">Portrait layouts</option><option value="ats">ATS-friendly pairs</option></select></label><div id="gallery" class="gallery"></div></div><div class="picker-preview"><div class="picker-tools"><h3 id="layout-name"></h3><button id="use-layout">Use this template</button></div><div id="layout-paper"></div></div></div></dialog>
 </body>
 </html>

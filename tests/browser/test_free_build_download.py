@@ -1,6 +1,6 @@
 """Exercise a free build, paid handoff and direct PDF on a phone-sized viewport."""
 from ats_fixture import worker, sign_in, subscribe
-from common import CV, JOB
+from common import CV, JOB, OUT
 from playwright.sync_api import sync_playwright, expect
 import base64, json, sqlite3
 from contextlib import closing
@@ -28,7 +28,7 @@ with worker() as (base, db), sync_playwright() as pw:
     expect(page.locator("#preview-upgrade")).to_have_attribute("href","/plans")
     assert page.evaluate("async()=> (await fetch('/api/studio/resume-preview')).status")==402
     assert "document" not in page.evaluate("async()=> (await fetch('/api/resume-preview')).json()")
-    page.screenshot(path="tests/browser/output/free-pdf-mobile.jpg")
+    page.screenshot(path=OUT / "free-pdf-mobile.jpg")
     page.locator("#preview-zoom").select_option("200")
     assert page.locator("#preview-viewport").evaluate("el=>el.scrollWidth>el.clientWidth && document.documentElement.scrollWidth<=innerWidth")
     page.emulate_media(media="print")
@@ -37,14 +37,16 @@ with worker() as (base, db), sync_playwright() as pw:
     expect(page.locator("#preview-upgrade")).to_be_visible()
     page.reload()
     expect(form).to_be_hidden()
+    expect(page.locator("#preview-limit")).to_contain_text("used your one free")
+    expect(page.locator("#preview-limit a")).to_have_attribute("href","/plans")
     expect(canvas).to_be_visible(timeout=30000)
     page.set_viewport_size({"width":1366,"height":920})
-    page.screenshot(path="tests/browser/output/free-pdf-desktop.jpg")
+    page.screenshot(path=OUT / "free-pdf-desktop.jpg")
     page.set_viewport_size({"width":390,"height":844})
     order_id=subscribe(db,"preview-customer")
     assert page.evaluate("async()=> (await fetch('/api/studio/resume-preview')).json()")["document"]["personal"]["name"]=="Jane Doe"
     page.goto(base+"/enhance-cv")
-    expect(page.locator("#sheet")).to_contain_text("Jane Doe")
+    expect(page.locator("#sheet")).to_contain_text("Jane Doe", ignore_case=True)
     assert page.locator("#sheet").evaluate("el=>el.getBoundingClientRect().width <= innerWidth")
     page.locator("#editor-tab-edit").click()
     page.locator("#summary-panel").evaluate("panel=>panel.open=true")
@@ -107,7 +109,7 @@ with worker() as (base, db), sync_playwright() as pw:
     with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("INSERT INTO local_pro_grant(slot,user_id) VALUES(1,?)",("second-preview",))
     second.reload()
-    expect(second.locator("#sheet")).to_contain_text("Jane Doe")
+    expect(second.locator("#sheet")).to_contain_text("Jane Doe", ignore_case=True)
     plan=second.evaluate("async()=> (await fetch('/api/plan')).json()")
     assert plan["plan"]=="pro" and plan["complimentary"]
     assert page.evaluate("async()=> (await fetch('/api/plan')).json()")["plan"]=="free"

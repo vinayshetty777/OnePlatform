@@ -1,11 +1,17 @@
 import { maintenance as privacyMaintenance } from "./privacy-mail.mjs";
 import { localAccounts } from "./local-accounts.mjs";
-import {sourceEnvNames} from "./job-sources.mjs";
+import {pilotLimits,maintainCapacity} from "./capacity.mjs";
+import {pruneServiceHistory} from "./service-ops.mjs";
+import {localDraftQueue} from "./local-draft-queue.mjs";
+import {configurePreviewOpenAI} from "./preview-openai.mjs";
+import {sourceEnvNames,logDailyJobSources} from "./job-sources.mjs";
 import { createServer } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { readFileSync } from "node:fs";
 import worker,{refreshLocalJobFeeds} from "./dist/server/index.js";
 
-const port = 8766;
+const port = Number(process.argv.find(arg=>/^--port=\d+$/.test(arg))?.slice(7) || 8766);
 const origin = `http://127.0.0.1:${port}`;
 const cv = process.argv.includes("--cv");
 // Keys for job sources, email sending and AI drafting can be kept in .env.local (KEY=value per line, not committed).
@@ -22,7 +28,14 @@ if(process.env.ATS_TENANT_CREDENTIALS){
 }
 const env = {
   ATS_TENANT_CREDENTIALS:localAtsTokens,
+  INDIA_PAYMENTS_PAUSED:process.env.INDIA_PAYMENTS_PAUSED ?? "1",
   JOB_SOURCES_LOCAL_EXPANSION:"1",
+  // Local pay-as-you-go defaults. Explicit environment ceilings below still win.
+  ...(process.env.JSEARCH_API_KEY && {GOOGLE_JOBS_PROVIDER:"jsearch",JSEARCH_AUTO:"1",JSEARCH_MAX_PAGES:"1",
+    PAID_SOURCES_ALWAYS:process.env.THEIRSTACK_API_KEY?"0":"1",PAID_MIN_FREE_RESULTS:"40"}),
+  ...(process.env.THEIRSTACK_API_KEY && {THEIRSTACK_ENABLED:"1",THEIRSTACK_PRIMARY:"1",theirStackEvaluation:true}),
+  ...(process.env.FANTASTIC_JOBS_API_KEY && {FANTASTIC_JOBS_ENABLED:"1"}),
+  ...pilotLimits,OPS_MONITORING:"1",
   AI_EDIT_EVIDENCE:"1",DRAFT_PROVIDER:"openai",MODEL_API_MODEL:"gpt-6.1-terra",AI_REVIEW_MODEL:"gpt-5.4-nano",
   AI_MODEL_FAST:"",AI_MODEL_STANDARD:"gpt-6-luna",AI_MODEL_PREMIUM:"",AI_MODEL_COVER_LETTER:"",AI_MODEL_COVER_REVIEW:"gpt-5.4-mini",AI_MODEL_RESUME_EDIT_EVIDENCE:"",
   AI_FALLBACK_FAST:"",AI_FALLBACK_STANDARD:"",AI_FALLBACK_PREMIUM:"gpt-5.4-mini",
@@ -54,12 +67,13 @@ const env = {
   // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-6-luna#pricing. Account rate unverified.
   AI_PRICE_GPT_6_LUNA_CACHED:"0.01",
   ...Object.fromEntries([...sourceEnvNames.filter(key=>key!=="JOB_SOURCES_LOCAL_EXPANSION"),"JOB_API_DAILY_CALL_LIMIT",
-    "STRIPE_SECRET_KEY","STRIPE_PRICE_ID","STRIPE_WEBHOOK_SECRET","STRIPE_INDIA_UPI_CONFIGURATION","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET",
+    "STRIPE_SECRET_KEY","STRIPE_PRICE_ID","STRIPE_WEBHOOK_SECRET","STRIPE_INDIA_UPI_CONFIGURATION","INDIA_PAYMENT_PROVIDER","RAZORPAY_ACCOUNT_ID","RAZORPAY_KEY_ID","RAZORPAY_KEY_SECRET","RAZORPAY_WEBHOOK_SECRET",
     "SUPPORT_INBOX","PRIVACY_CONTROLLER_NAME","PRIVACY_CONTROLLER_ADDRESS","RESEND_API_KEY","APPLY_FROM_EMAIL","APPLY_DAILY_LIMIT","FREE_AUTO_APPLY_LIMIT","FREE_PROJECT_LIMIT",
     "OPENAI_API_KEY","DRAFT_PROVIDER","MODEL_API_BASE_URL","MODEL_API_KEY","MODEL_API_MODEL","AI_REVIEW_MODEL","COPILOT_CHROME_URL","COPILOT_EDGE_URL",
     "ANTHROPIC_API_KEY","ANTHROPIC_MODEL","INTERVIEW_PROVIDER","OPS_MONITORING","CV_SEARCH_FREE_TEASER","CV_SEARCH_AI_REFINE","AI_MODEL_CV_SEARCH_PROFILE"].filter(key => process.env[key]).map(key => [key,process.env[key]])),
   ...Object.fromEntries(Object.entries(process.env).filter(([name])=>/^AI_(?:MODEL_|FALLBACK_|CONCURRENCY_|DAILY_(?:CALL_)?LIMIT|USER_DAILY_CALL_LIMIT|TIER_|PRICE_|EDIT_)/.test(name))),
   ...localAccounts(),
+  ...Object.fromEntries(Object.keys(pilotLimits).filter(k=>process.env[k]).map(k=>[k,process.env[k]])),
   ...(cv ? {
   LOCAL_CV_PREVIEW:true, OLLAMA_BASE_URL:"http://127.0.0.1:11434",
   // Normal preview enforces purchased access. --pro-preview is a local development fixture.
@@ -72,12 +86,20 @@ const env = {
   OLLAMA_MODEL:process.env.OLLAMA_MODEL,
 } : {}),
 };
+configurePreviewOpenAI(env,process.argv);
+if(cv && env.DRAFT_PROVIDER==="openai" && !env.MODEL_API_KEY && !env.OPENAI_API_KEY)
+  console.warn("OpenAI drafting is off. Configure .env.local or use --shared-openai in a linked worktree.");
+if(cv)env.DRAFT_QUEUE=localDraftQueue(batch=>worker.queue(batch,env));
 if(env.DRAFT_PROVIDER!=="openai"){
   if(!process.env.AI_REVIEW_MODEL)delete env.AI_REVIEW_MODEL;
   if(!process.env.AI_MODEL_STANDARD)delete env.AI_MODEL_STANDARD;
+  if(!process.env.AI_MODEL_COVER_LETTER)delete env.AI_MODEL_COVER_LETTER;
   if(!process.env.AI_MODEL_COVER_REVIEW)delete env.AI_MODEL_COVER_REVIEW;
   if(!process.env.AI_FALLBACK_PREMIUM)delete env.AI_FALLBACK_PREMIUM;
 }
+const rollUpJobUsage=()=>logDailyJobSources(env).catch(()=>console.warn("Could not roll up job source usage"));
+rollUpJobUsage();
+setInterval(rollUpJobUsage,3600000).unref();
 if(env.NAV_JOB_FEED_TOKEN){
   const syncNav=()=>refreshLocalJobFeeds(env).catch(()=>console.warn("Could not synchronize the local NAV job feed"));
   setInterval(syncNav,30000).unref();
@@ -85,6 +107,7 @@ if(env.NAV_JOB_FEED_TOKEN){
 }
 setInterval(()=>{
   env.localAuth.clearExpiredSignups();
+  pruneServiceHistory(env).catch(()=>console.error("Preview service history cleanup failed"));
   privacyMaintenance(env).catch(()=>console.error("Privacy queue maintenance failed"));
 },15*60*1000).unref();
 createServer(async (req, res) => {
@@ -117,10 +140,16 @@ createServer(async (req, res) => {
     }
     const response = await worker.fetch(new Request(url,{
       method:req.method, headers:req.headers, body:write ? Buffer.concat(chunks) : undefined,
-    }), env);
+    }), env,{waitUntil:promise=>promise.catch(()=>console.error("Preview background task failed"))});
     res.writeHead(response.status, Object.fromEntries(response.headers));
-    res.end(Buffer.from(await response.arrayBuffer()));
+    if(response.body && response.headers.get("content-type")?.includes("application/x-ndjson")){
+      // Forward early listings and propagate disconnects to the Worker.
+      await pipeline(Readable.fromWeb(response.body),res);
+    }else res.end(Buffer.from(await response.arrayBuffer()));
   } catch {
-    res.writeHead(500).end("Could not load the preview.");
+    if(res.headersSent)res.destroy();
+    else res.writeHead(500).end("Could not load the preview.");
   }
 }).listen(port,"127.0.0.1",() => console.log(`Preview: ${origin}${cv ? "/resume-builder" : "/"}`));
+setInterval(()=>maintainCapacity(env).catch(()=>console.error("Preview queue cleanup failed")),60000).unref();
+setInterval(()=>import("./privacy-mail.mjs").then(mail=>mail.drainMail(env)).catch(()=>console.error("Mail retry failed")),60000).unref();

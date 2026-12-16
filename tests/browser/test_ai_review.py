@@ -7,32 +7,45 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + detail if detail else "")); fails.append(name) if not ok else None
 LONG = " and coordinated delivery across many teams with detailed weekly reporting" * 120
 def fake_ai(route):
-    body = json.loads(route.request.post_data); calls.append(body)
-    out = []
-    for i, b in enumerate(body["bullets"]):
-        if i == 0: out.append("Tailored: " + b)
-        elif i == 1 and len(calls) == 1: out.append("Tailored long: " + b + LONG)
-        else: out.append("Reworded: " + b)
-    route.fulfill(status=200, content_type="application/json", body=json.dumps({"bullets": out, "kept": 1, "warnings": ["1 bullet was kept as written because the AI version added details or was not shorter."]}))
+    body = route.request.post_data_json
+    if body.get("kind") != "section":
+        return route.continue_()
+    calls.append(body)
+    edits = []
+    for i, unit in enumerate(body["units"]):
+        source = unit["source"]
+        text = ("Tailored: " if i == 0 else "Reworded: ") + source
+        if i == 1 and len(calls) == 1:
+            text = "Tailored long: " + source + LONG
+        edits.append({"id": unit["id"], "text": text})
+    route.fulfill(json={"edits": edits, "evidenceReviewed": True})
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge"); page = fresh_context(b, viewport={"width":1400,"height":2200}).new_page()
     page.on("pageerror", lambda e: errors.append(str(e))); page.on("dialog", lambda d: d.accept())
-    page.route("**/api/draft", fake_ai)
     page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
-    page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build-pages").select_option("1")
-    page.locator("#build").click(); page.wait_for_timeout(1800)
+    if not page.locator("#build-source").is_visible():
+        page.locator("#build-options > summary").click()
+    page.locator("#build-source").select_option("cv")
+    page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build-pages").select_option("1")
+    page.locator("#build").click()
+    page.wait_for_selector("#build:enabled", timeout=25000)
+    page.locator("#editor-tab-review").click()
+    if not page.locator("#ats-panel").evaluate("panel => panel.open"):
+        page.locator("#ats-panel > summary").click()
+
+    page.locator("details.review-fold > summary", has_text="Improve bullet wording").click()
+    page.route("**/api/draft", fake_ai)
     before_text = page.locator("#sheet").inner_text()
     page.locator("#ai-rewrite").click()
     page.wait_for_function("() => !document.getElementById('ai-rewrite').disabled", timeout=30000); page.wait_for_timeout(300)
     status = page.locator("#ai-rewrite-status").inner_text(); print("   status:", status)
     cards = page.locator("#ai-review .ai-change")
-    page.evaluate("document.querySelector('.ai-rewrite').scrollIntoView({block: 'start'})"); page.wait_for_timeout(300)
-    box = page.locator(".ai-rewrite").first.bounding_box(); page.screenshot(path=str(OUT / "ai_cards.png"), clip={"x": box["x"], "y": box["y"], "width": box["width"], "height": min(box["height"], 900)})
+    page.locator("#ai-rewrite").scroll_into_view_if_needed()
     n = cards.count()
-    check("each entry was sent with the job and keywords", len(calls) >= 1 and calls[0]["job"].startswith("Senior Data Engineer") and calls[0]["keywords"], str(len(calls)))
+    check("each submitted bullet had its posting, text and role context", calls and all("Senior Data Engineer" in body["job"] and body["heading"] and all(u["source"] and u["field"] == "bullets" for u in body["units"]) for body in calls), str(len(calls)))
     check("suggestions shown as before/after cards", n >= 3 and cards.nth(0).locator(".ai-before").count() == 1, str(n))
     check("nothing applied before accepting", page.locator("#sheet").inner_text() == before_text)
-    check("status counts rewrites and kept bullets", "to review below" in status and "left out" in status)
+    check("status counts the suggestions", f"{n} rewrites to review below" in status)
     # accept first, reject second-card (long), etc.
     first = cards.nth(0); after1 = first.locator(".ai-after").inner_text().replace("After", "", 1).strip()
     first.get_by_role("button", name="Accept").click(); page.wait_for_timeout(500)

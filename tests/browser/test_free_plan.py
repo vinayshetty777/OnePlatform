@@ -1,44 +1,88 @@
-import sys
-from common import BASE, CV, JOB, LINKEDIN_JOB, OUT  # sets up the Playwright path first
-from playwright.sync_api import sync_playwright
+"""A free account can preview one résumé. Project storage and downloads require Pro."""
+from common import BASE, CV, JOB
+from playwright.sync_api import sync_playwright, expect
 from authctx import fresh_context
-JOBS = ["Data Engineer\nWe need Python, SQL, Kafka and Delta Lake pipelines for our analytics platform team.",
-        "Data Analyst\nWe need SQL, Power BI dashboards and stakeholder reporting for our finance team weekly.",
-        "Analytics Engineer\nBuild dbt models and Delta Lake tables with SQL and Azure Data Factory orchestration.",
-        "BI Developer\nCreate Power BI reports and SQL data models for sales and operations teams every month."]
-fails, errors = [], []
-def check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + (" | " + detail if detail else "")); fails.append(name) if not ok else None
-with sync_playwright() as p:
-    b = p.chromium.launch(channel="msedge"); page = fresh_context(b, viewport={"width":1400,"height":2200}).new_page()
-    page.on("pageerror", lambda e: errors.append(str(e))); page.on("dialog", lambda d: d.accept())
-    names = lambda: page.evaluate("async () => (await (await fetch('/api/resume-projects')).json()).projects.map(p => p.name)")
-    page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc"); page.wait_for_timeout(600)
-    page.locator("#plan-text").evaluate("el => el.closest('details').open = true")
-    page.wait_for_function("() => document.getElementById('plan-text').textContent.includes('0 of 3')")
-    check("free plan line shown", "0 of 3" in page.locator("#plan-text").inner_text(), page.locator("#plan-text").inner_text())
-    page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV)
-    for job in JOBS:
-        page.locator("#build-job").fill(job); page.locator("#build").click(); page.wait_for_timeout(1800)
-    check("only 3 projects on the free plan", len(names()) == 3, str(names()))
-    check("limit explained", "free plan keeps up to 3" in page.locator("#project-status").inner_text(), page.locator("#project-status").inner_text())
-    check("plan line shows the limit reached", "3 of 3" in page.locator("#plan-text").inner_text() and page.locator("#upgrade").is_visible())
-    page.locator("#show-projects").click()
-    existing = names()[0]
-    page.locator("#project-list").select_option(existing)
-    page.locator("#open-project").click()
-    page.wait_for_function("name => document.getElementById('project-name').value === name", arg=existing)
-    page.get_by_label("Location").first.fill("Remote"); page.wait_for_timeout(2400)
-    check("editing an existing project still saves", page.evaluate("async n => (await (await fetch('/api/resume-projects?name=' + encodeURIComponent(n))).json()).document.personal.location", existing) == "Remote")
-    page.locator("#show-projects").click()
-    page.locator("#project-list").select_option(names()[-1]); page.locator("#delete-project").click(); page.wait_for_timeout(800)
-    page.locator("#close-projects").click()
-    page.locator("#build-job").fill(JOBS[3] + " More detail."); page.locator("#build").click(); page.wait_for_timeout(1800)
-    check("after deleting one, a new project can be saved", len(names()) == 3 and any("BI Developer" in n for n in names()), str(names()))
-    page.locator("#upgrade").click(); page.wait_for_timeout(800)
-    check("upgrade explains when checkout is not configured", "not configured" in page.locator("#project-status").inner_text(), page.locator("#project-status").inner_text())
-    plan = page.evaluate("async () => (await (await fetch('/api/plan')).json())")
-    check("résumé project count leaves auto-apply out", plan["projectsUsed"] == 3, str(plan))
-    check("no page errors", not errors, "; ".join(errors[:2]))
-    b.close()
-print("PLAN TEST PASSED" if not fails else "FAILURES: " + ", ".join(fails))
+
+
+def request(page, path, body=None):
+    # Chromium sends the local secure session on loopback. Keep the same browser
+    # cookie and origin behavior for the plan, preview and entitlement requests.
+    return page.evaluate("""async ([path, body]) => {
+        const response = await fetch(path, body === null ? {} : {
+            method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+        });
+        return {status: response.status, data: await response.json()};
+    }""", [path, body])
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="msedge")
+    ctx = fresh_context(browser, viewport={"width": 1366, "height": 900})
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(BASE + "/enhance-cv")
+    plan = request(page, "/api/plan")["data"]
+    assert plan["plan"] == "free" and plan["projectsUsed"] == 0
+    assert request(page, "/api/resume-preview")["data"] == {"preview": None}
+    form = page.locator("#preview-build")
+    expect(form).to_be_visible()
+    form.locator("input[type=file]").set_input_files({
+        "name": "sample.txt", "mimeType": "text/plain", "buffer": CV.encode()
+    })
+    form.locator("#preview-job").fill(JOB)
+    form.locator("#preview-template").select_option("modern")
+    with page.expect_response(lambda r: r.url.endswith("/api/resume-preview") and r.request.method == "POST") as built:
+        form.locator("button[type=submit]").click()
+    assert built.value.ok, built.value.status
+    saved = built.value.json()
+    assert set(saved) == {"preview"} and set(saved["preview"]) == {"markup", "settings"}
+    assert "Jane Doe" in saved["preview"]["markup"]
+    assert "tpl-modern" in saved["preview"]["markup"]
+    canvas = page.locator("#free-result canvas")
+    expect(canvas).to_be_visible(timeout=45000)
+    expect(form).to_be_hidden()
+    expect(page.locator("#preview-message")).to_contain_text("Saved to your account")
+    expect(page.locator("#download-pdf, #download-docx, #free-result a[download]")).to_have_count(0)
+    print("Free account built a single view-only preview.")
+
+    # Another submission cannot overwrite the first build or create a paid project.
+    second = request(page, "/api/resume-preview", {"cvText": CV.replace("Jane Doe", "Another Candidate"), "jobText": JOB})
+    assert second["status"] == 409 and second["data"]["code"] == "free_preview_used"
+    assert second["data"]["preview"] == saved["preview"]
+    with page.expect_response(lambda r: "/api/resume-preview?layout=1" in r.url) as switched:
+        page.locator("#preview-change-template").select_option("classic")
+    assert "tpl-classic" in switched.value.json()["preview"]["markup"]
+    expect(canvas).to_be_visible(timeout=45000)
+    assert request(page,"/api/resume-preview?layout=1",{"template":"invalid"})["status"]==400
+    page.reload()
+    expect(page.locator("#preview-limit")).to_contain_text("used your one free")
+    expect(page.locator("#preview-limit a")).to_have_attribute("href", "/plans")
+    expect(canvas).to_be_visible(timeout=45000)
+    expect(page.locator("#preview-change-template")).to_have_value("classic")
+    expect(form).to_be_hidden()
+    assert "jane doe" in canvas.get_attribute("aria-label").lower()
+    assert request(page, "/api/plan")["data"]["projectsUsed"] == 0
+    for path in ["/api/studio/resume-preview", "/api/studio/resume", "/api/resume-projects"]:
+        denied = request(page, path)
+        assert denied["status"] == 402 and denied["data"]["url"] == "/plans", (path, denied["status"])
+
+    other = fresh_context(browser)
+    second_page = other.new_page()
+    second_page.goto(BASE + "/enhance-cv")
+    expect(second_page.locator("#preview-build")).to_be_visible()
+    assert request(second_page, "/api/resume-preview") == {"status": 200, "data": {"preview": None}}
+    other.close()
+    print("Repeated build preserved the original. Paid APIs remained locked and account data stayed isolated.")
+
+    upgrade = page.locator("#preview-upgrade")
+    expect(upgrade).to_have_attribute("href", "/plans")
+    upgrade.click()
+    page.wait_for_url(BASE + "/plans")
+    expect(page.locator("#pricing h1")).to_be_visible(timeout=15000)
+    expect(page.locator("#pricing h1")).to_have_text("One Platform Pro")
+    expect(page.locator("#offers")).not_to_be_empty()
+    expect(page.locator("#welcome")).to_be_hidden()
+    assert not errors, errors
+    browser.close()
+    print("PLAN TEST PASSED")

@@ -41,3 +41,18 @@ test("German source text and an already translated document skip redundant trans
   assert.equal(doc.language,"de");
   assert.match(doc.summary,/Tests für Teams/);
 });
+
+test("translating a draft keeps its localized labels out of the model input",async()=>{
+  const resume=emptyResume();
+  resume.language="en";
+  resume.summary="Prepared sales reports.";
+  const requested=[];
+  await translateDoc(resume,"fr",async({lines})=>{
+    requested.push(...lines);
+    return {lines:lines.map(()=>"Analyse des données")};
+  });
+  assert.ok(requested.includes("Prepared sales reports."));
+  assert.ok(!requested.includes("Profil"));
+  assert.equal(resume.documentLabels.summary,"Profil");
+  assert.match(renderResumeHtml(resume),/Profil/);
+});

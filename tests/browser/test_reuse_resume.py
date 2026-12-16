@@ -1,10 +1,10 @@
 import sys, json
 from common import BASE, CV, JOB, LINKEDIN_JOB, OUT  # sets up the Playwright path first
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from authctx import fresh_context
 JOB_B = "Product Data Analyst – Growth (m/f/d)\nWe need Power BI dashboards, SQL reporting and stakeholder communication for our growth team."
 JOB_C = "Analytics Engineer, Data Platform\nBuild dbt models and Delta Lake tables with SQL; Azure Data Factory orchestration."
-A, B, C = "Senior Data Engineer (m/f/d)", "Product Data Analyst – Growth (m/f/d)", "Analytics Engineer, Data Platform"
+A, B, C = "Senior Data Engineer", "Product Data Analyst – Growth", "Analytics Engineer, Data Platform"
 fails, errors = [], []
 def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" | " + detail if detail else "")); fails.append(name) if not ok else None
@@ -14,21 +14,49 @@ with sync_playwright() as p:
     page.on("dialog", lambda d: d.accept()); page.on("pageerror", lambda e: errors.append(str(e)))
     project = lambda name: page.evaluate("async (n) => { const r = await fetch('/api/resume-projects?name=' + encodeURIComponent(n)); return r.ok ? await r.json() : null; }", name)
     names = lambda: page.evaluate("async () => (await (await fetch('/api/resume-projects')).json()).projects.map(p => p.name)")
-    headline = lambda: page.locator("#sheet .fhl").inner_text().strip()
+    headline = lambda: page.locator("#resume-headline").input_value().strip()
+
+    def source(name):
+        page.locator("#editor-tab-setup").click()
+        if not page.locator("#build-job").is_visible():
+            page.locator("#build-panel > summary").click()
+        if not page.locator("#build-source").is_visible():
+            page.locator("#build-options > summary").click()
+        page.locator("#build-source").select_option(name)
+
+    def build(posting):
+        page.locator("#build-job").fill(posting)
+        with page.expect_response(lambda r: "/api/resume-projects?" in r.url and r.request.method == "PUT",timeout=60000) as saved:
+            page.locator("#build").click()
+        assert saved.value.ok
+        expect(page.locator("#build")).to_be_enabled(timeout=45000)
+        expect(page.locator("#build-status")).to_contain_text("Saved as project")
 
     page.goto(BASE + "/enhance-cv"); page.wait_for_selector("#sheet .doc")
-    page.evaluate("document.querySelectorAll('details.pane-section').forEach(d => d.open = true)"); page.locator("#build-source").select_option("cv"); page.locator("#cv-text").fill(CV); page.locator("#build-job").fill(JOB); page.locator("#build").click(); page.wait_for_timeout(1500)
+    if not page.locator("#build-source").is_visible():
+        page.locator("#build-options > summary").click()
+    page.locator("#build-source").select_option("cv")
+    page.locator("#cv-text").fill(CV); build(JOB)
     check("building for job A creates a project named after its exact title", A in names(), str(names()))
     check("the build status says it was saved", "Saved as project" in page.locator("#build-status").inner_text())
 
-    area = page.get_by_label("Achievements, one per line").first
+    page.locator("#editor-tab-edit").click()
+    if not page.locator("#sections").is_visible():
+        page.locator("#sections-panel > summary").click()
+    work=page.locator("#sections > .card > details").filter(has=page.locator(":scope > summary strong", has_text="Experience")).first
+    if not work.evaluate("el=>el.open"):
+        work.locator(":scope > summary").click()
+    entry=work.locator(".entries > .card > details").first
+    if not entry.evaluate("el=>el.open"):
+        entry.locator(":scope > summary").click()
+    area=entry.locator("textarea").first
     area.fill(area.input_value() + "\nMentored two junior engineers on code reviews"); page.wait_for_timeout(2600)
     saved_a = project(A)
     check("edits auto-save into the active project", "Mentored two junior engineers" in json.dumps(saved_a["document"]))
 
     # Old résumé + new job description -> a new project.
-    page.locator("#build-source").select_option("current")
-    page.locator("#build-job").fill(JOB_B); page.locator("#build").click(); page.wait_for_timeout(1800)
+    source("current")
+    build(JOB_B)
     print("   status:", page.locator("#build-status").inner_text()[:260])
     check("tailoring to job B creates a new project", B in names(), str(names()))
     pb = project(B)
@@ -40,18 +68,23 @@ with sync_playwright() as p:
     check("the new project is now the active one", page.locator("#project-name").input_value() == B)
 
     # Changes now go to the new project, not the original.
-    page.get_by_label("Location").first.fill("Remote, EU"); page.wait_for_timeout(2600)
+    page.locator("#editor-tab-edit").click()
+    place=page.locator("#personal").get_by_label("Location",exact=True)
+    if not place.is_visible():
+        page.locator("#contact-panel > summary").click()
+    place.fill("Remote, EU"); page.wait_for_timeout(2600)
     check("later edits save to the new project", "Remote, EU" in json.dumps(project(B)["document"]) and "Remote, EU" not in json.dumps(project(A)["document"]))
 
     # Saved project + another job -> another new project; repeated titles get a suffix.
-    page.locator("#build-source").select_option("project:" + A)
-    page.locator("#build-job").fill(JOB_C); page.locator("#build").click(); page.wait_for_timeout(1800)
+    source("project:" + A)
+    build(JOB_C)
     check("tailoring the saved project to job C creates its own project", C in names() and headline() == C, str(names()))
-    page.locator("#build-source").select_option("current")
-    page.locator("#build-job").fill(JOB_B); page.locator("#build").click(); page.wait_for_timeout(1800)
+    source("current")
+    build(JOB_B)
     check("a repeated job title gets a numbered project name", B + " (2)" in names(), str(names()))
 
     # Undo returns auto-saving to the previous project; the new project stays.
+    page.locator("#review-built-resume").click()
     page.locator("#ats-undo").click(); page.wait_for_timeout(600)
     check("undo returns to the previous project", page.locator("#project-name").input_value() == C and headline() == C,
           page.locator("#project-name").input_value())

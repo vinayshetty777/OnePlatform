@@ -4,7 +4,7 @@ const local=new Map(), pending=new Map();
 function cachedPage(page){
   if(!page.sourceMetrics)return page;
   const sourceMetrics=Object.fromEntries(Object.entries(page.sourceMetrics).map(([name,value])=>[
-    name,{...value,calls:0,estimatedCostEur:0,cacheHits:value.calls || value.cacheHits?1:0},
+    name,{...value,calls:0,...(value.jobCredits!=null?{jobCredits:0}:{}),estimatedCostEur:0,cacheHits:value.calls || value.cacheHits?1:0},
   ]));
   console.log(JSON.stringify({event:"job_search_sources",resultCacheHit:true,providers:sourceMetrics}));
   return {...page,sourceMetrics};
@@ -23,7 +23,7 @@ async function write(key,value,seconds){
 export async function regionalJobPage(origin,query,after,fetchPage,cacheResults=true){
   if(after && !/^[a-f0-9-]{36}$/.test(after))return {status:400,error:"Invalid search continuation."};
   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(query)));
-  const prefix=origin+"/regional-cache/v3/"+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")+"/";
+  const prefix=origin+"/regional-cache/v7/"+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")+"/";
   const key=prefix+"page/"+(after||"first");
   const cached=cacheResults?await read(key):undefined;
   if(cached)return cachedPage(cached);
@@ -36,8 +36,11 @@ export async function regionalJobPage(origin,query,after,fetchPage,cacheResults=
     const next=pageState?crypto.randomUUID():null;
     if(next)await write(prefix+"position/"+next,pageState,1800);
     const page={...result,next,total:result.jobs.length};
-    if(cacheResults && !Object.values(result.sourceMetrics || {}).some(source=>source.skipped?.includes("budget") || source.skipped?.includes("paid-call")))
-      await write(key,page,result.failed?60:300);
+    if(cacheResults && (page.total || !result.failed) && !Object.values(result.sourceMetrics || {}).some(source=>source.incomplete || /budget|quota|credit limit|paid-call limit|rate limit|daily limit/i.test(source.skipped || ""))){
+      const ttl=page.jobs.reduce((seconds,job)=>Number.isFinite(job.expiresAt)?
+        Math.min(seconds,Math.floor((job.expiresAt-Date.now())/1000)):seconds,result.failed?60:300);
+      if(ttl>0)await write(key,page,ttl);
+    }
     return page;
   })();
   if(cacheResults)pending.set(key,task);

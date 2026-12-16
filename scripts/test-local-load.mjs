@@ -8,6 +8,23 @@ import {DatabaseSync} from "node:sqlite";
 import worker from "../dist/server/index.js";
 import {emptyResume} from "../studio-core.mjs";
 
+// Example: node scripts/test-local-load.mjs --sessions=5000,10000 --concurrency=48
+// Sessions are distinct synthetic identities across waves. Concurrency controls
+// the number of journeys in flight, not the number of active network sockets.
+const args=process.argv.slice(2);
+const mixed=args.includes("--mixed");
+if(args.some(a=>a!=="--mixed"&&!/^--(?:sessions|concurrency)=/.test(a)))throw Error("Use --sessions=5000,10000 --concurrency=48 [--mixed]");
+// Mixed mode keeps the search and write mix in 1/10 journeys. Remaining
+// journeys read their account, then load a project or the activity tracker.
+const fullJourney=i=>!mixed||[0,11,22,33].includes(i%40);
+const print=console.log;
+console.log=(...args)=>{if(!String(args[0]).startsWith('{"event":"job_search_sources"'))print(...args);};
+const waves=(args.find(a=>a.startsWith("--sessions="))?.slice(11)??"100,500,1000").split(",").map(Number);
+const concurrency=Number(args.find(a=>a.startsWith("--concurrency="))?.slice(14)??48);
+const activeSessions=waves.reduce((sum,n)=>sum+n,0);
+assert.ok(waves.every(n=>Number.isSafeInteger(n)&&n>0)&&activeSessions<=15000,"Use 1 to 15000 total sessions");
+assert.ok(Number.isInteger(concurrency)&&concurrency>=1&&concurrency<=128,"Use 1 to 128 concurrent journeys");
+
 const db=new DatabaseSync("");
 const migrations=new URL("../drizzle/",import.meta.url);
 for(const file of readdirSync(migrations).filter(f=>f.endsWith(".sql")).sort())
@@ -27,13 +44,13 @@ db.exec("BEGIN");
 for(let i=0;i<15000;i++){
   const account=uid(i),key=sha(account);
   createAccount.run(account,account);
-  if(i<1600){
+  if(i<activeSessions){
     createSession.run(sha(token(i)),account,Math.floor(now/1000)+3600);
     grant.run(account,key,now,now);
   }
   const resume=emptyResume();resume.personal.name=marker(i);
   const body=JSON.stringify({document:resume,cv:marker(i),job:description});
-  const history=i<1600 && i%20===0?100:1;
+  const history=i<activeSessions && i%20===0?100:1;
   for(let n=0;n<history;n++){
     const name="Previous role "+n;
     project.run(key,name,body,now);
@@ -79,7 +96,7 @@ await new Promise((ok,fail)=>server.once("error",fail).listen({port:0,host:"127.
 origin="http://127.0.0.1:"+server.address().port;
 // Keep the load generator's TCP footprint stable as virtual users increase.
 // Queueing for a socket is included in each request's latency.
-const transport=new Agent({keepAlive:true,maxSockets:128,maxFreeSockets:128});
+const transport=new Agent({keepAlive:true,maxSockets:concurrency,maxFreeSockets:concurrency});
 function localRequest(path,method,headers,body){
   return new Promise((resolve,reject)=>{
     const req=request(origin+path,{method,headers,agent:transport,signal:AbortSignal.timeout(60000)},res=>{
@@ -117,6 +134,11 @@ async function wave(sessions,offset){
   }
   async function journey(i){
     const account=await call(i,"account","/api/account");assert.equal(account.storageKey,sha(uid(i)));
+    if(!fullJourney(i)){
+      if(i%2===0)assert.equal((await call(i,"open","/api/resume-projects?name=Previous+role+0")).cv,marker(i));
+      else assert.ok((await call(i,"tracker","/api/application?view=activity&summary=1")).applications.some(j=>j.url==="https://example.org/history/0"));
+      return;
+    }
     const result=await call(i,"search","/api/jobs?country=germany&role=reporting+analyst&location=Berlin&days=7");
     assert.ok(result.jobs.some(j=>j.url===posting.url),"search lost the matching fixture");
     const previous=await call(i,"open","/api/resume-projects?name=Previous+role+0");assert.equal(previous.cv,marker(i));
@@ -131,9 +153,12 @@ async function wave(sessions,offset){
         const letter=await call(i,"draft letter","/api/draft",{kind:"cover_letter",language:"en",lengthMode:"half",
           profile:marker(i)+"\nReporting Analyst\nI used SQL to reconcile finance reports and investigated discrepancies with the finance team.",job:description,
           role:posting.title,company:posting.company});
-        assert.ok(letter.cover_letter?.length>80 && letter.language==="en","letter missing");
+        // This fixture deliberately provides no model credentials. Verify the
+        // safe retry state, then exercise the user-authored letter workflow.
+        assert.equal(letter.source,"retry");assert.equal(letter.validated,false);
+        assert.equal(letter.language,"en");assert.ok(!letter.cover_letter);
         const coverApi="/api/application?"+new URLSearchParams({project:name,kind:"cover"});
-        const document={sender:{name:marker(i)},paragraphs:letter.cover_letter.split(/\n\s*\n/),sourceJob:description};
+        const document={sender:{name:marker(i)},paragraphs:["I am applying for the Reporting Analyst position at Example.","I used SQL to reconcile finance reports and investigated discrepancies with the finance team."],sourceJob:description};
         await call(i,"save letter",coverApi,{document},"PUT");
         assert.equal((await call(i,"reopen letter",coverApi)).document.sender.name,marker(i));
         const receipt=await call(i,"submit","/api/application",{...posting,recordSubmitted:true});
@@ -151,19 +176,30 @@ async function wave(sessions,offset){
     }
   }
   const start=performance.now();
-  await Promise.all(Array.from({length:sessions},(_,n)=>journey(offset+n).catch(e=>{
-    failures++;const msg=[e.message,e.cause?.code].filter(Boolean).join(" ").slice(0,200);errors.set(msg,1+(errors.get(msg)||0));
-  })));
+  let next=0;
+  async function runNext(){
+    while(next<sessions){
+      const index=next++;
+      try{await journey(offset+index);}
+      catch(e){
+        failures++;
+        const msg=[e.message,e.cause?.code].filter(Boolean).join(" ").slice(0,200);
+        const key=errors.size>=10&&!errors.has(msg)?"Other errors":msg;
+        errors.set(key,1+(errors.get(key)||0));
+      }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(concurrency,sessions)},runNext));
   const seconds=(performance.now()-start)/1000;
-  console.log(JSON.stringify({sessions,requests:samples.length,failures,seconds:+seconds.toFixed(2),rps:+(samples.length/seconds).toFixed(1),
+  console.log(JSON.stringify({sessions,mixed,actions:Object.fromEntries([...types].map(([key,v])=>[key,v.length])),concurrency:Math.min(concurrency,sessions),requests:samples.length,failures,seconds:+seconds.toFixed(2),rps:+(samples.length/seconds).toFixed(1),
     p50:percentile(samples,.5),p95:percentile(samples,.95),p99:percentile(samples,.99),maxTrackerDbBytes:Math.max(0,...trackerBytes),
     actionP95:Object.fromEntries([...types].map(([key,v])=>[key,percentile(v,.95)])),errors:Object.fromEntries(errors)}));
   if(failures)process.exitCode=1;
 }
 try{
   let offset=0;
-  for(const sessions of [100,500,1000]){await wave(sessions,offset);offset+=sessions;}
+  for(const sessions of waves){await wave(sessions,offset);offset+=sessions;}
 }finally{
   transport.destroy();server.closeAllConnections();await new Promise(ok=>server.close(ok));
-  globalThis.fetch=loopbackFetch;db.close();
+  console.log=print;globalThis.fetch=loopbackFetch;db.close();
 }

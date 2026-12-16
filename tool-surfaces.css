@@ -1,0 +1,174 @@
+/* Screen chrome only. Keep the document preview, its overlays and all
+   print/export DOM free of decorative styles. */
+@media print{
+  .op-art{display:none!important}
+}
+@media screen{
+  .op-tool-banner{
+    --op-dim:#cccdd3;
+    isolation:isolate;position:relative;overflow:hidden;
+    box-sizing:border-box;
+  }
+  body :is(.mast.op-tool-banner,.finder .search-title.op-tool-banner,.history .intro.op-tool-banner,
+            #setup-banner.op-tool-banner,main>.hero.op-tool-banner){
+    background:radial-gradient(ellipse at 87% 35%,#303035,transparent 58%),#121214;
+    border:0;border-radius:24px;color:white;
+    padding:clamp(28px,2.7vw,42px) clamp(28px,3.3vw,56px);
+    box-shadow:0 10px 32px #00000008
+  }
+  body>.mast.op-tool-banner{width:min(1108px,calc(100% - clamp(32px,6vw,72px)));margin:26px auto 0}
+  .op-tool-banner.mast .wrap{padding:0}
+  .op-tool-banner.hero:after{display:none}
+  .op-tool-banner#setup-banner{margin:18px 0 22px}
+  body .op-tool-banner h1{
+    margin:0;max-width:none;color:white;letter-spacing:-.06em;
+    font:535 clamp(38px,4vw,60px)/1.07 Inter,Arial,sans-serif
+  }
+  body .op-tool-banner h1 em,
+  body .studio :is(#enhance-editor-nav,.guide-top) h1 em{
+    font:italic 400 1.14em/1 Instrument,Georgia,serif;
+    color:#e4e4e8;letter-spacing:-.04em
+  }
+  body .op-tool-banner p, body #setup-banner.op-tool-banner p{
+    color:var(--op-dim);margin:12px 0 0;
+    font:400 clamp(15px,1.12vw,18px)/1.5 Inter,Arial,sans-serif;
+    letter-spacing:-.02em;max-width:min(53ch,56%);text-wrap:pretty
+  }
+  body .finder .search-title.op-tool-banner,.history .intro.op-tool-banner{display:block}
+  body .history{margin-top:clamp(22px,2.5vw,36px)}
+  .history .controls{margin-top:24px}
+  .history .intro a.find,.finder .search-title #saved{
+    background:#fff;color:#16161a;padding:10px 18px;font:550 14px/1.35 Inter,Arial,sans-serif;
+    border-radius:28px;display:inline-flex;align-items:center;margin-top:18px;min-height:44px
+  }
+  .op-tool-banner :is(a,button):focus-visible{outline:2px solid #fff;outline-offset:4px}
+  canvas.op-art{
+    display:block;position:absolute;inset:0 1% 0 auto;z-index:-1;
+    width:42%;height:100%;pointer-events:none;user-select:none
+  }
+  canvas.op-art[data-scene=globe]{height:108%;top:-4%}
+  canvas.op-art[data-scene=voice]{width:40%;right:3%}
+  body .desk-tabs{border-radius:26px;background:#ededee;border:1px solid #ddd}
+  body .desk-tabs a{border-radius:24px;font-weight:550;min-height:40px;line-height:24px}
+  body .desk-tabs a[aria-current=page]{background:#171719;color:#fff}
+  body :is(.finder .search-panel,form#start,#target-form,.history .record,.history .empty){
+    border-color:#dedee2;box-shadow:0 6px 24px #12121605;border-radius:20px
+  }
+  #start #use-current{max-width:100%;white-space:normal;text-align:center;line-height:1.35;min-height:44px}
+  .finder .search-panel{padding:clamp(20px,2.1vw,32px)}
+  body :is(.finder #search,form#start button.primary,#target-form button[type=submit],.history .filters button){
+    border-radius:30px;font-weight:560;letter-spacing:-.018em
+  }
+  .finder .job .fit{background:#18181b;color:white;border-radius:14px}
+  .finder .job .fit small{color:#e6e6e9}
+  .history .record{margin-bottom:10px}
+  .history .docs :is(a,button){border-radius:24px}
+  body .history .record :is(h2,h3),.finder .job-top h3{letter-spacing:-.035em;font-weight:590}
+  body .history .filters button[aria-pressed=true]{background:#151517;color:white}
+
+  /* Keep the tool heading and tab strip in one compact sticky area. */
+  body .studio .editor-pane.enhance-editor{background:#f6f6f7;--edge:#dbdbde;--ink:#1a1a1c}
+  body .studio .enhance-editor #enhance-editor-nav,
+  .studio[data-guide] .editor-pane .guide-top{
+    background:linear-gradient(112deg,#121214 10%,#2b2c30);color:white;
+    padding:18px 17px 15px;isolation:isolate;border-bottom:none;
+    box-shadow:0 8px 22px #1515190a
+  }
+  .studio[data-guide] .editor-pane .guide-top{padding-inline:var(--pad)}
+  .studio #enhance-editor-nav .op-ribbon,.studio .guide-top .op-ribbon{
+    inset:0 0 32% 26%;opacity:.64;
+    mask-image:linear-gradient(100deg,transparent 10%,#000 85%);
+    overflow:hidden
+  }
+  .studio .guide-top .op-ribbon{inset:0 0 20% 24%;opacity:.34}
+  .studio .editor-pane #enhance-editor-nav h1,.studio .editor-pane .guide-top h1{
+    font:545 clamp(24px,2.1vw,32px)/1.1 Inter,Arial,sans-serif;
+    letter-spacing:-.055em;color:white
+  }
+  .studio .editor-pane #enhance-editor-nav h1{margin-bottom:16px}
+  .studio .editor-pane .guide-top h1{font-size:clamp(22px,1.85vw,29px)}
+  body .studio .editor-pane .editor-tabs{background:#ffffff15;border:1px solid #ffffff24;padding:3px}
+  .studio .editor-pane .editor-tabs button{font-weight:530;letter-spacing:-.02em;color:#ededf0}
+  .studio .editor-pane .editor-tabs button:hover{background:#ffffff14}
+  body .studio .editor-pane .editor-tabs button[aria-selected=true]{background:#fff;color:#121213;box-shadow:0 2px 6px #0002}
+  .studio .editor-pane .editor-tabs button:focus-visible,
+  .studio .editor-pane :is(.guide-top,#enhance-editor-nav) button:focus-visible{outline:2px solid white;outline-offset:3px}
+  .studio .editor-pane :is(#guide-full,#guide-return),.studio .editor-pane .guide-top .guide-mobile{
+    color:white;background:#202023;border:1px solid #ffffff50;border-radius:22px;font-weight:510;
+    padding:8px 13px;text-decoration:none
+  }
+  .studio .editor-pane :is(#guide-full,#guide-return,.guide-mobile):hover{color:#111;background:white}
+  .studio .editor-pane #guide-return{top:14px}
+  .studio .guide-top .guide-progress i{background:#ffffff35}
+  .studio .guide-top .guide-progress .reached{background:#fff}
+  .studio .guide-top .guide-menu summary,.studio .guide-top .guide-count{color:#ececef}
+  .studio .guide-top .guide-menu nav{color:#1a1a1d}
+  .studio .editor-pane .guide-intro h2{letter-spacing:-.052em}
+  .studio .editor-pane .editor-tools>.pane-section>summary{letter-spacing:-.023em;font-weight:590}
+  .studio .editor-pane .editor-tools>.pane-section>summary small{letter-spacing:0}
+  .studio .editor-pane .editor-tools>.pane-section[open]{border-color:#cfcfd3;box-shadow:0 6px 18px #13141a06}
+  body .studio>.preview-pane,body .studio[data-guide] .preview-pane{
+    background-color:#f0f0f2;
+    background-image:radial-gradient(#13141917 .8px,transparent 1px);background-size:16px 16px
+  }
+  body .studio>.preview-pane .no-print.toolbar :is(button,select),
+  body .studio>.preview-pane .resume-toolbar :is(button,select){
+    font-family:Inter,Arial,sans-serif;border-radius:24px;min-height:40px;
+    letter-spacing:-.015em;box-shadow:0 2px 6px #19191b06
+  }
+  .guide-page .guide-hero{isolation:isolate}
+  .guide-page .guide-hero .op-ribbon{color:#222;opacity:.16}
+  @media(max-width:900px){
+    body .op-tool-banner p, body #setup-banner.op-tool-banner p{max-width:62%}
+    .studio[data-guide] .editor-pane .guide-top{padding-block:14px 8px}
+    .studio .editor-pane .guide-top h1{font-size:22px}
+    .studio .editor-pane .guide-top :is(#guide-full,.guide-mobile){padding:8px 10px;font-size:12px}
+    .studio .editor-pane .guide-top .guide-row{gap:6px}
+    .studio #enhance-editor-nav .op-ribbon{inset:0 0 38% 29%}
+  }
+  @media(max-width:640px){
+    body :is(.mast.op-tool-banner,.finder .search-title.op-tool-banner,.history .intro.op-tool-banner,
+              #setup-banner.op-tool-banner,main>.hero.op-tool-banner){padding:21px;border-radius:19px}
+    body>.mast.op-tool-banner{margin-top:16px}
+    body .op-tool-banner h1{font-size:clamp(30px,8.5vw,42px);line-height:1.04}
+    body .op-tool-banner p, body #setup-banner.op-tool-banner p{max-width:31ch;font-size:14px;line-height:1.45;margin-top:9px}
+    .op-tool-banner canvas.op-art{width:53%;right:-6%;opacity:.46;mask-image:linear-gradient(100deg,transparent 8%,black 89%)}
+    body .op-tool-banner:has(.find,#saved) p{max-width:100%}
+    body .op-tool-banner:has(.find,#saved){padding-bottom:26px}
+    .op-tool-banner:has(.find,#saved) canvas.op-art{height:102px;top:auto;bottom:-2px;opacity:.95;right:1%;width:44%;mask-image:linear-gradient(180deg,transparent 0%,black 29%)}
+    body .history .intro a.find,.finder .search-title #saved{margin-top:24px}
+    .op-tool-banner canvas[data-scene=voice],.op-tool-banner canvas[data-scene=scanner]{
+      inset:auto 0 0 auto;width:39%;height:100%;opacity:.95;
+      mask-image:linear-gradient(95deg,transparent 0%,black 38%)
+    }
+    body #setup-banner.op-tool-banner p, body .op-tool-banner:has([data-scene=scanner]) p{max-width:63%}
+    .op-tool-banner#setup-banner canvas{top:auto;height:56%;bottom:7%;right:1%}
+    body .op-tool-banner.hero canvas{height:65%;top:auto;bottom:2%}
+    .finder .search-panel{padding:16px}
+    body .studio .enhance-editor #enhance-editor-nav{padding:12px}
+    .studio .editor-pane #enhance-editor-nav h1{font-size:23px;margin-bottom:12px}
+    .studio .editor-pane .editor-tabs button{font-size:13px;gap:5px;min-height:44px}
+    body .studio>.preview-pane .resume-toolbar button{min-height:44px}
+    .studio .editor-pane #guide-return{top:9px}
+    .studio .editor-pane .guide-top .guide-mobile{background:transparent;border:0;padding-inline:4px}
+    .studio .editor-pane .guide-top h1{font-size:clamp(17px,5.2vw,22px)}
+    body .studio>.preview-pane .no-print.toolbar :is(button,select){min-height:44px}
+  }
+}
+@media screen and (prefers-reduced-motion:no-preference){
+  @keyframes editor-current{from{transform:translate(-5%,7%) rotate(-7deg)}to{transform:translate(5%,-7%) rotate(6deg)}}
+  .studio .editor-pane .op-ribbon g{animation-name:editor-current;animation-duration:4.6s}
+  .studio .editor-pane .op-ribbon g+g{animation-duration:6.5s}
+  @keyframes tool-progress{0%{background-position:160% 0}100%{background-position:-80% 0}}
+  .studio .guide-top .guide-progress .reached{
+    background:linear-gradient(95deg,#fff 25%,#aaa 50%,#fff 75%) 0 0/210% 100%;
+    animation:tool-progress 3s linear infinite
+  }
+  .studio .editor-tabs button,.history .filters button,.finder .job,.history .record,
+  .studio .editor-tools>.pane-section,.studio .editor-tools .pane-section>summary:after{
+    transition:background-color .2s,border-color .2s,color .2s,box-shadow .25s,transform .25s
+  }
+  @media(hover:hover) and (pointer:fine){
+    .finder .job:hover,.history .record:hover{border-color:#a9a9ae;box-shadow:0 10px 24px #1515190c}
+  }
+}

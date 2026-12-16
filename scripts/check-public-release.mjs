@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
-import {appOrigin,site} from "../search-visibility.mjs";
+import {appOrigin,site,publicPaths} from "../search-visibility.mjs";
 const staging=process.argv.includes("--staging");
-const root=staging?"https://mono-release-one-platform-testing.vinayshetty7899.workers.dev":site;
+const root=staging?"https://one-platform-testing.vinayshetty7899.workers.dev":site;
 const application=staging?root:appOrigin;
 async function check(origin,path,expected=200,options={}){
   const res=await fetch(origin+path,{redirect:"manual",signal:AbortSignal.timeout(20000),...options});
@@ -15,7 +15,7 @@ const sitemap=await (await check(root,"/sitemap.xml")).text();
 const paths=[...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([,value])=>{
   const u=new URL(value);assert.equal(u.origin,site);return u.pathname;
 });
-assert.equal(paths.length,14);
+assert.deepEqual([...paths].sort(),[...publicPaths].sort());
 const robots=await (await check(root,"/robots.txt")).text();
 if(staging)assert.match(robots,/Disallow: \/\s*$/);
 else assert.ok(robots.includes("Sitemap: "+site+"/sitemap.xml"));
@@ -51,11 +51,16 @@ for(const path of ["/plans","/profile"]){
   assert.equal(new URL(r.headers.get("location"),application).pathname,"/login");
 }
 console.log("Account, verification, recovery and signed-out data checks passed.");
-for(const [country,amount] of [["germany","17.99"],["india","399"],["us","19.99"]]){
+for(const [country,prices] of [["germany",["2.99","19.99","50.97","89.94"]],["india",[]],["fr",["2.99","19.99"]],["gb",[]],["au",[]],["nl",["2.99","19.99"]],["us",["19.99"]]]){
   const res=await check(root,"/",303,{method:"POST",headers:{Origin:root},body:new URLSearchParams({country})});
   const price=res.headers.get("set-cookie").split(";")[0];
   const html=await (await check(root,"/",200,{headers:{cookie:price,"Accept-Language":"en-US"}})).text();
-  assert.ok(html.includes(amount),country+" pricing");
+  if(!prices.length){
+    assert.match(html,country==="india"?/temporarily paused in India/:/temporarily paused for this billing country/);
+    assert.ok(!html.includes("/plans?market="),country+" checkout link still present");
+    continue;
+  }
+  for(const amount of prices)assert.ok(html.includes(amount),country+" pricing "+amount);
   assert.ok(html.includes((staging?"":appOrigin)+"/plans?market="),country+" plan link");
 }
-console.log("German, Indian and US pricing and plan handoffs passed.");
+console.log("European and US plan links passed. UK, Australia and India checkout holds passed.");

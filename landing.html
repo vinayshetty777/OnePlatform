@@ -1,249 +1,17 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Paste a job, watch your résumé tailor itself live: exact job title, matched keywords, an ATS score you can raise, Word and PDF export, and a tracker for every application.">
-<title>One Platform · Tailor your résumé to every job, live</title>
+<meta name="description" content="Find jobs that fit your skills, check your ATS match, build or tailor a résumé, write a cover letter, prepare for interviews and track your applications with One Platform.">
+<title>One Platform · AI job search, résumé builder and ATS checker</title>
 <link rel="stylesheet" href="/cv-assets/tool-overview.css">
 <script type="module" src="/cv-assets/pricing-access.js"></script>
-<style>
-:root{--ink:#14322b;--deep:#0f3a30;--deep2:#174f3f;--lime:#d6fa94;--cream:#faf8f0;--paper:#fffdf8;--line:#cdd8c8;--amber:#e3a33b;--rose:#c9695a;--muted:#5d7268;color:var(--ink);background:var(--cream);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
-*{box-sizing:border-box}body{margin:0;overflow-x:hidden}a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}button{cursor:pointer}
-.wrap{max-width:1240px;margin:auto;padding-inline:clamp(18px,4.5vw,64px)}
-.skip,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.skip:focus{z-index:99;top:8px;left:8px;width:auto;height:auto;clip-path:none;background:#fff;padding:10px}
-:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
-h1,h2,h3{letter-spacing:-.03em;line-height:1.08}
-.serif{font-family:Georgia,"Times New Roman",serif;font-weight:normal}
-.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--deep2)}
-.eyebrow::before{content:"";width:22px;height:2px;background:currentColor}
-.cta{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:12px 22px;font-weight:700;text-decoration:none;background:var(--lime);color:#123a2a;transition:transform .2s,box-shadow .2s;will-change:transform}
-.cta:hover{box-shadow:0 10px 24px #0f3a3033}.cta.dark{background:var(--deep);color:#fff}.cta.ghost{background:transparent;border:1.5px solid currentColor}
-/* ---------- Header ---------- */
-header.top{position:sticky;top:0;z-index:40;backdrop-filter:saturate(1.4) blur(10px);background:#faf8f0d9;border-bottom:1px solid transparent;transition:border-color .2s}
-header.top.scrolled{border-color:var(--line)}
-header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:70px}
-.brand{font-size:21px;font-weight:800;letter-spacing:-.055em;text-decoration:none;display:flex;align-items:center}
-.brand .op-symbol{color:#175443;flex:none;margin-right:0}
-.top nav{display:flex;align-items:center;gap:20px}.top nav a{font-weight:600;text-decoration:none;font-size:15px}.top nav .links a{opacity:.8}.top nav .links a:hover{opacity:1}
-.top nav .links{display:flex;gap:20px}
-.progress{position:absolute;left:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--deep2),var(--lime));width:0}
-/* ---------- Landing hero and interactive résumé preview ---------- */
-.hero{padding-block:clamp(32px,3.8vw,56px) clamp(30px,4vw,56px);border-bottom:1px solid var(--line)}
-.hero-grid{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:clamp(26px,4vw,60px)}
-.hero-copy{padding-block:clamp(25px,4vw,60px) 12px}
-.hero-kicker{display:flex;align-items:center;gap:10px;margin:0 0 22px;color:#37664e;font-size:12px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
-.hero-kicker::before{content:"";width:32px;height:7px;border-block:1.5px solid currentColor}
-.hero h1{font:normal clamp(53px,4.95vw,73px)/1.01 Georgia,serif;letter-spacing:-.06em;margin:0;color:#173c31}
-.hero h1 em{display:block;color:#326c50;font-weight:normal}
-.hero h1 em span{position:relative;white-space:nowrap;isolation:isolate}
-.hero h1 em span::after{content:"";position:absolute;z-index:-1;left:0;right:-.02em;bottom:.03em;height:.11em;border-radius:65% 35% 55% 40%;background:#c9dc98;transform:rotate(-3deg)}
-.hero .lead{max-width:37ch;margin:25px 0;color:#43594e;font-size:clamp(16px,1.4vw,19px);line-height:1.55}
-.hero .actions,.hero .facts{display:flex;align-items:center;flex-wrap:wrap;gap:14px 20px}
-.hero .actions a{min-height:44px;display:inline-flex;align-items:center}
-.hero .actions .cta{padding:13px 22px;background:#173f32;color:#fff;gap:18px}
-.hero .actions .cta span{color:var(--lime);font-size:19px;line-height:1;transition:transform .2s}
-.hero .actions .cta:hover span{transform:translateX(3px)}
-.hero .actions .text{font-size:15px;font-weight:650;text-underline-offset:5px;text-decoration-color:#8ba492}
-.hero .facts{margin:21px 0 0;padding:0;list-style:none;color:#526357;font-size:13px}
-.hero .facts li::before{content:"✓";margin-right:6px;color:#356b4b;font-weight:700}
-.console{min-width:0;background:#fdfef9;border:1px solid #b9c9b9;border-radius:20px;box-shadow:0 18px 50px -30px #1c462f75}
-.preview-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px}
-.preview-title{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#254d39}
-.preview-title::before{content:"";width:8px;height:8px;border-radius:50%;background:#44845a;box-shadow:0 0 0 4px #e6efd9}
-.preview-modes{display:flex;border:1px solid #d5dfcf;border-radius:30px;background:#f3f5ec;padding:2px}
-.preview-modes button,.chip-btn{font-size:13px;font-weight:600;line-height:1.2}
-.preview-modes button{min-height:34px;padding:4px 11px;border:0;border-radius:25px;background:transparent;color:#4b6151}
-.preview-modes button[aria-pressed=true]{background:#244e3c;color:white}
-.preview-desk{isolation:isolate;position:relative;padding:23px clamp(18px,3vw,40px);background-color:#deead7;background-image:radial-gradient(#84a48185 .8px,transparent .8px),linear-gradient(120deg,#d4e5cf,#eaf0d7);background-size:12px 12px,100% 100%;border-block:1px solid #c9d6c1}
-.paper-stack{max-width:490px;margin:auto;position:relative}
-.paper-stack::before{content:"";position:absolute;inset:2px 0;background:#fafbf4;border:1px solid #b8c5b0;border-radius:4px;transform:rotate(-2deg);box-shadow:0 3px 8px #28493814}
-.paper-stack::after{content:"";position:absolute;top:-8px;right:13px;width:10px;height:30px;border:2px solid #aa864f;border-radius:8px;transform:rotate(12deg);box-shadow:inset 1px 0 #f4e3bf,1px 1px 1px #715c3430;pointer-events:none}
-#hero-sheet{--fs:12px;padding:clamp(18px,2.1vw,30px);border-radius:3px;border:1px solid #c4cfbb;background:#fffef9;box-shadow:0 6px 16px #28493823}
-#hero-sheet .who{margin-bottom:10px;padding-bottom:10px;border-bottom:1.5px solid var(--accent)}
-#hero-sheet .who h3{font-size:2.35em;text-transform:none;letter-spacing:-.04em;line-height:1.1}
-#hero-sheet .who .hl{font:650 1.05em/1.4 "Segoe UI",sans-serif}
-#hero-sheet h4{font:700 .8em/1.3 "Segoe UI",sans-serif;letter-spacing:.13em;color:#3d6350;border:0;margin:10px 0 4px}
-#hero-sheet li{margin-block:4px}
-#hero-sheet .role-line{flex-wrap:wrap;gap:2px 10px}
-#hero-sheet mark{background:#e2edbc;border-radius:2px}
-#hero-sheet .who small{font-family:"Segoe UI",sans-serif;line-height:1.45;margin-top:3px}
-#hero-sheet[data-compact=true] #hero-bullets li:nth-child(n+3){display:none}
-.sheet-toggle{display:block;border:0;padding:4px 0 0;background:none;color:#365d46;font:600 11px/1.4 "Segoe UI",sans-serif;text-decoration:underline;text-underline-offset:3px}
-.demo-controls{padding:0 16px 2px}
-.demo-roles{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:0 16px 12px}
-.demo-roles>span,.editor-body label{font-size:12px;color:#45604e;font-weight:700}
-.chips,.radar{display:flex;flex-wrap:wrap;gap:6px}
-.chip-btn{border:1px solid #cad6c5;background:#fffef9;color:#395240;border-radius:8px;padding:7px 12px;min-height:36px}
-.chip-btn:hover,.chip-btn:focus-visible{border-color:#64886b}
-.chip-btn[aria-pressed=true]{border-color:#577b52;background:#e6f0d7;color:#24452f}
-.job-pane{margin:0}
-.job-pane summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;min-height:40px;color:#365642;font-size:13px;font-weight:650;list-style:none}
-.job-pane summary::-webkit-details-marker{display:none}
-.job-pane summary::after{content:"+";font:22px/1 Georgia,serif}
-.job-pane[open] summary::after{content:"−"}
-.keyword-count{margin-left:auto;font-size:12px;color:#536c57;font-variant-numeric:tabular-nums}
-.keyword-count:not(:empty)::before{content:"";display:inline-block;width:28px;height:5px;margin:0 6px 2px 0;border-radius:6px;background:linear-gradient(to right,#45704c var(--coverage),#dce4d5 var(--coverage))}
-.editor-body{padding:6px 0 8px;display:grid;gap:7px}
-.editor-body label{margin:0}
-.editor-body textarea{width:100%;min-height:100px;resize:vertical;border-radius:9px;border:1px solid #bdceba;background:#fff;color:var(--ink);padding:10px 12px;font-size:14px;line-height:1.5}
-.kw{font-size:12px;padding:3px 8px;border-radius:5px;font-weight:600}
-.kw.hit{background:#edf3de;color:#34513a}.kw.miss{background:#fbf0d8;color:#765327}
-.match-note{margin:0;color:#526459;font-size:13px}
-@keyframes pop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
-@media(max-width:880px){
- .hero .hero-grid{grid-template-columns:1fr;gap:32px}
- .hero-copy{padding:0}.hero h1{max-width:16ch}
- .hero .lead{max-width:50ch}.console{width:100%;max-width:660px}
-}
-@media(max-width:540px){
- .hero{padding-block:30px}.hero h1{font-size:clamp(47px,12vw,65px)}
- .hero .lead{margin:17px 0}.hero .facts{margin-top:15px;gap:5px 14px}
- .hero-kicker{margin-bottom:14px}.hero .hero-grid{gap:24px}
- .preview-bar{padding:8px 11px}.preview-title{font-size:13px}
- .preview-modes button,.chip-btn,.sheet-toggle{min-height:44px}
- .preview-desk{padding:16px}.demo-controls{padding:0 11px}.demo-roles{padding:0 10px 8px}
- .job-pane summary{min-height:44px}.sheet-toggle{min-height:32px}
-}
-/* Mini résumé sheet (shared by hero and layout studio) */
-.sheet{--accent:#1f5f5b;--fs:10.4px;background:var(--paper);color:#1f2a26;border-radius:6px;padding:20px 22px;font:var(--fs)/1.42 Georgia,serif;box-shadow:0 2px 0 #00000014,0 18px 40px #0000002e;position:relative;min-width:0;overflow:hidden}
-.sheet .who{text-align:center;margin-bottom:6px}
-.sheet .who h3{margin:0;line-height:1.42;font-size:1.9em;font-weight:normal;letter-spacing:.06em;text-transform:uppercase}
-.sheet .who .hl{color:var(--accent);font-size:1.12em;transition:color .3s}
-.sheet .who small{display:block;color:#56645e;font-size:.92em}
-.sheet[data-layout=left] .who{text-align:left}
-.sheet[data-layout=split] .who{display:grid;grid-template-columns:1.3fr 1fr;text-align:left;align-items:end;gap:10px}.sheet[data-layout=split] .who small{text-align:right}
-.sheet h4{margin:9px 0 4px;font-size:1.02em;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid #b9c4bd;color:#22302b}
-.sheet p{margin:0 0 3px}.sheet ul{margin:0;padding-left:1.15em}.sheet li{margin:0 0 2px;will-change:transform}
-.sheet mark{background:linear-gradient(transparent 55%,#d6fa94 55%);color:inherit;padding:0 1px;transition:background .3s}
-.sheet .role-line{display:flex;justify-content:space-between;gap:8px}.sheet .role-line em{color:#56645e}
-.sheet .flash{animation:flash .9s}@keyframes flash{0%{background:#fff3c4}100%{background:transparent}}
-/* ---------- Sections ---------- */
-section.block{padding:clamp(64px,9vw,120px) 0 0}
-.block-head{max-width:760px;margin-bottom:34px}
-.block-head h2{font:normal clamp(34px,4.4vw,58px)/1.03 Georgia,serif;letter-spacing:-.045em;margin:12px 0 14px}
-.block-head p{color:var(--muted);font-size:18px;margin:0;max-width:60ch}
-/* Keep the copy readable before the observer runs, including without JavaScript. */
-.reveal.in{animation:section-arrive .7s cubic-bezier(.2,.8,.2,1)}
-@keyframes section-arrive{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
-/* ATS lab */
-.lab{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,48px);background:#fff;border:1px solid var(--line);border-radius:26px;padding:clamp(20px,3.5vw,40px)}
-.toggles{display:grid;gap:10px}
-.toggle{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:14px;cursor:pointer;transition:border-color .2s,background .2s}
-.toggle:hover{border-color:#94aa98}.toggle input{position:absolute;opacity:0}
-.toggle .sw{flex:none;width:40px;height:23px;border-radius:999px;background:#d9e1d6;position:relative;transition:background .2s;margin-top:2px}
-.toggle .sw::after{content:"";position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
-.toggle input:checked+.sw{background:var(--deep2)}.toggle input:checked+.sw::after{transform:translateX(17px)}
-.toggle input:focus-visible+.sw{outline:3px solid var(--amber);outline-offset:2px}
-.toggle b{display:block}.toggle small{color:var(--muted)}
-.gauge{display:grid;gap:14px;align-content:start}
-.gauge-top{display:flex;align-items:baseline;gap:14px}.gauge-top .big{font:normal 84px/1 Georgia,serif;letter-spacing:-.05em;color:var(--deep)}
-.gauge-top .verdict{font-weight:700;padding:4px 10px;border-radius:999px;background:#eef6e4}
-.bar{display:grid;grid-template-columns:150px 1fr 54px;gap:10px;align-items:center;font-size:14px}
-.bar .track{height:10px;border-radius:999px;background:#e8ede5;overflow:hidden}.bar .fill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#2f7a5e,#9bd36a);transition:width .7s cubic-bezier(.2,.8,.2,1)}
-.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
-.target{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--muted)}.target input{flex:1;accent-color:var(--deep2)}
-/* Bullet morph */
-.morph{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(20px,4vw,48px);align-items:center}
-.morph-card{background:var(--deep);color:#fff;border-radius:24px;padding:clamp(22px,3.5vw,40px);position:relative;overflow:hidden}
-.morph-card::before{content:"";position:absolute;right:-80px;top:-80px;width:240px;height:240px;border-radius:50%;background:#d6fa9420}
-.morph-stage{font:clamp(19px,2.1vw,26px)/1.4 Georgia,serif;min-height:5.6em;margin:14px 0 20px}
-.morph-stage ins{text-decoration:none;background:#d6fa9433;color:var(--lime);border-radius:4px;padding:0 3px;animation:pop .35s both}
-.steps-rail{display:flex;justify-content:space-between;font-size:12px;color:#b9d0c1;margin-top:6px}
-.morph-card input[type=range]{width:100%;accent-color:var(--lime)}
-.morph-side{display:grid;gap:14px}
-.morph-side .pick{display:flex;flex-wrap:wrap;gap:8px}
-.pill{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-weight:600;font-size:14px}.pill[aria-pressed=true]{border-color:var(--deep);background:var(--deep);color:#fff}
-.morph-side label{font-weight:700;font-size:14px}.morph-side input[type=text]{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}
-.note{font-size:14px;color:var(--muted)}
-/* Layout studio */
-.studio{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(20px,4vw,48px);align-items:start}
-.controls{display:grid;gap:18px;position:sticky;top:96px}
-.seg{display:inline-flex;background:#e8ede4;border-radius:14px;padding:4px;gap:4px;flex-wrap:wrap}.seg button{border:0;background:transparent;border-radius:10px;padding:9px 14px;font-weight:650}.seg button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #0002}
-.swatches{display:flex;gap:10px}.swatches button{width:34px;height:34px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px var(--line);background:var(--c)}.swatches button[aria-pressed=true]{box-shadow:0 0 0 2.5px var(--ink)}
-.control-label{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:8px;display:block}
-.fill-meter{display:grid;gap:6px}.fill-meter .track{height:12px;border-radius:999px;background:#e8ede5;overflow:hidden;position:relative}
-.fill-meter .fill{height:100%;background:var(--deep2);transition:width .4s,background .3s}.fill-meter .fill.over{background:var(--rose)}
-.fill-meter .track::after{content:"";position:absolute;left:80%;top:-3px;bottom:-3px;width:2px;background:#0004}
-.page-frame{aspect-ratio:210/297;background:var(--paper);border-radius:6px;box-shadow:0 20px 50px #14322b2e;overflow:hidden;position:relative}
-.page-frame .sheet{box-shadow:none;border-radius:0;height:auto;padding:7% 8%}
-.page-frame .fold{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,#fffdf8);pointer-events:none}
-.page-frame.over{outline:3px solid var(--rose);outline-offset:4px}
-/* Workflow */
-.flow{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(20px,5vw,64px)}
-.flow-sticky{position:sticky;top:110px;align-self:start}
-.flow-visual{background:#fff;border:1px solid var(--line);border-radius:24px;padding:26px;min-height:300px;display:grid;place-items:center;text-align:center}
-.flow-visual .icon{font-size:64px;line-height:1;transition:transform .4s}.flow-visual h3{font:normal 30px/1.1 Georgia,serif;margin:14px 0 6px}.flow-visual p{color:var(--muted);margin:0}
-.flow-steps{position:relative;padding-left:34px}
-.flow-steps::before{content:"";position:absolute;left:11px;top:8px;bottom:8px;width:2px;background:var(--line)}
-.flow-steps .line{position:absolute;left:11px;top:8px;width:2px;height:0;background:var(--deep2);transition:height .3s}
-.step{position:relative;padding:22px 0 48px}
-.step p a{display:block;width:fit-content;margin-top:.5em}
-.step p a,.feature h3 a{text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}
-.step p a:hover,.feature h3 a:hover{text-decoration-thickness:2px}
-.step::before{content:attr(data-n);position:absolute;left:-34px;top:20px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:800;transition:all .3s}
-.step.on::before{background:var(--deep2);border-color:var(--deep2);color:#fff}
-.step h3{font:normal 28px/1.1 Georgia,serif;margin:0 0 8px}.step p{color:var(--muted);margin:0;max-width:52ch}
-/* Features */
-.features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.feature{position:relative;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:20px;padding:24px;transition:transform .25s}
-.feature::before{content:"";position:absolute;inset:0;background:radial-gradient(260px circle at var(--x,50%) var(--y,50%),#d6fa9455,transparent 60%);opacity:0;transition:opacity .3s;pointer-events:none}
-.feature:hover::before{opacity:1}.feature:hover{transform:translateY(-3px)}
-.feature .glyph{width:42px;height:42px;border-radius:12px;background:var(--deep);color:var(--lime);display:grid;place-items:center;font-size:20px;margin-bottom:14px}
-.feature h3{font-size:19px;margin:0 0 6px;letter-spacing:-.01em}.feature p{margin:0;color:var(--muted);font-size:15px}
-/* Pricing */
-.plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:920px}
-.plan{border-radius:24px;padding:30px;border:1px solid var(--line);background:#fff}
-.plan.pro{background:var(--deep);color:#fff;border-color:var(--deep);position:relative}
-.plan.pro .tag{position:absolute;top:18px;right:18px;background:var(--lime);color:#123a2a;font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px}
-.plan h3{font:normal 34px/1 Georgia,serif;margin:0 0 6px}.plan .sub{color:var(--muted);margin:0 0 18px}.plan.pro .sub{color:#c9dccd}
-.plan ul{list-style:none;padding:0;margin:0 0 22px;display:grid;gap:9px}.plan li{padding-left:26px;position:relative}
-.plan li::before{content:"✓";position:absolute;left:0;font-weight:800;color:var(--deep2)}.plan.pro li::before{color:var(--lime)}
-/* FAQ */
-.faq{max-width:860px}.faq details{border-top:1px solid var(--line);padding:18px 0}.faq details:last-child{border-bottom:1px solid var(--line)}
-.faq summary{cursor:pointer;font-size:19px;font-weight:650;list-style:none;display:flex;justify-content:space-between;gap:16px}
-.faq summary::-webkit-details-marker{display:none}.faq summary::after{content:"+";flex:none;font-size:26px;line-height:1;width:1ch;text-align:center}.faq details[open] summary::after{content:"−"}
-.faq p{color:var(--muted);margin:10px 0 0;max-width:68ch}
-/* Final CTA + footer */
-.final{margin-top:clamp(64px,9vw,120px);border-radius:30px;background:linear-gradient(135deg,#d6fa94,#b8ec7a);padding:clamp(30px,6vw,72px);display:grid;grid-template-columns:1.4fr 1fr;gap:24px;align-items:center}
-.final h2{font:normal clamp(36px,4.8vw,64px)/1 Georgia,serif;letter-spacing:-.05em;margin:0}
-.final .typed{border-right:3px solid var(--ink);padding-right:2px;animation:caret 1s steps(1) infinite}@keyframes caret{50%{border-color:transparent}}
-.company-footer{display:grid;grid-template-columns:2fr 1fr;gap:32px;padding-block:48px;margin-top:48px;border-top:1px solid var(--line)}
-.company-footer h2{margin:0 0 12px;font:normal 26px/1.2 Georgia,serif}.company-footer p{max-width:56ch;margin:0 0 18px;color:var(--muted)}
-.company-footer address{display:grid;gap:9px;font-style:normal}.company-footer address a{overflow-wrap:anywhere}
-/* ---------- Responsive ---------- */
-@media(max-width:1020px){.lab,.morph,.studio,.flow{grid-template-columns:1fr}.controls,.flow-sticky{position:static}.features{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.top nav .links{display:none}.features,.plans,.final,.company-footer{grid-template-columns:1fr}.bar{grid-template-columns:110px 1fr 44px}.gauge-top .big{font-size:64px}.hero h1 em{white-space:normal}}
-
-@media screen and (max-width:640px){
-  header.top .wrap{min-height:48px;padding-inline:12px;gap:8px}
-  .top .brand .op-symbol{width:27px;height:30px}
-  .top .brand .op-wordmark{font-size:21px}
-  .top .brand .op-wordmark small{font-size:9px;margin:0}
-  .top nav{gap:10px}.top nav>a{display:inline-flex;align-items:center;min-height:44px}
-  .top nav .cta{padding:8px 13px;white-space:nowrap}
-  .hero .actions{gap:8px 16px}
-}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
-.op-wordmark{font:600 clamp(25px,3vw,30px)/1 Georgia,serif;letter-spacing:-.045em;display:inline-flex;flex-direction:column;align-items:stretch;text-align:left;line-height:1}.op-wordmark small{margin:1px 0 0;padding:0;font:500 10px/1.2 "Segoe UI",sans-serif;letter-spacing:.075em}.site-footer{margin-top:clamp(3rem,7vw,7rem);background:#103e34;color:#f6f5ef;border-top:4px solid #cfe59e}
-.site-footer .footer-columns{display:grid;grid-template-columns:1.35fr .85fr 1fr;gap:clamp(24px,5vw,80px);padding-block:clamp(36px,6vw,78px)}
-.site-footer h2{margin:0 0 16px;font:normal clamp(30px,4vw,48px)/1.05 Georgia,serif}.site-footer h3{margin:0 0 16px;color:#dcf4b4;font-size:17px}
-.site-footer p{margin:0 0 16px;max-width:39ch;color:#d4e4dd;line-height:1.6}.site-footer ul,.site-footer address{display:grid;gap:9px;margin:0;padding:0;list-style:none;font-style:normal}
-.site-footer a{color:inherit;text-decoration:underline;text-decoration-color:#73978a;text-underline-offset:4px;overflow-wrap:anywhere}.site-footer a:hover,.site-footer a:focus-visible{color:#dcf4b4}.site-footer address span{display:flex;flex-wrap:wrap;gap:10px}
-@media(max-width:760px){.site-footer .footer-columns{grid-template-columns:1fr}.site-footer section+section{padding-top:20px;border-top:1px solid #486b60}}
-.visitor-tools{position:relative}.visitor-tools summary{cursor:pointer;font-size:15px;font-weight:650;list-style:none;padding:.55rem .25rem}.visitor-tools summary::-webkit-details-marker{display:none}.visitor-tools summary::after{content:"▾";margin-left:.3em}
-.visitor-tools>div{position:absolute;top:100%;right:0;min-width:190px;padding:6px;display:grid;border:1px solid #c8d3c7;border-radius:12px;background:#fffef9;box-shadow:0 12px 26px #173a3020}.visitor-tools:not([open])>div{display:none}.visitor-tools>div a{padding:.6em .8em;border-radius:7px}.visitor-tools>div a:is(:hover,:focus-visible){background:#e5efde}
-@media(max-width:580px){.top nav{gap:7px}.visitor-tools>div{right:-55px}.top .wrap{flex-wrap:wrap}}
-#tailored-example{scroll-margin-top:6rem}
-:where(a,button,summary,input):focus-visible{outline:3px solid #ae7612;outline-offset:3px}
-@media(max-width:640px){
-  :where(a,button,summary){min-width:44px;min-height:44px}
-  :where(a,summary){display:inline-flex;align-items:center}
-}
-</style>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/cv-assets/inter.woff2">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/cv-assets/instrument.woff2">
 <link rel="stylesheet" href="/cv-assets/reel-wall.css">
+<link rel="stylesheet" href="/cv-assets/landing.css">
+<script type="module" src="/cv-assets/landing.js"></script>
 <noscript><style>
-  main .hero,#lab,#bullets,#studio,.flow-sticky,.gallery-head p{display:none}
-  .flow{display:block}.flow .step{opacity:1;min-height:auto;padding-block:22px}
+  .interactive,#bullets,.console,.studio,.demo-only,.tour-links a[href^="#"]{display:none!important}
+  .tour-links{display:block!important}
   .static-templates{display:flex;justify-content:center;gap:3%;margin-block:24px}
   .static-templates img{width:29%;height:auto;box-shadow:0 6px 24px #0001}
 </style></noscript>
@@ -260,28 +28,34 @@ if (new URLSearchParams(location.search).get("intro")==="1" && !matchMedia("(pre
   <nav class="navbar" aria-label="Visitor navigation">
     <div class="middle">
       <details><summary>Tools</summary><div>
-        <a href="/tools/ats-checker">ATS Check</a><a href="/jobs">AI Job Search</a>
-        <a href="/enhance-cv">Enhance CV</a><a href="/cover-letter">Cover Letter</a>
-        <a href="/resume-builder">Résumé builder</a><a href="/tools/interview-prep">Interview prep</a><a href="/applications">Applications</a>
+        <div class="tour-links">
+          <a href="/tools/ats-checker">ATS Check</a><a href="#lab" aria-label="Try the ATS Check demo">Demo ↓</a>
+          <a href="/jobs">AI Job Search</a><a href="#search-demo" aria-label="Try the job search demo">Demo ↓</a>
+          <a href="/enhance-cv">Enhance CV</a><a href="#enhance" aria-label="Try the Enhance CV demo">Demo ↓</a>
+          <a href="/cover-letter">Cover Letter</a><a href="#letter" aria-label="Try the cover letter demo">Demo ↓</a>
+          <a href="/resume-builder">Résumé builder</a><a href="#studio" aria-label="Try the résumé builder demo">Demo ↓</a>
+          <a href="/tools/interview-prep">Interview prep</a><a href="#interview" aria-label="Try the interview demo">Demo ↓</a>
+          <a href="/applications">Applications</a><a href="#tracker" aria-label="Try the application tracker demo">Demo ↓</a>
+        </div>
         <a class="small-nav" href="#templates">Templates</a>
-        <a class="small-nav" href="#tailored-example">How it works</a>
+        <a class="small-nav" href="#main">How it works</a>
         <a class="small-nav" href="#plans">Pricing</a>
       </div></details>
-      <a href="#templates">Templates</a><a href="#tailored-example">How it works</a><a href="#plans">Pricing</a>
+      <a href="#templates">Templates</a><a href="#main">How it works</a><a href="#plans">Pricing</a>
     </div>
     <a href="/login__AUTH_QUERY__">Log in</a><a class="cta start" href="/register__AUTH_QUERY__">Get started <span aria-hidden="true">↗</span></a>
-  </nav></div><div class="progress" id="progress" aria-hidden="true"></div>
+  </nav></div>
 </header>
 <section class="showcase" aria-labelledby="landing-title">
   <div class="showcase-text">
-    <div class="studio-label"><span aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> AI career studio</div>
-    <h1 id="landing-title">A résumé for <em>every role.</em></h1>
-    <p>Use One Platform to find jobs, tailor your résumé to a posting, check your ATS score and draft a cover letter.</p>
+    <div class="studio-label"><span aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> AI job search &amp; application tools</div>
+    <h1 id="landing-title">Find your fit. <em>Make it yours.</em></h1>
+    <p>Find roles that match your skills. Turn one CV into a tailored résumé, a cover letter and a plan for your interview.</p>
     <div class="hero-buttons">
-      <a href="/register?next=%2Fresume-builder" class="cta">Build my résumé <span class="north" aria-hidden="true">↗</span></a>
+      <a href="/register?next=%2Fjobs" class="cta">Find jobs <span class="north" aria-hidden="true">↗</span></a>
       <a class="check cta" href="/register?next=%2Fats-checker"><i aria-hidden="true"></i>Check ATS score</a>
     </div>
-    <span class="hero-note">3 free ATS checks</span>
+    <span class="hero-note">3 free ATS checks &nbsp;·&nbsp; No card needed</span>
   </div>
   <div id="reel-root">
     <a class="wall first-cover" href="/resume-builder" aria-label="View résumé templates in the builder">
@@ -295,23 +69,88 @@ if (new URLSearchParams(location.search).get("intro")==="1" && !matchMedia("(pre
 </section>
 <script type="module" src="/cv-assets/reel-wall.js"></script>
 <nav class="quick-tools" aria-label="Explore One Platform tools">
-  <a href="/tools/ats-checker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8l-5-5v5h5M8 14l3 3 5-6"/></svg>ATS Check</a>
-  <a href="/jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6"/></svg>AI Job Search</a>
-  <a href="/enhance-cv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-9-9 6 0 9-3 9-9ZM19 2v6m-3-3h6"/></svg>Enhance CV</a>
-  <a href="/cover-letter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg>Cover Letter</a>
+  <a href="#lab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8l-5-5v5h5M8 14l3 3 5-6"/></svg>ATS Check</a>
+  <a href="#search-demo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6"/></svg>AI Job Search</a>
+  <a href="#enhance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-9-9 6 0 9-3 9-9ZM19 2v6m-3-3h6"/></svg>Enhance CV</a>
+  <a href="#letter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg>Cover Letter</a>
 </nav>
-<main id="main" class="wrap">
-<section class="hero" aria-labelledby="hero-title">
-  <div class="hero-grid">
-    <div class="hero-copy">
-      <p class="hero-kicker">Résumé studio</p>
-      <h2 id="hero-title">Tailor your résumé to a job description.</h2>
-      <p class="lead">Choose a role and compare the original résumé with the tailored version. See which projects move up when the job calls for data pipelines or product experiments.</p>
+
+<main id="main">
+<section class="spread container" id="search-demo">
+  <div class="copy reveal">
+    <span class="kicker">01 &nbsp; / &nbsp; AI Job Search</span>
+    <h2>Where will you <em>work next?</em></h2>
+    <p>Upload your CV to start with your skills and experience, or type a role and location. Filter by region, seniority and posting date. With a résumé, your closest matches appear first.</p>
+    <p>Pick a listing to open its job description in the résumé or cover letter editor.</p>
+    <div class="actions">
+      <a class="cta" href="/register?next=%2Fjobs">Search jobs <span aria-hidden="true">↗</span></a>
+    </div>
+    <nav class="actions" aria-label="Regional application guides">
+      <span>Job guides</span>
+      <a class="text" href="/guides/english-speaking-jobs-europe">Europe</a>
+      <a class="text" href="/guides/career-change-resume-us">USA</a>
+      <a class="text" href="/guides/off-campus-fresher-resume-india">India</a>
+    </nav>
+  </div>
+  <div class="map-stage interactive">
+    <div class="globe"><canvas data-scene="globe" id="earth" aria-hidden="true"></canvas></div>
+    <div class="map-tools"><span>Sample matches</span></div>
+    <div class="map-result" aria-live="polite">
+      <div id="map-job"><small id="city-name"></small><strong id="job-name"></strong><span id="job-tags"></span></div>
+      <b id="match"></b>
+    </div>
+    <div class="choice" role="group" aria-label="Explore sample matches by city">
+      <button data-city="0" aria-pressed="true">Berlin</button><button data-city="1" aria-pressed="false">London</button><button data-city="2" aria-pressed="false">Bengaluru</button>
+    </div>
+  </div>
+</section>
+<section class="ink hero" id="lab">
+ <div class="container">
+  <div class="spread intro reveal">
+    <div class="copy">
+      <span class="kicker">02 &nbsp; / &nbsp; ATS Check</span>
+      <h2>How close is <em>your match?</em></h2>
+    </div>
+    <div class="copy">
+      <p>Compare your résumé with the posting. See which skills match, where the layout gets in the way and which achievements could be clearer. <span class="demo-only">Try the switches to see how the sample score changes.</span></p>
       <div class="actions">
         <a class="cta" href="/register?next=%2Fats-checker">Check my résumé free <span aria-hidden="true">→</span></a>
         <a class="text" href="#tailored-example">See a tailored example</a>
       </div>
       <p class="facts">3 free ATS checks · 1 free tailored preview · No card needed</p>
+    </div>
+  </div>
+  <div class="score-lab interactive">
+    <div class="dial">
+      <svg viewBox="0 0 220 220" aria-hidden="true">
+        <circle cx="110" cy="110" r="103" stroke="#505053" stroke-dasharray="1 4" stroke-width="6"/>
+        <circle cx="110" cy="110" r="92" stroke="#333337"/>
+        <circle cx="110" cy="110" r="92" id="score-ring" pathLength="100" stroke="white" stroke-dasharray="100" stroke-dashoffset="46"/>
+      </svg>
+      <div><small>Sample ATS score</small><strong><span id="lab-score">55</span>%</strong><span id="lab-verdict" role="status">Needs work</span></div>
+    </div>
+    <div class="score-breakdown"><div id="lab-bars"></div>
+      <div class="target"><label for="lab-target">Your target</label><input id="lab-target" type="range" min="60" max="100" step="5" value="85"><b id="lab-target-v">85%</b></div>
+      <p class="note" id="lab-note"></p>
+    </div>
+    <div class="toggles" role="group" aria-label="Fixes to apply">
+      <label class="toggle"><input type="checkbox" data-fix="title"><span class="sw"></span><span><b>Name the target role in your headline</b><small>Keep your actual job titles in the experience section.</small></span></label>
+      <label class="toggle"><input type="checkbox" data-fix="keywords"><span class="sw"></span><span><b>Add job keywords your CV already proves</b><small>Skills from your original CV that the posting asks for.</small></span></label>
+      <label class="toggle"><input type="checkbox" data-fix="numbers"><span class="sw"></span><span><b>Put numbers in your bullets</b><small>“used by 40 managers”, “cut runtime by 30%”.</small></span></label>
+      <label class="toggle"><input type="checkbox" data-fix="layout"><span class="sw"></span><span><b>Single column, standard headings</b><small>Make the reading order and section names clear.</small></span></label>
+      <label class="toggle"><input type="checkbox" data-fix="openers"><span class="sw"></span><span><b>Replace weak openers</b><small>“Responsible for…” becomes what you actually did.</small></span></label>
+    </div>
+  </div>
+ </div>
+</section>
+<section id="enhance" class="container">
+  <div class="spread">
+    <div class="copy reveal">
+      <span class="kicker">03 &nbsp; / &nbsp; Enhance CV</span>
+      <h2>One résumé.<br><em>Different roles.</em></h2>
+      <p>Choose a job and let AI suggest changes to the summary, bullet points and skills. Review each edit against your original, choose where to work in a keyword and check the new score.</p>
+      <p class="demo-only">Switch roles in Alex’s example to see how the same experience can tell a different story.</p>
+      <a class="cta" href="/register?next=%2Fenhance-cv">Tailor my CV <span aria-hidden="true">↗</span></a>
     </div>
     <div class="console" id="tailored-example" role="region" aria-labelledby="preview-title">
       <div class="preview-bar">
@@ -351,30 +190,8 @@ if (new URLSearchParams(location.search).get("intro")==="1" && !matchMedia("(pre
       </div>
     </div>
   </div>
-</section>
-<!-- ===================== ATS lab ===================== -->
-<section class="block" id="lab" aria-labelledby="lab-title">
-  <div class="block-head reveal"><span class="eyebrow">ATS score lab</span><h2 id="lab-title">How do edits affect your ATS score?</h2><p>Employers use applicant tracking systems (ATS) to manage applications. Try five edits on this sample résumé and see how each changes One Platform’s estimate of the match.</p></div>
-  <div class="lab reveal">
-    <div class="toggles" role="group" aria-label="Fixes to apply">
-      <label class="toggle"><input type="checkbox" data-fix="title"><span class="sw"></span><span><b>Name the target role in your headline</b><small>Keep your actual job titles in the experience section.</small></span></label>
-      <label class="toggle"><input type="checkbox" data-fix="keywords"><span class="sw"></span><span><b>Add job keywords your CV already proves</b><small>Skills from your original CV that the posting asks for.</small></span></label>
-      <label class="toggle"><input type="checkbox" data-fix="numbers"><span class="sw"></span><span><b>Put numbers in your bullets</b><small>“used by 40 managers”, “cut runtime by 30%”.</small></span></label>
-      <label class="toggle"><input type="checkbox" data-fix="layout"><span class="sw"></span><span><b>Single column, standard headings</b><small>Make the reading order and section names clear.</small></span></label>
-      <label class="toggle"><input type="checkbox" data-fix="openers"><span class="sw"></span><span><b>Replace weak openers</b><small>“Responsible for…” becomes what you actually did.</small></span></label>
-    </div>
-    <div class="gauge" aria-live="polite">
-      <div class="gauge-top"><span class="big" id="lab-score">54</span><span class="verdict" id="lab-verdict">Needs work</span></div>
-      <div id="lab-bars"></div>
-      <div class="target"><label for="lab-target">Your target</label><input id="lab-target" type="range" min="60" max="100" step="5" value="85"><b id="lab-target-v">85%</b></div>
-      <p class="note" id="lab-note"></p>
-    </div>
-  </div>
-</section>
-
-<!-- ===================== Bullet morph ===================== -->
-<section class="block" id="bullets" aria-labelledby="morph-title">
-  <div class="block-head reveal"><span class="eyebrow">One bullet, three moves</span><h2 id="morph-title">Write a stronger résumé bullet.</h2><p>Move the slider to compare the original line with a rewrite. Notice how naming the tool and describing the result gives a recruiter more to go on.</p></div>
+  <section id="bullets" aria-labelledby="rewrite-title">
+    <h3 id="rewrite-title">Try a bullet rewrite</h3>
   <div class="morph reveal">
     <div class="morph-side">
       <div class="pick" role="group" aria-label="Example bullet">
@@ -387,55 +204,44 @@ if (new URLSearchParams(location.search).get("intro")==="1" && !matchMedia("(pre
       <p class="note">Try a different result in this example. In your own résumé, only use numbers you can explain in an interview.</p>
     </div>
     <div class="morph-card">
-      <span class="eyebrow" style="color:#d6fa94" id="morph-step-name">Original</span>
+      <span class="eyebrow" id="morph-step-name">Original</span>
       <p class="morph-stage" id="morph-stage" aria-live="polite"></p>
       <input type="range" id="morph-range" min="0" max="3" step="1" value="0" aria-label="Rewrite step">
       <div class="steps-rail"><span>Original</span><span>Job's words</span><span>Your result</span><span>Tightened</span></div>
     </div>
-  </div>
+    </div>
+  </section>
 </section>
-
-<!-- ===================== Layout studio ===================== -->
-<section class="block" id="studio" aria-labelledby="studio-title">
-  <div class="block-head reveal"><span class="eyebrow">Layout studio</span><h2 id="studio-title">Compare three résumé layouts.</h2><p>Switch the header, adjust the type size and add another role. Check how much space your experience takes before choosing a one-page or two-page résumé.</p></div>
-  <div class="studio reveal">
+<section id="studio">
+  <div class="container">
+    <div class="copy reveal">
+      <span class="kicker">04 &nbsp; / &nbsp; Résumé builder</span>
+      <h2>Start with a <em>blank page.</em></h2>
+      <p>Build from scratch with guided sections for your experience, education and skills. Ask AI to clarify or shorten a line. <span class="demo-only">Try the layout controls here to see how much fits on a page.</span></p>
+      <a class="cta" href="/register?next=%2Fresume-builder">Build my résumé <span aria-hidden="true">↗</span></a>
+    </div>
+  <div class="studio">
     <div class="controls">
       <div><span class="control-label">Header</span><div class="seg" role="group" aria-label="Header layout">
         <button type="button" data-layout="centred" aria-pressed="true">Centred</button><button type="button" data-layout="left" aria-pressed="false">Left</button><button type="button" data-layout="split" aria-pressed="false">Split</button></div></div>
       <div><span class="control-label">Accent</span><div class="swatches" role="group" aria-label="Accent colour">
-        <button type="button" style="--c:#1f5f5b" data-accent="#1f5f5b" aria-pressed="true" aria-label="Teal"></button>
+        <button type="button" style="--c:#151518" data-accent="#151518" aria-pressed="true" aria-label="Black"></button>
         <button type="button" style="--c:#24427a" data-accent="#24427a" aria-pressed="false" aria-label="Navy"></button>
         <button type="button" style="--c:#7a2f45" data-accent="#7a2f45" aria-pressed="false" aria-label="Burgundy"></button>
         <button type="button" style="--c:#333333" data-accent="#333333" aria-pressed="false" aria-label="Graphite"></button></div></div>
-      <div><label class="control-label" for="studio-size">Type size <b id="studio-size-v">10.5 pt</b></label><input id="studio-size" type="range" min="9" max="13" step="0.5" value="10.5" style="width:100%;accent-color:#174f3f"></div>
-      <div><label class="control-label" for="studio-more">Experience entries <b id="studio-more-v">3</b></label><input id="studio-more" type="range" min="1" max="6" step="1" value="3" style="width:100%;accent-color:#174f3f"></div>
+      <div><label class="control-label" for="studio-size">Type size <b id="studio-size-v">10.5 pt</b></label><input id="studio-size" type="range" min="9" max="13" step="0.5" value="10.5"></div>
+      <div><label class="control-label" for="studio-more">Experience entries <b id="studio-more-v">3</b></label><input id="studio-more" type="range" min="1" max="6" step="1" value="3"></div>
       <div class="fill-meter" aria-live="polite"><span class="control-label">Page fill</span><div class="track"><div class="fill" id="fill-bar"></div></div><span class="note" id="fill-text"></span></div>
-      <a class="cta dark magnetic" href="/register__AUTH_QUERY__" style="justify-self:start">Build mine in this layout →</a>
     </div>
     <div class="page-frame" id="page-frame"><article class="sheet" id="studio-sheet" data-layout="centred" aria-label="Layout preview"></article><div class="fold"></div></div>
   </div>
-</section>
-
-<!-- ===================== Workflow ===================== -->
-<section class="block" id="flow" aria-labelledby="flow-title">
-  <div class="block-head reveal"><span class="eyebrow">How it works</span><h2 id="flow-title">From job posting to application in five steps.</h2></div>
-  <div class="flow">
-    <div class="flow-sticky"><div class="flow-visual" aria-live="polite"><div><div class="icon" id="flow-icon">🔗</div><h3 id="flow-h">Paste</h3><p id="flow-p">A job link or the posting text.</p></div></div></div>
-    <div class="flow-steps" id="flow-steps"><span class="line" id="flow-line"></span>
-      <div class="step" data-n="1" data-icon="🔗" data-h="Paste" data-p="A job link or the posting text."><h3>Start with a job posting</h3><p>Paste a job link or the full description. Check the title, employer and location before you start writing.</p></div>
-      <div class="step" data-n="2" data-icon="🧵" data-h="Tailor" data-p="Your CV, rearranged for this job."><h3>Choose your strongest examples</h3><p>Upload your CV or open a saved résumé. Lead with work that shows you can handle the role’s main responsibilities. <a href="/guides/tailor-resume">How to tailor a résumé</a></p></div>
-      <div class="step" data-n="3" data-icon="🎯" data-h="Check" data-p="Review the match against your target."><h3>Check your ATS match</h3><p>Compare the posting’s keywords with your experience. Review each suggested rewrite and keep the details you can back up. <a href="/guides/ats-resume">How to read an ATS score</a></p></div>
-      <div class="step" data-n="4" data-icon="📄" data-h="Export" data-p="PDF and Word, one or two pages."><h3>Write a cover letter and export</h3><p>Choose one relevant achievement and explain what it means for this employer. With Pro, download your documents as PDF or Word files. <a href="/guides/cover-letter">How to write a cover letter</a></p></div>
-      <div class="step" data-n="5" data-icon="📌" data-h="Track" data-p="Every application, its status and date."><h3>Track your applications</h3><p>Submit through the employer’s application process, then update the status in One Platform. Reopen the posting and your saved documents when you prepare for an interview.</p></div>
-    </div>
   </div>
 </section>
-
 <section class="block" id="templates" aria-labelledby="gallery-title" tabindex="-1">
   <div class="gallery-head">
     <span>Résumé templates</span>
-    <h2 id="gallery-title">Find your <em>style.</em></h2>
-    <p>Drag through the designs. Open any résumé for a closer look.</p>
+    <h2 id="gallery-title">Choose your <em>template.</em></h2>
+    <p>Preview a design, then open it in the builder.</p>
   </div>
   <div id="template-gallery"></div>
   <noscript><div class="static-templates">
@@ -445,342 +251,89 @@ if (new URLSearchParams(location.search).get("intro")==="1" && !matchMedia("(pre
   </div><a class="cta" href="/resume-builder">Explore the résumé builder</a></noscript>
 </section>
 
-<!-- ===================== Features ===================== -->
-<section class="block" aria-labelledby="features-title">
-  <div class="block-head reveal"><span class="eyebrow">One Platform tools</span><h2 id="features-title">What are you working on?</h2></div>
-  <div class="features">
-    <article class="feature reveal"><div class="glyph" aria-hidden="true">✓</div><h3><a href="/tools/ats-checker">Free ATS checker</a></h3><p>Compare your résumé with a job description. See which keywords match and which sections need attention.</p></article>
-    <article class="feature reveal"><div class="glyph" aria-hidden="true">⌕</div><h3><a href="/jobs">AI job search</a></h3><p>Search by job title or use your CV to find roles. Filter by location, experience level and posting date.</p></article>
-    <article class="feature reveal"><div class="glyph" aria-hidden="true">✦</div><h3><a href="/enhance-cv">Enhance CV</a></h3><p>Adapt an existing résumé to a new role. Compare suggested edits with your original wording, section by section.</p></article>
-    <article class="feature reveal"><div class="glyph" aria-hidden="true">✉</div><h3><a href="/cover-letter">Cover letter builder</a></h3><p>Draft a letter from your résumé and the posting. Rewrite individual paragraphs while keeping the rest of the letter.</p></article>
-    <article class="feature reveal"><div class="glyph" aria-hidden="true">≡</div><h3><a href="/resume-builder">Résumé builder</a></h3><p>Start from scratch, add experience and education, then preview your résumé in different templates.</p></article>
-    <article class="feature reveal"><div class="glyph" aria-hidden="true">?</div><h3><a href="/tools/interview-prep">Interview prep</a></h3><p>Practise questions for the role. Use a project from your résumé to describe the situation, task, action and result.</p></article>
+<section class="container spread" id="letter">
+  <div class="copy reveal">
+    <span class="kicker">05 &nbsp; / &nbsp; Cover Letter</span>
+    <h2>Say why <em>this job.</em></h2>
+    <p>Choose the role, employer and length. Generate a letter from the posting and your résumé, then rewrite individual paragraphs without losing the parts you like.</p>
+    <p class="demo-only">Try a shorter opening for the same application.</p>
+    <a class="cta" href="/register?next=%2Fcover-letter">Write a cover letter <span aria-hidden="true">↗</span></a>
+  </div>
+  <div class="correspondence interactive">
+    <div class="choice" role="group" aria-label="Sample opening length"><button data-length="full" aria-pressed="true">Full opening</button><button data-length="short" aria-pressed="false">Short opening</button></div>
+    <div class="envelope">
+      <article id="stationery"><header>Alex Morgan <span>AM</span></header>
+        <b>Application for Data Engineer</b>
+        <p>Dear Meridian team,</p>
+        <p id="opening" aria-live="polite">Your data team is building a faster way to spot changes in retail demand. I built a Kafka pipeline that processes two million events a day, and I’d like to bring that experience to Meridian.</p>
+        <i>Alex Morgan</i>
+      </article>
+    </div>
   </div>
 </section>
-
-<!-- ===================== Plans ===================== -->
-<section class="block" id="plans" aria-labelledby="plans-title">
-  <div class="block-head reveal"><span class="eyebrow">Plans</span><h2 id="plans-title">Choose your plan</h2></div>
-  <p>Start with three free ATS score checks. <a href="/register__AUTH_QUERY__">Create a free account</a></p>
+<section class="ink" id="interview">
+  <div class="container spread">
+    <div class="copy reveal">
+      <span class="kicker">06 &nbsp; / &nbsp; Interview prep</span>
+      <h2>Practise <em>out loud.</em></h2>
+      <p>Get questions shaped by the job and your CV. Build answers around the situation, task, action and result, with examples from your own projects.</p>
+      <a class="cta" href="/register?next=%2Finterview-prep">Prepare for an interview <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="practice interactive">
+      <div class="map-tools"><span id="question-index"></span></div>
+      <canvas data-scene="voice" aria-hidden="true" id="voice"></canvas>
+      <div aria-live="polite"><h3 id="question"></h3><div id="answer" hidden></div></div>
+      <div class="actions"><button id="hint" aria-controls="answer" aria-expanded="false">Show answer guide</button><button id="another">Next question →</button></div>
+    </div>
+  </div>
+</section>
+<section class="container spread" id="tracker">
+  <div class="copy reveal">
+    <span class="kicker">07 &nbsp; / &nbsp; Applications</span>
+    <h2>Remember <em>what you sent.</em></h2>
+    <p>Keep the job posting, résumé and cover letter together. Update your progress as employers reply, and reopen the right version before a call.</p>
+    <a class="cta" href="/register?next=%2Fapplications">Track my applications <span aria-hidden="true">↗</span></a>
+  </div>
+  <div class="timeline interactive">
+    <span class="kicker">Sample application</span>
+    <h3>Data Engineer</h3><span>Meridian &nbsp; · &nbsp; Berlin</span>
+    <div class="milestones" role="group" aria-label="Change sample application status">
+      <button data-stage="0" aria-pressed="false">Draft</button>
+      <button data-stage="1" aria-pressed="true">Applied</button>
+      <button data-stage="2" aria-pressed="false">Interview</button>
+      <button data-stage="3" aria-pressed="false">Offer</button>
+    </div>
+    <p id="milestone" aria-live="polite"></p>
+    <div class="documents"><a href="#tailored-example">View résumé ↗</a><a href="#letter">View cover letter ↗</a></div>
+  </div>
+</section>
+<section class="container" id="plans" aria-labelledby="plans-title">
+  <div class="copy reveal"><span class="kicker">Pricing</span><h2 id="plans-title">Start free. <em>Choose a pass.</em></h2>
+  <p>Try three ATS checks and one tailored preview. A prepaid Pro pass unlocks downloads and the full set of tools for the term you choose.</p></div>
   <div class="tool-guide">__REGIONAL_PRICING__</div>
 </section>
 
-<!-- ===================== FAQ ===================== -->
-<section class="block faq" id="faq" aria-labelledby="faq-title">
-  <div class="block-head reveal"><span class="eyebrow">Before you start</span><h2 id="faq-title">Frequently asked questions</h2></div>
+<section class="container" id="faq" aria-labelledby="faq-title">
+  <div class="copy reveal"><span class="kicker">FAQ</span><h2 id="faq-title">Good to <em>know.</em></h2></div>
+  <div>
+    <details><summary>Can I search without a résumé?</summary><p>Yes. Enter a role and a location. You can also upload a CV for personalised matches and edit the suggested search before running it.</p></details>
   <details><summary>What can I do for free?</summary><p>A free account includes three ATS checks and one tailored résumé preview. No payment card is required. You need a prepaid Pro pass to download your documents.</p></details>
   <details><summary>What does my ATS score mean?</summary><p>One Platform estimates how closely your résumé matches a particular posting. The score considers job keywords, the job title, standard sections, contact details and layout, achievement bullets and length. Employers use their own screening criteria, so a high score cannot guarantee an interview.</p></details>
   <details><summary>Should I add every missing keyword?</summary><p>Only add terms that describe your experience. If a job asks for SQL and you used it to build a report, explain what you queried and who used the report. Leave out tools you haven’t used, even if your score stays below your target.</p></details>
   <details><summary>Which CV files can I upload?</summary><p>Upload a text-based PDF, a Word document (.docx) or a plain text file, or paste your CV. If you can’t select the text in a scanned PDF, use optical character recognition (OCR) first. Check the imported names, dates and job titles before tailoring.</p></details>
   <details><summary>What if the job link needs a login?</summary><p>Open the listing in your browser and copy the job title, employer, responsibilities and requirements. Paste them into the job description field and check the title before building your résumé.</p></details>
   <details><summary>Can I keep a different résumé for each application?</summary><p>Yes. Save a separate project for each job so you can find the posting, résumé and cover letter together. Update the application status after you submit and when you hear back.</p></details>
-</section>
-
-<section class="final reveal" aria-labelledby="final-title">
-  <h2 id="final-title">Your next application, <span class="typed" id="typed">tailored</span></h2>
-  <div><p style="margin:0 0 16px;font-size:18px">Start with your CV and a job description.</p><a class="cta dark magnetic" href="/register__AUTH_QUERY__">Start free →</a></div>
+  </div>
 </section>
 </main>
-
-<footer class="site-footer"><div class="wrap">
-<div class="footer-columns">
-<section><h2 class="footer-brand">__BRAND_MARK__<span class="brand-lines"><span>One Platform</span><small>For job applications</small></span></h2>
-<p>Built in Berlin for people applying for jobs around the world. Keep the posting, the résumé you sent and your cover letter together, so you can find them again when a recruiter calls.</p>
-<a href="/login__AUTH_QUERY__">Sign in to your workspace &rarr;</a></section>
-<section><h3>Explore</h3><ul>
-<li><a href="#studio">Try the résumé layouts</a></li><li><a href="#lab">Check a sample résumé</a></li>
-<li><a href="#templates">Browse résumé templates</a></li><li><a href="#faq">Common questions</a></li></ul></section>
-<section><h3>Contact support</h3><p>Need help with your account, billing, or a job listing? <a href="/support">Write to our support team</a>.</p>
-<address><a href="mailto:support@oneplatformcareers.com">support@oneplatformcareers.com</a>
-</address></section>
+<footer class="site-footer ink"><div class="container">
+  <div class="closing"><h2>Ready to <em>apply?</em></h2><a class="cta" href="/register__AUTH_QUERY__">Create a free account <span aria-hidden="true">↗</span></a></div>
+  <div class="directory">
+    <a href="/" class="footer-brand">__BRAND_MARK__<span class="brand-lines"><span>One Platform</span><small>For job applications</small></span></a>
+    <nav aria-label="Tools"><a href="/tools/ats-checker">ATS Check</a><a href="/jobs">AI Job Search</a><a href="/enhance-cv">Enhance CV</a><a href="/resume-builder">Résumé builder</a></nav>
+    <nav aria-label="Applications"><a href="/cover-letter">Cover Letter</a><a href="/tools/interview-prep">Interview prep</a><a href="/applications">Applications</a></nav>
+    <nav aria-label="Help"><a href="/guides">Application guides</a><a href="/login__AUTH_QUERY__">Log in</a><a href="/support">Support</a><a href="mailto:support@oneplatformcareers.com">Email us</a><a href="#landing-title">Back to top ↑</a></nav>
+  </div>
+  <div class="legal">
 <p><a href="/impressum">Impressum</a> · <a href="/terms?lang=en">Prepaid terms</a> · <a href="/withdraw">Vertrag widerrufen</a> · <a href="/privacy" lang="de">Datenschutz</a> · <a href="/privacy?lang=en">Privacy notice</a></p></div></div></footer>
-
-<script>
-(() => {
-const $ = id => document.getElementById(id);
-const tools = document.querySelector(".navbar details");
-document.addEventListener("click", event=>{if(!tools.contains(event.target) || event.target.closest("a")) tools.open=false;});
-document.addEventListener("keydown",event=>{if(event.key==="Escape" && tools.open){tools.open=false;tools.querySelector("summary").focus();}});
-const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-
-/* ---------- Shared vocabulary for the demos ---------- */
-const VOCAB = ["python","sql","kafka","spark","airflow","dbt","delta lake","docker","kubernetes","terraform","power bi","tableau","looker",
-  "excel","a/b testing","experimentation","statistics","forecasting","stakeholders","dashboards","etl","aws","azure","gcp","machine learning",
-  "pandas","snowflake","product analytics","communication","streaming","data modelling","reporting"];
-const ALIASES = {"stakeholder":"stakeholders","dashboard":"dashboards","a/b test":"a/b testing","modeling":"data modelling","modelling":"data modelling","data models":"data modelling","report":"reporting","forecast":"forecasting"};
-function termsIn(text) {
-  const t = " " + String(text).toLowerCase().replace(/[^a-z0-9/+#. -]+/g, " ") + " ";
-  const found = new Set();
-  for (const v of VOCAB) if (t.includes(" " + v + " ") || t.includes(" " + v + ".") || t.includes(" " + v + ",") || t.includes(" " + v + "s ")) found.add(v);
-  for (const [a, v] of Object.entries(ALIASES)) if (t.includes(" " + a)) found.add(v);
-  return [...found];
-}
-function titleOf(text) {
-  const lines = String(text).split(/\n/).map(l => l.trim()).filter(l => l && !/^(about (the )?(job|role)|job description|overview)$/i.test(l));
-  const first = lines[0] || "";
-  if (first && first.length <= 80 && !/[.!?]$/.test(first) && /[A-Za-z]/.test(first)) return first;
-  const m = String(text).match(/\b(?:hiring|looking for|seeking|join (?:us|our team) as)\s+an?\s+((?:[A-Z][\w&/+-]*|of|and|&|–|-)(?:\s+(?:[A-Z][\w&/+-]*|of|and|&|–|-|\([^)]{1,12}\))){0,7})/);
-  return m ? m[1].replace(/\s+(?:of|and|&|–|-)$/, "") : "";
-}
-
-/* ---------- Hero: live tailoring console ---------- */
-const JOBS = [
-  "Senior Data Engineer (m/f/d)\nBuild streaming pipelines with Kafka, Spark and Delta Lake. Orchestrate with Airflow, model data in dbt and ship with Docker and Kubernetes on Azure. Strong Python and SQL.",
-  "Product Analyst – Growth\nRun A/B testing and experimentation, build dashboards in Looker or Power BI, write SQL and Python, and turn product analytics into decisions with stakeholders.",
-  "About the job\nWe are hiring a BI Developer to own Power BI dashboards, data modelling in Snowflake and forecasting for finance stakeholders. Excel and clear communication matter."
-];
-const BULLETS = [
-  "Built Kafka and Spark streaming pipelines into Delta Lake processing 2M events a day",
-  "Ran A/B testing on checkout changes and presented results to product stakeholders",
-  "Designed Power BI dashboards used by 40 finance managers for weekly reporting",
-  "Modelled warehouse tables in dbt and Snowflake with tests and documentation",
-  "Orchestrated nightly jobs in Airflow and containerised them with Docker",
-  "Wrote SQL and Python forecasting models for monthly demand planning"
-];
-const SKILLS = ["Python","SQL","Kafka","Spark","Delta Lake","dbt","Airflow","Docker","Power BI","Snowflake","A/B testing","Forecasting","Excel","Dashboards","Stakeholders","Data modelling","Reporting","Streaming","Experimentation","Communication","Product analytics"];
-const resumeTerms = new Set(termsIn(BULLETS.join(" ") + " " + SKILLS.join(" ")));
-const list = $("hero-bullets");
-BULLETS.forEach((b, i) => { const li = document.createElement("li"); li.dataset.i = i; list.append(li); });
-function highlight(text, hits) {
-  let html = esc(text);
-  for (const h of [...hits].sort((a, b) => b.length - a.length)) {
-    const re = new RegExp("(^|[^\\w>])(" + h.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "s?)(?=[^\\w]|$)", "gi");
-    html = html.replace(re, "$1<mark>$2</mark>");
-  }
-  return html;
-}
-let version = "tailored";
-const originalOrder = [5, 2, 1, 0, 3, 4];
-const summaries = [
-  "Builds streaming pipelines that process two million events a day for a retail marketplace.",
-  "Runs checkout experiments and shares the results with product teams deciding what to build next.",
-  "Builds Power BI dashboards that 40 finance managers use to review trading each week.",
-  "Models warehouse tables in dbt and Snowflake, with tests and documentation for the team.",
-  "Orchestrates nightly jobs in Airflow and packages them in Docker for repeatable deployments.",
-  "Writes SQL and Python forecasts to help retail teams plan for monthly demand."
-];
-function animateNumber(el, from, to) {
-  if (reduce) { el.textContent = to; return; }
-  const start = performance.now();
-  const step = now => { const k = Math.min(1, (now - start) / 600); el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
-  requestAnimationFrame(step);
-}
-function tailor() {
-  const job = $("demo-job").value;
-  const want = termsIn(job);
-  const hits = want.filter(term => resumeTerms.has(term));
-  const missing = want.filter(term => !resumeTerms.has(term));
-  const tailored = version === "tailored";
-  const marks = tailored ? hits : [];
-  const ranked = originalOrder.map(index => ({
-    index, matches: termsIn(BULLETS[index]).filter(term => want.includes(term)).length
-  }));
-  if (tailored) ranked.sort((a, b) => b.matches - a.matches || a.index - b.index);
-  const title = titleOf(job);
-  $("hero-headline").textContent = tailored && title ? title : "Data & Analytics Engineer";
-  const lead = ranked[0];
-  const summary = tailored && lead.matches ? summaries[lead.index]
-    : "Works across retail data engineering and analytics, from demand forecasts to product experiments and reporting.";
-  $("hero-summary").innerHTML = highlight(summary, marks);
-  const bullets = [...list.children];
-  for (const {index} of ranked) {
-    const item = bullets.find(li => Number(li.dataset.i) === index);
-    item.innerHTML = highlight(BULLETS[index], marks);
-    list.append(item);
-  }
-  const skills = [...SKILLS];
-  if (tailored) skills.sort((a, b) => Number(hits.includes(b.toLowerCase())) - Number(hits.includes(a.toLowerCase())));
-  const compact = $("hero-sheet").dataset.compact === "true";
-  $("hero-skills").innerHTML = highlight((compact ? skills.slice(0, 7) : skills).join(", "), marks);
-  $("radar").innerHTML = hits.map(t => '<span class="kw hit">✓ ' + esc(t) + '</span>').join("")
-    + missing.map(t => '<span class="kw miss">+ ' + esc(t) + '</span>').join("");
-  $("match-count").textContent = want.length ? hits.length + "/" + want.length + " keywords" : "";
-  $("match-count").style.setProperty("--coverage", (want.length ? 100 * hits.length / want.length : 0) + "%");
-  $("ring-text").textContent = !want.length ? "Add a posting with skills to check them against the sample résumé."
-    : missing.length ? "Outside this sample résumé: " + missing.join(", ") + "."
-    : "The sample résumé includes every keyword checked here.";
-  $("preview-status").textContent = (tailored ? "Tailored" : "Original") + " résumé. " + (title || "Custom posting") + ". "
-    + (want.length ? hits.length + " of " + want.length + " job keywords found." : "");
-}
-function showVersion(next) {
-  version = next;
-  document.querySelectorAll("[data-version]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.version === next)));
-  tailor();
-  if (!reduce) $("hero-sheet").animate([{opacity: .7, transform: "translateY(3px)"}, {opacity: 1, transform: "none"}], {duration: 180});
-}
-document.querySelectorAll("[data-version]").forEach(btn => btn.addEventListener("click", () => showVersion(btn.dataset.version)));
-$("toggle-bullets").addEventListener("click", () => {
-  const expand = $("hero-sheet").dataset.compact === "true";
-  $("hero-sheet").dataset.compact = String(!expand);
-  $("toggle-bullets").setAttribute("aria-expanded", String(expand));
-  $("toggle-bullets").textContent = expand ? "Show fewer bullets" : "Show all 6 bullets";
-  tailor();
-});
-let jobTimer;
-$("demo-job").addEventListener("input", () => {
-  document.querySelectorAll("[data-job]").forEach(b => b.setAttribute("aria-pressed", String(JOBS[b.dataset.job] === $("demo-job").value)));
-  clearTimeout(jobTimer);
-  jobTimer = setTimeout(tailor, 120);
-});
-document.querySelectorAll("[data-job]").forEach(btn => btn.addEventListener("click", () => {
-  clearTimeout(jobTimer);
-  document.querySelectorAll("[data-job]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
-  $("demo-job").value = JOBS[btn.dataset.job];
-  showVersion(version);
-}));
-/* ---------- ATS lab ---------- */
-const CATS = [["Job keywords", 40], ["Job title", 10], ["Standard sections", 15], ["Contact and layout", 15], ["Achievement bullets", 12], ["Length", 8]];
-const BASE = [0.45, 0.3, 0.8, 0.6, 0.4, 1];
-const FIX = {title: [1, 1], keywords: [0, 0.82], numbers: [4, 0.95], layout: [3, 1], openers: [4, 0.95]};
-$("lab-bars").innerHTML = CATS.map(([name, max], i) => '<div class="bar"><span>' + name + '</span><span class="track"><span class="fill" id="bar' + i + '"></span></span><span id="barv' + i + '"></span></div>').join("");
-let labLast = 0;
-function lab() {
-  const parts = [...BASE];
-  document.querySelectorAll("[data-fix]").forEach(box => {
-    if (!box.checked) return;
-    const [cat, value] = FIX[box.dataset.fix];
-    if (box.dataset.fix === "openers") parts[cat] = Math.max(parts[cat], document.querySelector("[data-fix=numbers]").checked ? 1 : 0.6);
-    else parts[cat] = Math.max(parts[cat], value);
-  });
-  if (document.querySelector("[data-fix=layout]").checked) parts[2] = 1;
-  let total = 0;
-  CATS.forEach(([, max], i) => {
-    const points = Math.round(parts[i] * max); total += points;
-    $("bar" + i).style.width = (parts[i] * 100) + "%"; $("barv" + i).textContent = points + "/" + max;
-  });
-  animateNumber($("lab-score"), labLast, total); labLast = total;
-  const target = +$("lab-target").value;
-  $("lab-target-v").textContent = target + "%";
-  $("lab-verdict").textContent = total >= target ? "Target reached" : total >= 75 ? "Almost there" : "Needs work";
-  $("lab-verdict").style.background = total >= target ? "#d6fa94" : total >= 75 ? "#fdf0d5" : "#f7e3df";
-  const off = [...document.querySelectorAll("[data-fix]")].filter(b => !b.checked).length;
-  $("lab-note").textContent = total >= target ? "Done. In the app you'd download it now, or keep going." : (target - total) + " points to go" + (off ? ": switch on another fix." : ". Some targets need content only you can add.");
-}
-document.querySelectorAll("[data-fix]").forEach(b => b.addEventListener("change", lab));
-$("lab-target").addEventListener("input", lab);
-
-/* ---------- Bullet morph ---------- */
-const EXAMPLES = [
-  {q: "How many people used the dashboards?", n: "40 finance managers", steps: [
-    "Responsible for dashboards.",
-    "Responsible for <ins>Power BI</ins> dashboards for <ins>finance reporting</ins>.",
-    "Built Power BI dashboards for finance reporting, <ins>used by {n}</ins>.",
-    "<ins>Built</ins> Power BI finance dashboards used by {n}, <ins>replacing weekly spreadsheets</ins>."]},
-  {q: "How much faster, or how much data?", n: "30% faster runs", steps: [
-    "Worked on data pipelines.",
-    "Worked on <ins>Kafka</ins> and <ins>Airflow</ins> data pipelines into <ins>Delta Lake</ins>.",
-    "Rebuilt Kafka and Airflow pipelines into Delta Lake, <ins>giving {n}</ins>.",
-    "<ins>Rebuilt</ins> Kafka and Airflow pipelines into Delta Lake for {n} <ins>and fewer failed loads</ins>."]},
-  {q: "What changed because of the test?", n: "a 6% lift in checkout conversion", steps: [
-    "Helped with experiments.",
-    "Helped run <ins>A/B testing</ins> on the <ins>checkout</ins> with <ins>stakeholders</ins>.",
-    "Ran A/B testing on the checkout with stakeholders, <ins>leading to {n}</ins>.",
-    "<ins>Designed and ran</ins> checkout A/B tests with product stakeholders, leading to {n}."]}
-];
-let ex = 0;
-const STEP_NAMES = ["Original", "Job's words", "Your result", "Tightened"];
-function morph() {
-  const step = +$("morph-range").value;
-  const n = esc($("morph-number").value.trim() || EXAMPLES[ex].n);
-  $("morph-stage").innerHTML = EXAMPLES[ex].steps[step].replaceAll("{n}", n);
-  $("morph-step-name").textContent = "Step " + (step + 1) + " · " + STEP_NAMES[step];
-}
-document.querySelectorAll("[data-ex]").forEach(btn => btn.addEventListener("click", () => {
-  ex = +btn.dataset.ex;
-  document.querySelectorAll("[data-ex]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
-  $("morph-q").textContent = EXAMPLES[ex].q; $("morph-number").value = EXAMPLES[ex].n; morph();
-}));
-$("morph-range").addEventListener("input", morph);
-$("morph-number").addEventListener("input", () => { if (+$("morph-range").value < 2) $("morph-range").value = 2; morph(); });
-
-/* ---------- Layout studio ---------- */
-const ROLES = [
-  ["Data & Analytics Engineer · Northbridge Market", "2021 – Present", BULLETS.slice(0, 3)],
-  ["Data Analyst · Lumen Health", "2019 – 2021", ["Automated weekly KPI reporting in SQL, saving 6 hours a week", "Built patient-flow dashboards in Tableau for 12 clinics", "Cleaned and joined appointment data with Python and pandas"]],
-  ["BI Intern · Kestrel Logistics", "2018 – 2019", ["Mapped delivery delays by depot in Power BI", "Documented 40 data sources for the analytics team"]],
-  ["Research Assistant · TU Berlin", "2017 – 2018", ["Ran statistics on survey data for two published papers", "Taught weekly Python tutorials to 25 students"]],
-  ["Junior Analyst · Fable Retail", "2016 – 2017", ["Forecast store demand in Excel for 30 branches", "Built a price-change tracker used by buyers"]],
-  ["Student Assistant · Library Systems", "2015 – 2016", ["Migrated the loans database to PostgreSQL", "Wrote SQL reports for the library board"]]
-];
-function studio() {
-  const sheet = $("studio-sheet");
-  const count = +$("studio-more").value;
-  $("studio-more-v").textContent = count;
-  const size = +$("studio-size").value;
-  $("studio-size-v").textContent = size + " pt";
-  sheet.innerHTML = '<div class="who"><div><h3>Alex Morgan</h3><div class="hl">Senior Data Engineer (m/f/d)</div></div><small>Berlin · alex@example.com · +49 30 1234567</small></div>' +
-    '<h4>Summary</h4><p>I am Alex Morgan, a data engineer with five years of experience in Kafka, Spark, dbt and Airflow, building pipelines teams rely on every day.</p>' +
-    "<h4>Experience</h4>" + ROLES.slice(0, count).map(([r, d, bs]) => '<div class="role-line"><b>' + r + "</b><em>" + d + "</em></div><ul>" + bs.map(b => "<li>" + esc(b) + "</li>").join("") + "</ul>").join("") +
-    "<h4>Education</h4><p><b>M.Sc. Computer Science</b>, TU Berlin · 2019</p><h4>Skills</h4><p>" + SKILLS.slice(0, 14).join(", ") + "</p>";
-  const frame = $("page-frame");
-  sheet.style.setProperty("--fs", (size * frame.clientWidth / 794 * 96 / 72).toFixed(2) + "px");
-  const fill = sheet.scrollHeight / frame.clientHeight;
-  const over = fill > 1;
-  $("fill-bar").style.width = Math.min(100, fill * 100) + "%";
-  $("fill-bar").classList.toggle("over", over);
-  frame.classList.toggle("over", over);
-  $("fill-text").textContent = over ? "Fills " + fill.toFixed(2) + " pages: the builder would move to two pages, or trim the oldest entry to keep one."
-    : "Fills " + fill.toFixed(2) + " of 1 page" + (fill < 0.8 ? ": a little short, the builder would enlarge type slightly." : ". A good one-page résumé.");
-}
-document.querySelectorAll("button[data-layout]").forEach(btn => btn.addEventListener("click", () => {
-  document.querySelectorAll("button[data-layout]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
-  $("studio-sheet").dataset.layout = btn.dataset.layout; $("hero-sheet").dataset.layout = btn.dataset.layout; studio();
-}));
-document.querySelectorAll("[data-accent]").forEach(btn => btn.addEventListener("click", () => {
-  document.querySelectorAll("[data-accent]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
-  for (const s of document.querySelectorAll(".sheet")) s.style.setProperty("--accent", btn.dataset.accent);
-}));
-$("studio-size").addEventListener("input", studio);
-$("studio-more").addEventListener("input", studio);
-addEventListener("resize", studio);
-
-/* ---------- Workflow (scroll-driven) ---------- */
-const steps = [...document.querySelectorAll(".step")];
-function flow() {
-  const mid = innerHeight * 0.5;
-  let active = 0;
-  steps.forEach((s, i) => { if (s.getBoundingClientRect().top < mid) active = i; });
-  steps.forEach((s, i) => s.classList.toggle("on", i <= active));
-  const s = steps[active];
-  if ($("flow-h").textContent !== s.dataset.h) {
-    $("flow-icon").textContent = s.dataset.icon; $("flow-h").textContent = s.dataset.h; $("flow-p").textContent = s.dataset.p;
-    if (!reduce) $("flow-icon").animate([{transform: "scale(.6) rotate(-12deg)"}, {transform: "none"}], {duration: 380, easing: "cubic-bezier(.3,1.4,.5,1)"});
-  }
-  const box = $("flow-steps").getBoundingClientRect();
-  $("flow-line").style.height = Math.max(0, Math.min(box.height - 16, mid - box.top)) + "px";
-}
-
-document.querySelector(".navbar details").addEventListener("click", event=>{
-  if(event.target.closest("a")) event.currentTarget.open=false;
-});
-
-/* ---------- Ambient effects ---------- */
-document.querySelectorAll(".feature").forEach(f => f.addEventListener("pointermove", e => {
-  const r = f.getBoundingClientRect(); f.style.setProperty("--x", (e.clientX - r.left) + "px"); f.style.setProperty("--y", (e.clientY - r.top) + "px");
-}));
-if (!reduce && matchMedia("(pointer:fine)").matches) document.querySelectorAll(".magnetic").forEach(m => {
-  m.addEventListener("pointermove", e => { const r = m.getBoundingClientRect(); m.style.transform = "translate(" + ((e.clientX - r.left - r.width / 2) * 0.18) + "px," + ((e.clientY - r.top - r.height / 2) * 0.28) + "px)"; });
-  m.addEventListener("pointerleave", () => { m.style.transform = ""; });
-});
-if(!reduce && "IntersectionObserver" in window){
-  const io = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { if (!e.target.matches(":focus-within")) e.target.classList.add("in"); io.unobserve(e.target); } }), {rootMargin:"0px 0px 48px"});
-  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
-}
-const WORDS = ["tailored", "ATS-ready", "on one page", "in Word too", "tracked"];
-let w = 0;
-if (!reduce) setInterval(() => { w = (w + 1) % WORDS.length; $("typed").textContent = WORDS[w]; }, 2200);
-function onScroll() {
-  const max = document.documentElement.scrollHeight - innerHeight;
-  $("progress").style.width = (max > 0 ? scrollY / max * 100 : 0) + "%";
-  $("top").classList.toggle("scrolled", scrollY > 8);
-  flow();
-}
-addEventListener("scroll", onScroll, {passive: true});
-
-/* ---------- Start ---------- */
-$("demo-job").value = JOBS[0];
-tailor(); lab(); morph(); studio(); onScroll();
-})();
-</script>
 </body></html>

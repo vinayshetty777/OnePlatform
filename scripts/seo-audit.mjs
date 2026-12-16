@@ -1,16 +1,20 @@
 // No account, keys, AI requests or changes to Search Console. Default to the local build.
 import assert from "node:assert/strict";
 import {pathToFileURL} from "node:url";
-import {site} from "../search-visibility.mjs";
+import {site,listing} from "../search-visibility.mjs";
 
 const required = ["/","/enhance-cv","/cover-letter","/jobs","/resume-builder","/tools/ats-checker","/tools/interview-prep","/guides"];
-export async function audit(get) {
+export async function audit(get,inspect) {
   async function read(path,format) {
+    const start=performance.now();
     const response = await get(path);
+    const elapsed=performance.now()-start;
     assert.equal(response.status,200,path+" returned "+response.status);
     assert.ok(response.headers.get("content-type")?.startsWith(format),path+" needs "+format);
     assert.doesNotMatch(response.headers.get("x-robots-tag")||"",/noindex/i,path);
-    return response.text();
+    const text=await response.text();
+    if(format==="text/html")inspect?.(path,text,response,elapsed);
+    return text;
   }
   const robots = await read("/robots.txt","text/plain");
   assert.ok(robots.includes("Sitemap: "+site+"/sitemap.xml"));
@@ -20,7 +24,7 @@ export async function audit(get) {
   for (const [,value] of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
     const {pathname} = new URL(value);
     assert.equal(value,site+pathname);
-    assert.ok(required.includes(pathname) || /^\/guides\/[a-z0-9-]+$/.test(pathname),"Unexpected URL "+value);
+    assert.ok(listing(pathname),"Unexpected public URL");
     assert.ok(!paths.has(pathname),"Duplicate "+value);
     paths.add(pathname);
   }
@@ -55,8 +59,7 @@ export async function audit(get) {
     for(const [,href] of visible.matchAll(/<a\b[^>]*?\shref="([^"]+)"/gi)){
       const u = new URL(href,site+path);
       if(u.origin!==site)continue;
-      if(u.pathname.startsWith("/guides/") || u.pathname.startsWith("/tools/"))
-        assert.ok(paths.has(u.pathname),path+" missing internal link "+href);
+      assert.ok(paths.has(u.pathname),path+" has an unlisted internal link");
       if(paths.has(u.pathname) && !u.search && u.pathname!==path){
         queue.add(u.pathname);
         links.add(u.pathname);

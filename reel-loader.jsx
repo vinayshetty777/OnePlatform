@@ -83,7 +83,7 @@ export function useEntrance(reduced) {
     window.addEventListener("resize",()=>{measure();draw(expansion.get());},options);
     const update = expansion.on("change",draw);
     const covers = [...stage.querySelectorAll("[data-priority] img")];
-    const previews = [...stage.querySelectorAll("[data-priority] video")];
+    const previews = [...stage.querySelectorAll("[data-priority] video[src]")];
     let loaded = 0;
     function ready() {
       if (!cancelled) setProgress(Math.round(++loaded * 100 / (covers.length + previews.length)));

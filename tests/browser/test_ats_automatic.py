@@ -1,5 +1,6 @@
 """Automatic must place every selected keyword, even when the agent returns no edits."""
 from ats_fixture import worker, sign_in, subscribe
+from common import OUT
 from playwright.sync_api import sync_playwright, expect
 import re
 import sys
@@ -52,12 +53,14 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
             expect(page.locator("#ats-headline")).to_be_hidden()
             expect(page.locator("#ats-draft")).to_be_hidden()
         page.goto(base+("/resume-builder" if "--builder" in sys.argv else "/enhance-cv"))
+        if "--builder" in sys.argv: page.locator("#guide-full").click()
         review()
         score=page.locator("#ats-score .ats-number")
         sheet=page.locator("#sheet")
         editor=page.locator("#ats-keyword-editor")
         draft=page.locator("#ats-draft")
-        expect(score).to_have_text("79%")
+        # Six matched skills out of fourteen. The role is scored separately.
+        expect(score).to_have_text("77%")
         expect(page.locator("#missing button")).to_have_count(8)
         original=sheet.inner_text()
         page.get_by_role("button",name="Select all",exact=True).click()
@@ -77,11 +80,15 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
         for term in terms:
             expect(sheet).to_contain_text(term,ignore_case=True)
         after=int(score.inner_text().strip("%"))
-        assert after>79
+        assert after>77
         expect(page.locator("#ats-score .ats-fill")).to_have_attribute("style",f"width:{after}%")
         expect(sheet).to_contain_text("Maintained deployments across 3 environments")
+        if not live:
+            expect(sheet).to_contain_text("Checked data quality (Datenqualität) and documented errors.")
+            expect(sheet).not_to_contain_text("Interested in roles focused on")
+            expect(editor.locator(".ats-revision strong").filter(has_text="Summary")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.screenshot(path="tests/browser/output/automatic-preview.jpg")
+        page.screenshot(path=OUT / "automatic-preview.jpg")
         editor.get_by_role("button",name="Preview pages").click()
         pdf=page.frame_locator("#preview-frame").locator(".pagedjs_page").first
         for term in terms:
@@ -96,7 +103,7 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
             assert all(t.lower() in text.lower() for t in terms), text
         if not live:
             editor.get_by_role("button",name="Discard draft").click()
-            expect(score).to_have_text("79%")
+            expect(score).to_have_text("77%")
             assert sheet.inner_text()==original
             draft.click()
             expect(editor).to_contain_text("8 of 8 selected keywords")
@@ -105,10 +112,25 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
         expect(page.locator("#ats-keywords")).to_be_hidden()
         assert sheet.inner_text()==preview
         expect(score).to_have_text(f"{after}%")
-        expect(page.locator("#ats-status")).to_contain_text(f"Before 79% → After {after}%")
+        expect(page.locator("#ats-status")).to_contain_text(f"Before 77% → After {after}%")
         page.locator("#ats-undo").click()
-        expect(score).to_have_text("79%")
+        expect(score).to_have_text("77%")
         assert sheet.inner_text()==original
+        if not live:
+            # Unsupported credentials must stay out of the sheet and score.
+            page.locator("#build-job").evaluate("""(el,value)=>{
+                el.value=value; el.dispatchEvent(new Event('input',{bubbles:true}));
+            }""",JOB+"\nAdditional requirements: ISTQB.")
+            term=page.locator("#missing").get_by_role("button",name="ISTQB",exact=True)
+            term.click()
+            start_score=score.inner_text()
+            draft.click()
+            expect(editor).to_contain_text("No matching line for ISTQB")
+            expect(editor.get_by_role("button",name=re.compile("^Apply"))).to_have_count(0)
+            expect(sheet).not_to_contain_text("ISTQB")
+            expect(score).to_have_text(start_score)
+            editor.get_by_role("button",name="Review placement").click()
+            expect(page.get_by_label("Section for ISTQB",exact=True)).to_be_focused()
         assert calls and all(c==200 for c in calls),calls
         assert not errors,errors
-        print(f"Automatic 8/8, sheet and PDF, Apply 79% -> {after}%, Undo 79%. Responses {calls}.")
+        print(f"Automatic 8/8, sheet and PDF, Apply 77% -> {after}%, Undo 77%. Responses {calls}.")

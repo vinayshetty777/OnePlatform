@@ -1,7 +1,20 @@
-import {AI_TIERS,conformsToSchema,createModelRunner,ModelUnavailable,tokenCost} from "./ai-models.mjs";
+import {AI_TIERS,conformsToSchema,createModelRunner,ModelQueueBusy,ModelUnavailable,tokenCost} from "./ai-models.mjs";
 import {reserveCall,throttledAlert} from "./service-ops.mjs";
+import {reserveSpend} from "./capacity.mjs";
 
 const runner=createModelRunner();
+// Limit overload reporting locally. Reporting every declined request to D1
+// would create a second source of load when the queue is already saturated.
+const pressureWarnings=new Map();
+function recordPressure(error){
+  const key=error.tier+":"+error.reason;
+  const previous=pressureWarnings.get(key);
+  const now=Date.now();
+  if(previous && now-previous.at<60000){previous.suppressed++;return;}
+  console.warn(JSON.stringify({event:"ai_queue_busy",tier:error.tier,reason:error.reason,
+    suppressedSinceLastWarning:previous?.suppressed || 0}));
+  pressureWarnings.set(key,{at:now,suppressed:0});
+}
 const supportsNone=/^(?:gpt-6(?:\.1-(?:terra|sol)|-luna)|gpt-5\.4(?:-(?:nano|mini))?)(?:-|$)/;
 const isLuna=model=>/^gpt-6-luna(?:-|$)/.test(model);
 const structuredOutputLimits={resume_import:14000,translate:5000,translation:5000,interview:5000,resume_edit_evidence:3200};
@@ -64,9 +77,50 @@ function unpack(provider,response){
   return JSON.parse(content);
 }
 
+// Keep contact values out of model requests, including fallback calls. Only
+// the current request can resolve a placeholder, before local evidence checks.
+function privateDraft(messages){
+  const prefix="OP_"+crypto.randomUUID().slice(0,8)+"_";
+  const values=new Map(),tokens=new Map();
+  function token(kind,value){
+    if(!tokens.has(value)){
+      const label="["+prefix+kind+"_"+tokens.size+"]";
+      tokens.set(value,label);
+      values.set(label,value);
+    }
+    return tokens.get(value);
+  }
+  const protect=text=>text
+    .replace(/\b(?:https?:\/\/)?(?:[a-z0-9-]{1,63}\.)?(?:linkedin\.com\/in|github\.com|gitlab\.com|xing\.com\/profile|drive\.google\.com|docs\.google\.com|dropbox\.com)\/[^\s<>"\\\])]+/gi,s=>token("link",s))
+    .replace(/[\p{L}\d._%+'-]{1,100}@[\p{L}\d.-]{1,200}\.\p{L}{2,63}/gu,s=>token("email",s))
+    .replace(/(?:\+\d{1,3}[ \t().-]*|\(\d{3}\)[ \t]*|\b(?:tel(?:ephone)?|mobile|phone|telefon|handy|tél)[ \t]*[:.]?[ \t]*)(?:\d[ \t().-]*){6,14}\d(?!\d)/gi,
+      s=>s.replace(/\D/g,"").length>=9?token("phone",s):s);
+  const walk=(value,fn)=>typeof value==="string"?fn(value):Array.isArray(value)?value.map(item=>walk(item,fn)):
+    value && typeof value==="object"?Object.fromEntries(Object.entries(value).map(([k,v])=>[k,walk(v,fn)])):value;
+  const safe=messages.map(message=>{
+    if(typeof message.content!=="string")return message;
+    const text=message.content;
+    let content;
+    if(/^\s*[\[{]/.test(text)){
+      try{content=JSON.stringify(walk(JSON.parse(text),protect));}catch{}
+    }
+    return {...message,content:content??protect(text)};
+  });
+  if(!values.size)return {messages,restore:value=>value};
+  const marker=new RegExp("\\["+prefix+"(?:email|phone|link)_\\d+\\]","g");
+  return {messages:safe,restore:value=>walk(value,text=>text.replace(marker,s=>values.get(s)??s))};
+}
+
 export async function completeDraft(env,{task,name=task,schema,messages,budget,context={},deadline,signal,buildId,quality,assess,onSuccess,attemptLimit,preferFallback}){
+  const protectedInput=privateDraft(messages);
+  messages=protectedInput.messages;
   const defaultModel=defaultDraftModel(env);
+  // Concurrent calls can share a build, task and model. Only an accepted
+  // retry of this exact invocation can recover its timeouts.
+  const timeouts=[];
+  let accepted=false;
   return runner.run(task,{env,defaultModel,...context},{
+    onAccepted:()=>{accepted=true;},
     signal,deadline:deadline ?? Date.now()+75000,attemptLimit,preferFallback,assess,
     modelKey:model=>{
       const provider=providerChoice(env,model);
@@ -81,19 +135,24 @@ export async function completeDraft(env,{task,name=task,schema,messages,budget,c
       const headers={"Content-Type":"application/json",...(provider.type==="anthropic"?
         {"x-api-key":provider.token,"anthropic-version":"2023-06-01"}:provider.token?{Authorization:"Bearer "+provider.token}:{})};
       const send=async(jsonMode)=>{
+        // The structured-output compatibility retry shares the original deadline.
+        if(queueSignal?.aborted)throw queueSignal.reason;
+        if(timeout.aborted)throw timeout.reason;
+        const payload=payloadFor(provider,route,name,schema,jsonMode?[...messages,{role:"user",content:"Return only a JSON object conforming to this schema: "+JSON.stringify(schema)}]:messages,budget,jsonMode);
         await reserveCall(env,"ai",route.tier);
+        const settle=provider.type==="ollama"?null:await reserveSpend(env,provider.model,payload);
         const started=Date.now();
         let raw,value,status="ok";
         try{
-          const response=await fetch(provider.url,{method:"POST",redirect:"error",headers,
+          const response=await (env.modelTransport || fetch)(provider.url,{method:"POST",redirect:"error",headers,
             signal:AbortSignal.any([timeout,...(queueSignal?[queueSignal]:[])]),
-            body:JSON.stringify(payloadFor(provider,route,name,schema,jsonMode?[...messages,{role:"user",content:"Return only a JSON object conforming to this schema: "+JSON.stringify(schema)}]:messages,budget,jsonMode))});
+            body:JSON.stringify(payload)});
           if(!jsonMode && provider.openai && isLuna(provider.model) && await rejectedStructuredOutput(response)){
             status="schema_format_rejected";
             return {retryJson:true};
           }
           if(!response.ok)throw new ModelUnavailable("Drafting provider returned HTTP "+response.status,response.status,response.headers.get("Retry-After"));
-          try{raw=await response.json();value=unpack(provider,raw);}
+          try{raw=await response.json();value=protectedInput.restore(unpack(provider,raw));}
           catch(error){if(timeout.aborted || queueSignal?.aborted)throw error;}
           if(!conformsToSchema(value,schema)){
             status="schema";
@@ -103,40 +162,51 @@ export async function completeDraft(env,{task,name=task,schema,messages,budget,c
           onSuccess?.({...route,model:provider.model});
           return {value};
         }catch(error){
-          if(timeout.aborted || queueSignal?.reason?.name==="TimeoutError"){
+          if(error?.name==="TimeoutError" || timeout.aborted || queueSignal?.reason?.name==="TimeoutError"){
             status="timeout";throw new DOMException("Drafting model timed out","TimeoutError");
           }
           status=error.status?"http_"+error.status:"failed";
           if(error instanceof TypeError && !queueSignal?.aborted)throw new ModelUnavailable("Could not reach the drafting model.");
           throw error;
         }finally{
-          if(env.OPS_MONITORING==="1"){
+          if(env.OPS_MONITORING==="1" || settle){
             const usage=raw?.usage || {};
             const settings={inputTokens:usage.prompt_tokens ?? (usage.input_tokens==null?undefined:usage.input_tokens+
               (usage.cache_read_input_tokens || 0)+(usage.cache_creation_input_tokens || 0)) ?? raw?.prompt_eval_count ?? null,
               outputTokens:usage.completion_tokens ?? usage.output_tokens ?? raw?.eval_count ?? null,
               cachedInputTokens:usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? null};
-            const row={buildId,stage:name,task:route.task,tier:route.tier,model:provider.model,
+            const row={buildId,stage:name,task:route.task,tier:route.tier,model:provider.model,queueMs:route.queueMs,
               escalated:route.escalated,fallbackUsed:route.fallbackUsed,elapsedMs:Date.now()-started,status,...settings,
               ...(Array.isArray(value?.edits) && {proposedIds:value.edits.map(edit=>edit?.id).filter(Number.isInteger)}),
               estimatedCostUsd:tokenCost(env,provider.model,settings)};
-            await recordAttempt(env,row);
+            if(settle)await settle(row.estimatedCostUsd).catch(()=>console.error("AI spend reconciliation failed"));
+            if(env.OPS_MONITORING==="1"){
+              console.log(JSON.stringify({event:"resume_edit_tokens",...row}));
+              // Keep logs and spend immediate. A health check during a retry
+              // should not page operators before the outcome is known.
+              if(status==="timeout")timeouts.push({...row,at:Math.floor(Date.now()/1000)});
+              else await recordAttempt(env,row);
+            }
           }
         }
       };
       const result=await send(false);
       return result.retryJson?send(true):result;
     }
+  }).catch(error=>{
+    if(env.OPS_MONITORING==="1" && error instanceof ModelQueueBusy)recordPressure(error);
+    throw error;
+  }).finally(async()=>{
+    for(const row of timeouts)await recordAttempt(env,row,accepted);
   });
 }
 
-async function recordAttempt(env,row){
-  console.log(JSON.stringify({event:"resume_edit_tokens",...row}));
+async function recordAttempt(env,row,recovered=false){
   if(!env.DB)return;
   try{
-    await env.DB.prepare("INSERT INTO ai_model_attempts(at,build_id,tier,model,escalated,fallback,elapsed_ms,failed,input_tokens,output_tokens,cached_tokens,cost_usd,task) VALUES(unixepoch(),?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(row.buildId || null,row.tier,row.model,Number(row.escalated),Number(row.fallbackUsed),row.elapsedMs,
-        Number(row.status!=="ok" && row.status!=="quality"),row.inputTokens,row.outputTokens,row.cachedInputTokens,row.estimatedCostUsd,row.task).run();
+    await env.DB.prepare("INSERT INTO ai_model_attempts(at,build_id,tier,model,escalated,fallback,elapsed_ms,failed,input_tokens,output_tokens,cached_tokens,cost_usd,task,recovered_timeout) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(row.at ?? Math.floor(Date.now()/1000),row.buildId || null,row.tier,row.model,Number(row.escalated),Number(row.fallbackUsed),row.elapsedMs,
+        Number(row.status!=="ok" && row.status!=="quality"),row.inputTokens,row.outputTokens,row.cachedInputTokens,row.estimatedCostUsd,row.task,Number(recovered)).run();
   }catch{console.error("Could not store model attempt telemetry");}
 }
 
@@ -158,7 +228,7 @@ export async function checkModelHealth(env){
   if(env.OPS_MONITORING!=="1" || !env.DB)return;
   const {results}=await env.DB.prepare(
     "WITH series AS (SELECT tier,elapsed_ms,ROW_NUMBER() OVER(PARTITION BY tier ORDER BY elapsed_ms) AS rank,"+
-    "COUNT(*) OVER(PARTITION BY tier) AS total,AVG(failed) OVER(PARTITION BY tier) AS error_rate "+
+    "COUNT(*) OVER(PARTITION BY tier) AS total,AVG(CASE WHEN recovered_timeout=0 THEN failed END) OVER(PARTITION BY tier) AS error_rate "+
     "FROM ai_model_attempts WHERE at>=unixepoch()-900) "+
     "SELECT tier,total,error_rate,elapsed_ms AS p95_ms FROM series WHERE rank=(95*total+99)/100").bind().all();
   for(const row of results){

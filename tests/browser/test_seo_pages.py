@@ -34,11 +34,26 @@ with worker() as (base, _), sync_playwright() as pw:
             if overflow > 1:
                 failures.append((path, width, "overflow", overflow))
         if path == "/":
+            links = page.locator("nav[aria-label='Regional application guides'] a")
+            assert links.all_text_contents() == ["Europe", "USA", "India"]
+            assert all(link.get_attribute("href") in paths for link in links.all())
             assert page.locator("#faq details").count() >= 3
             assert page.locator("#templates a").first.is_visible()
             assert page.locator(".first-cover img").is_visible()
             assert page.locator(".first-cover img, .static-templates img").evaluate_all(
                 "images=>images.length===4 && images.every(img=>img.alt.includes('résumé template'))")
+        if page.locator(".check-invite").count():
+            page.locator(".check-invite .pill").click()
+            assert urlparse(page.url).fragment == page.locator("article section").first.get_attribute("id")
+            for summary in page.locator(".phrases summary").all():
+                if not summary.evaluate("el => el.parentElement.open"):
+                    summary.click()
+                assert summary.locator("xpath=../p").is_visible()
+            page.set_viewport_size({"width": 320, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), path
+            page.locator(".check-invite a").last.click()
+            assert urlparse(page.url).path == "/register"
+            assert parse_qs(urlparse(page.url).query) == {"next":["/ats-checker"]}
     browser.close()
     assert not failures, failures
     print(f"{len(paths)} anonymous pages checked at 320, 390 and 1366 pixels without JavaScript.")

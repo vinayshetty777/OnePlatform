@@ -107,9 +107,10 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
     if(!state || state.identity!==identity)return {error:"This search has expired. Run it again for updated results.",status:410};
     ({first,later}=state);seen=new Set(state.seen);previousTotal=state.total;widened=Boolean(state.widened);
   }
-  const activeFilters=widened?{...filters,cities:[],area:"country",remote:true,days:"30"}:filters;
+  const activeFilters=widened?{...filters,cities:[],area:"country",remote:true}:filters;
   const jobs=new Map(),providers=new Set(),warnings=new Set();
-  const filtered=job=>(!filters.workMode || job.workMode===filters.workMode) &&
+  const filtered=job=>core.withinJobSearchWindow(job,Number(filters.days)) &&
+    (!filters.workMode || job.workMode===filters.workMode) &&
     (!filters.level || core.jobMatchLevel(job)===filters.level) &&
     (!filters.language || job.language?.toLowerCase()===filters.language.toLowerCase()) &&
     (!filters.sponsorship || job.visa==="Offered") && (!filters.salary || Number(job.salaryMin)>=filters.salary);
@@ -151,7 +152,7 @@ export async function runCvSearch({db,key,search,filters,after,free,core,fetchPa
     }
   }
   if(!successful && !jobs.size)return {error:"Job sources did not respond. Please retry.",status:503};
-  if(!after && !widened && !jobs.size && primary && (titles.length>1 || filters.area!=="country" || !filters.remote || filters.days!=="30")){
+  if(!after && !widened && !jobs.size && primary && (titles.length>1 || filters.area!=="country" || !filters.remote)){
     const wider=await runCvSearch({db,key,search,filters,free,core,fetchPage,listingUrl,widened:true});
     if(wider.total || wider.next)return wider;
     for(const source of wider.providers || [])providers.add(source);

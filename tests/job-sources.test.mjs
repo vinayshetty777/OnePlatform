@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {jobSearchResponse} from "../dist/server/index.js";
 import {jobSourceDb} from "./job-source-fixture.mjs";
-import {jobSourceRun,logDailyJobSources} from "../job-sources.mjs";
+import {flushAlerts} from "../service-ops.mjs";
+import {jobSourceRun,logDailyJobSources,isTechJob} from "../job-sources.mjs";
 
 const setup=t=>({env:{DB:jobSourceDb(t).DB,REMOTIVE_ENABLED:"0",ARBEITNOW_ENABLED:"0",BUNDESAGENTUR_ENABLED:"0"}});
 async function lookup(env,country="GB",role="Data Analyst",location="London",more=false,after){
@@ -275,6 +276,30 @@ test("expired upstream quota pause admits one probe and clears on recovery",asyn
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM job_provider_pause").get().n,0);
   await run(3);assert.equal(calls,2);
 });
+test("a hung paid source cannot block refresh or publish after the shared deadline",async t=>{
+  const {DB}=jobSourceDb(t);
+  const env={DB,THEIRSTACK_PRIMARY:"1",THEIRSTACK_ENABLED:"1",THEIRSTACK_LICENSE_SCOPE:"paid:fixture",THEIRSTACK_API_KEY:"fixture",
+    GOOGLE_JOBS_PROVIDER:"off",onJobMatch(){},searchDeadline:Date.now()+180};
+  const run=jobSourceRun(env,"DE",["refresh"]);
+  let release,late,started=false;
+  const hung=new Promise(resolve=>{release=resolve;});
+  const events=[];
+  try{
+    await run.run([
+      {name:"arbeitnow",fetch:async()=>[match(11)]},
+      {name:"theirStack",fetch:async(_env,track,publish)=>{
+        started=true;late=publish;
+        return track(()=>hung);
+      }}
+    ],(source,result)=>events.push([source.name,result.status]),()=>1);
+    assert.ok(started);
+    assert.ok(run.metrics.theirStack.incomplete);
+    assert.deepEqual(events,[["arbeitnow","fulfilled"],["theirStack","rejected"]]);
+    late([match(12)]);
+    assert.equal(events.length,2);
+  }finally{release([]);}
+});
+
 test("free provider retries a transient 429 once",async t=>{
   const run=jobSourceRun({},"DE",["retry"]);
   let attempts=0;
@@ -349,13 +374,14 @@ test("interactive JSearch starts alongside free boards and streams a bounded set
   const get=async account=>await (await jobSearchResponse(new Request(url),{...env,jobAccount:account},null,url)).json();
   const expanded=await get("second");
   assert.equal(expanded.jobs.length,4);
-  assert.equal(expanded.sourceMetrics.jsearch.calls,4);
+  assert.equal(expanded.sourceMetrics.jsearch.calls,3);
+  assert.equal(expanded.sourceMetrics.jsearch.cacheHits,1); // The original title was already fetched.
   assert.equal(peak,3);
   const hit=await get("third");
   assert.equal(hit.jobs.length,4);
-  assert.equal(hit.sourceMetrics.jsearch.cacheHits,1);
+  assert.equal(hit.sourceMetrics.jsearch.cacheHits,4);
   assert.equal(hit.sourceMetrics.jsearch.calls,0);
-  assert.equal(requests.length,5);
+  assert.equal(requests.length,4);
 });
 
 test("JSearch gives a timed out page a fresh request deadline and preserves its search parameters",async t=>{
@@ -402,7 +428,7 @@ test("SmartRecruiters streams page one and collects later matching jobs without 
 
 test("automatic CV search matches skills on free boards, stays out of the paid cache and preserves manual JSearch",async t=>{
   const {env}=setup(t);
-  Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",GOOGLE_JOBS_PROVIDER:"jsearch",GOOGLE_JOBS_ALWAYS:"1",THEIRSTACK_ENABLED:"1",THEIRSTACK_API_KEY:"fixture"});
+  Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",GOOGLE_JOBS_PROVIDER:"jsearch",GOOGLE_JOBS_ALWAYS:"1",THEIRSTACK_ENABLED:"1",THEIRSTACK_LICENSE_SCOPE:"paid:fixture",THEIRSTACK_API_KEY:"fixture"});
   const paid=[],queries=[];
   t.mock.method(globalThis,"fetch",async raw=>{
     const url=new URL(raw);
@@ -438,7 +464,7 @@ test("paid CV searches stream JSearch across regional titles, resume empty pages
   let active=0,peak=0;
   Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",GOOGLE_JOBS_PROVIDER:"jsearch",GOOGLE_JOBS_ALWAYS:"1",
     JSEARCH_AUTO:"1",JSEARCH_MAX_PAGES:"3",JSEARCH_DAILY_CALLS:"100",PAID_USER_DAILY_CALLS:"100",PAID_MIN_FREE_RESULTS:"0",
-    onJobMatch:j=>hits.push(j),SEARCHAPI_API_KEY:"fixture",THEIRSTACK_ENABLED:"1",THEIRSTACK_API_KEY:"fixture"});
+    onJobMatch:j=>hits.push(j),SEARCHAPI_API_KEY:"fixture",THEIRSTACK_ENABLED:"1",THEIRSTACK_LICENSE_SCOPE:"paid:fixture",THEIRSTACK_API_KEY:"fixture"});
   const other=[];
   t.mock.method(globalThis,"fetch",async raw=>{
     const url=new URL(raw);
@@ -487,7 +513,7 @@ test("paid CV searches stream JSearch across regional titles, resume empty pages
 test("automatic JSearch respects regional geography and never falls through to another paid product",async t=>{
   const {env}=setup(t);
   Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",GOOGLE_JOBS_PROVIDER:"jsearch",
-    SEARCHAPI_API_KEY:"fixture",THEIRSTACK_ENABLED:"1",THEIRSTACK_API_KEY:"fixture",onJobMatch(){}});
+    SEARCHAPI_API_KEY:"fixture",THEIRSTACK_ENABLED:"1",THEIRSTACK_LICENSE_SCOPE:"paid:fixture",THEIRSTACK_API_KEY:"fixture",onJobMatch(){}});
   const countries=[],other=[];
   t.mock.method(globalThis,"fetch",async raw=>{
     const url=new URL(raw);
@@ -514,6 +540,8 @@ test("automatic JSearch respects regional geography and never falls through to a
 });
 
 function fantasticSetup(t){
+  // The regional response cache is origin-scoped and outlives each fixture DB.
+  const endpoint="https://"+crypto.randomUUID()+".example/api/jobs";
   const {DB,sqlite}=jobSourceDb(t);
   const env={DB,JOB_SOURCES_LOCAL_EXPANSION:"1",ATS_BOARDS_PER_SEARCH:"1",BUNDESAGENTUR_ENABLED:"0",
     FANTASTIC_JOBS_ENABLED:"1",FANTASTIC_JOBS_API_KEY:"fake-token",FANTASTIC_JOBS_PAGE_SIZE:"2",
@@ -525,7 +553,7 @@ function fantasticSetup(t){
     return handler(url,options) || emptyBoard(url);
   });
   const search=async(params={},settings=env)=>{
-    const url=new URL("https://source-test.example/api/jobs");
+    const url=new URL(endpoint);
     url.search=new URLSearchParams({country:"DE",role:"Software Engineer",variants:"Software Developer",auto:"1",days:"30",signals:"ml1",...params});
     const result=await jobSearchResponse(new Request(url),settings,null,url);
     assert.equal(result.status,200);
@@ -604,7 +632,7 @@ test("Fantastic.jobs country, explicit city, experience and dates reach both fee
   assert.equal(world.jobs.length,1);
   assert.equal(requests.length,10);
   for(const {url} of requests.slice(-2)){
-    assert.equal(url.searchParams.get("location_advanced"),'"London" AND "United Kingdom"');
+    assert.equal(url.searchParams.get("location_advanced"),"London & (United <-> Kingdom)");
     assert.equal(url.searchParams.get("time_frame"),"24h");
     assert.ok(!url.searchParams.has("ai_experience_level"));
   }
@@ -704,4 +732,623 @@ test("with PAID_SOURCES_ALWAYS, Google Jobs starts before free boards finish and
   assert.ok(Date.now()-started<3000,"search waited for the hung board");
   assert.ok(order.indexOf("searchapi")>-1);
   assert.ok(page.jobs.some(job=>job.url==="https://openings.example/7"));
+});
+
+test("automatic CV search queries the selected country across the EU, keeps matching local titles and rejects foreign listings",async t=>{
+  const {readFileSync}=await import("node:fs");
+  const config=name=>JSON.parse(readFileSync(new URL("../wrangler."+name+".jsonc",import.meta.url),"utf8").replace(/^\s*\/\/.*$/gm,"")).vars;
+  const {env}=setup(t);
+  for(const name of ["production","testing"]){
+    const vars=config(name);
+    assert.equal(vars.JSEARCH_AUTO,"1");
+    assert.equal(vars.FANTASTIC_JOBS_ENABLED,"1");
+    assert.equal(vars.GOOGLE_JOBS_PROVIDER,"jsearch");
+    assert.equal(vars.JSEARCH_MAX_PAGES,"1");
+  }
+  const {JSEARCH_AUTO,GOOGLE_JOBS_PROVIDER,JSEARCH_MAX_PAGES,PAID_SOURCES_ALWAYS}=config("production");
+  const hits=[],calls=[];
+  Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO,GOOGLE_JOBS_PROVIDER,JSEARCH_MAX_PAGES,PAID_SOURCES_ALWAYS,
+    PAID_USER_DAILY_CALLS:"200",JSEARCH_DAILY_CALLS:"200",onJobMatch:j=>hits.push(j.url)});
+  const examples={
+    fr:["Paris","Paris","Ingénieure en intelligence artificielle"],nl:["Amsterdam","Amsterdam","AI Ingenieur"],
+    es:["Madrid","Madrid","Ingeniera de Inteligencia Artificial"],pl:["Kraków","Cracow Metropolitan Area","Inżynier AI","US"],
+    it:["Rome","Roma","Ingegnere IA"],pt:["Lisbon","Lisboa","Engenheiro de IA"],at:["Vienna","Wien","KI Entwickler"]
+  };
+  t.mock.method(globalThis,"fetch",async raw=>{
+    const url=new URL(raw);
+    if(url.hostname!=="api.openwebninja.com")return emptyBoard(url);
+    const code=url.searchParams.get("country");
+    calls.push(code);
+    const [,place,job_title,country]=examples[code] || ["",code.toUpperCase(),"AI Engineer",code.toUpperCase()];
+    const row=(id,job_location,job_country)=>({job_title,job_location,job_country,employer_name:"Group "+id,job_apply_link:"https://openings.example/"+code+"/"+id});
+    return Response.json({data:{jobs:[row("local",place,country),row("outside","Boston, MA","US"),row("wrong-city","Tokyo","JP")],cursor:"next-page"}});
+  });
+  const markets="AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".toLowerCase().split(" ");
+  for(const country of markets){
+    const location=examples[country]?.[0] || "";
+    const url=new URL("https://regional-auto.example/api/jobs");
+    url.search=new URLSearchParams({country,location,role:"Artificial Intelligence Engineer",auto:"1",days:"7",placeChoice:"custom"});
+    const before=calls.length;
+    const result=await (await jobSearchResponse(new Request(url),env,null,url)).json();
+    assert.ok(calls.length>before && calls.length-before<=4 && calls.slice(before).every(c=>c===country),country);
+    assert.deepEqual(result.jobs?.map(j=>j.url),["https://openings.example/"+country+"/local"],country);
+    assert.equal(hits.at(-1),result.jobs[0].url);
+    assert.ok(result.next);
+  }
+  assert.equal(hits.length,markets.length);
+});
+
+test("a failed empty search can recover on an immediate retry",async()=>{
+  const {regionalJobPage}=await import("../regional-search.mjs");
+  const run=failed=>regionalJobPage("https://partial.example",["PT","Engineer"],null,async()=>({
+    checked:2,failed,jobs:failed?[]:[{title:"AI Engineer"}],warnings:[],sourceMetrics:{}
+  }));
+  assert.equal((await run(1)).total,0);
+  assert.equal((await run(0)).total,1);
+});
+
+test("automatic search can recover an empty city page without mixing other cities or leaking CV signals",async t=>{
+  const {env}=setup(t),queries=[];
+  Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",GOOGLE_JOBS_PROVIDER:"jsearch",JSEARCH_AUTO:"1",PAID_SOURCES_ALWAYS:"1",JSEARCH_MAX_PAGES:"1"});
+  t.mock.method(globalThis,"fetch",async raw=>{
+    const url=new URL(raw);
+    if(url.hostname!=="api.openwebninja.com")return emptyBoard(url);
+    const q=url.searchParams.get("query");
+    queries.push(q);
+    const rows=["Warszawa","Kraków","Berlin"].map((job_location,i)=>({
+      job_location,job_title:"Software Engineer",employer_name:"Group "+i,job_apply_link:"https://openings.example/"+i
+    }));
+    return Response.json({data:{jobs:q.includes("Warsaw")?[]:rows,cursor:null}});
+  });
+  const url=new URL("https://city-auto.example/api/jobs?country=pl&location=Warsaw&role=Software+Engineer&auto=1&variants=&signals=ml0,ml1");
+  const result=await (await jobSearchResponse(new Request(url),env,null,url)).json();
+  assert.deepEqual(queries,["Software Engineer Warsaw Poland","Software Engineer in Poland"]);
+  assert.deepEqual(result.jobs.map(j=>j.location),["Warszawa"]);
+});
+
+test("typed searches use both Fantastic.jobs feeds alongside JSearch across regions without CV data, even after 319 monthly calls",async t=>{
+  const {env,sqlite,install}=fantasticSetup(t);
+  const calls=[];
+  Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",GOOGLE_JOBS_PROVIDER:"jsearch",PAID_SOURCES_ALWAYS:"1",
+    JSEARCH_MAX_PAGES:"1",JSEARCH_MONTHLY_CALLS:"5000",PAID_USER_DAILY_CALLS:"500",FANTASTIC_JOBS_DAILY_CALLS:"40"});
+  sqlite.exec("INSERT INTO job_provider_budget(provider,period,calls) VALUES('jsearch',strftime('%Y-%m','now'),319)");
+  let market="";
+  install(url=>{
+    if(url.hostname==="data.fantastic.jobs"){
+      calls.push(url.pathname);
+      const n=url.pathname.endsWith("-jb")?1:2;
+      assert.equal(url.searchParams.get("location"),'"'+market+'"');
+      assert.equal(url.searchParams.get("title"),'"Data engineer"');
+      return Response.json([fantasticRow(n,{title:"Data Engineer",locations_normalized:[market]})]);
+    }
+    if(url.hostname==="api.openwebninja.com"){
+      calls.push("jsearch");
+      const code=url.searchParams.get("country");
+      return Response.json({data:{jobs:[{job_title:"Data Engineer",job_location:market,job_country:code.toUpperCase(),
+        employer_name:"Group",job_apply_link:"https://openings.example/"+code}]}});
+    }
+  });
+  for(const [country,name] of Object.entries({nl:"Netherlands",dk:"Denmark",se:"Sweden",lu:"Luxembourg",in:"India",us:"United States",au:"Australia",gb:"United Kingdom",de:"Germany"})){
+    market=name;calls.length=0;
+    const url=new URL("https://typed-search.example/api/jobs");
+    url.search=new URLSearchParams({country,role:"Data engineer",variants:"",days:"30"});
+    const result=await (await jobSearchResponse(new Request(url),env,null,url)).json();
+    assert.deepEqual(calls.sort(),["/v1/active-ats","/v1/active-jb","jsearch"],name);
+    assert.deepEqual(result.jobs.map(j=>j.provider).sort(),["fantasticAts","fantasticBoards","jsearch"],name);
+  }
+});
+
+test("Fantastic.jobs suppresses repeated ads with publisher aliases but keeps distinct roles and cities",async t=>{
+  const {search,install}=fantasticSetup(t);
+  const description_text=Array.from({length:160},(_,i)=>"word"+i).join(" ");
+  const day="2026-01-05T00:00:00Z";
+  const row=(id,description,city)=>fantasticRow(id,{date_posted:day,description_text:description,locations_normalized:[city+", Germany"]});
+  install(url=>{
+    if(url.hostname!=="data.fantastic.jobs")return;
+    if(url.pathname.endsWith("-jb"))return Response.json([row(1,description_text,"Berlin"),row(2,description_text+" apply","Berlin")]);
+    return Response.json([row(3,description_text,"Hamburg"),row(4,"A distinct software team in Berlin","Berlin")]);
+  });
+  const result=await search({days:""});
+  assert.deepEqual(result.jobs.map(j=>j.company).sort(),["Example 1","Example 3","Example 4"]);
+});
+
+test("parallel users share one paid fetch per native page without sharing account or skill data",async t=>{
+  const {env,sqlite,install,search}=fantasticSetup(t);
+  Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",GOOGLE_JOBS_PROVIDER:"jsearch",PAID_SOURCES_ALWAYS:"1",JSEARCH_MAX_PAGES:"1"});
+  let requests=0;
+  install(async url=>{
+    if(!["api.openwebninja.com","data.fantastic.jobs"].includes(url.hostname))return emptyBoard(url);
+    requests++;
+    await new Promise(resolve=>setTimeout(resolve,30));
+    if(url.hostname==="data.fantastic.jobs")return Response.json([fantasticRow(url.pathname.endsWith("ats")?901:902,{recruiter_name:"private field"})]);
+    return Response.json({data:{jobs:[{job_title:"Software Engineer",job_location:"Berlin, Germany",job_country:"DE",
+      employer_name:"Example",job_apply_link:"https://openings.example/de"}]}});
+  });
+  const result=await Promise.all(Array.from({length:6},(_,i)=>search({variants:"",remote:String(i%2),signals:"ml"+i},{...env,jobAccount:"secret-id-"+i})));
+  assert.equal(requests,3);
+  assert.ok(result.every(row=>row.jobs.length===3));
+  assert.equal(sqlite.prepare("SELECT sum(calls) AS n FROM job_provider_budget WHERE provider LIKE 'account:%'").get().n,3);
+  const pages=sqlite.prepare("SELECT * FROM job_paid_cache").all();
+  assert.equal(pages.length,3);
+  assert.doesNotMatch(JSON.stringify(pages),/secret-id-|private field|fake-token|ak_fixture|ml[0-5]|pending/);
+  const hit=await search({variants:"",auto:"0"},{...env,jobAccount:"capped",PAID_USER_DAILY_CALLS:"0"});
+  assert.equal(hit.jobs.length,3);
+  assert.equal(requests,3);
+  sqlite.exec("UPDATE job_paid_cache SET expires_at=unixepoch()-1");
+  await search({variants:""},{...env,jobAccount:"fresh"});
+  assert.equal(requests,6);
+});
+
+test("shared publisher pages preserve distinct title, native window, city, language punctuation and cursors",async t=>{
+  const {env,install,search}=fantasticSetup(t);
+  Object.assign(env,{FANTASTIC_JOBS_ENABLED:"0",JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",GOOGLE_JOBS_PROVIDER:"jsearch",
+    JSEARCH_MAX_PAGES:"1",PAID_SOURCES_ALWAYS:"1",PAID_USER_DAILY_CALLS:"50"});
+  const calls=[];
+  install(url=>{
+    if(url.hostname!=="api.openwebninja.com")return;
+    calls.push(url.searchParams);
+    return Response.json({data:{jobs:[{job_title:"Software Engineer",employer_name:"test",job_country:"DE",
+      job_city:"Berlin",job_apply_link:"https://openings.example/"+calls.length}],cursor:!url.searchParams.has("cursor")?"second":null}});
+  });
+  const page=await search({variants:"",days:"7"});
+  assert.ok(page.next);
+  await search({variants:"",days:"7",after:page.next});
+  assert.equal(calls[1].get("cursor"),"second");
+  await search({variants:"",days:"3"});
+  assert.equal(calls.length,2);
+  await search({variants:"",days:"1"});
+  await search({variants:"",days:"7",location:"Berlin"});
+  await search({variants:"C++ Engineer|C# Engineer",days:"7"});
+  assert.equal(calls.length,6);
+  assert.equal(calls[2].get("date_posted"),"today");
+  assert.match(calls[3].get("query"),/Berlin/);
+  assert.equal(new Set(calls.slice(4).map(q=>q.get("query"))).size,2);
+});
+
+test("one failed title releases its lease and a retry fetches only the missing page",async t=>{
+  const {env,install,search}=fantasticSetup(t);
+  Object.assign(env,{FANTASTIC_JOBS_ENABLED:"0",JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",GOOGLE_JOBS_PROVIDER:"jsearch",
+    PAID_SOURCES_ALWAYS:"1",JSEARCH_MAX_PAGES:"1"});
+  const calls=[];
+  install(url=>{
+    if(url.hostname!=="api.openwebninja.com")return;
+    const q=url.searchParams.get("query");
+    calls.push(q);
+    if(q.includes("Developer") && calls.length<=2)return new Response("",{status:400});
+    return Response.json({data:{jobs:[{job_title:"Software Engineer",employer_name:q,job_country:"DE",job_apply_link:"https://openings.example/"+calls.length}]}});
+  });
+  assert.equal((await search({})).jobs.length,1);
+  assert.equal((await search({})).jobs.length,2);
+  assert.equal(calls.length,3);
+  assert.match(calls[2],/Developer/);
+});
+
+test("each selectable market keeps its own paid inventory when another CV changes local filters",async t=>{
+  const {worldCountries,deepMarkets}=await import("../job-geo.mjs");
+  const {env,search,install}=fantasticSetup(t);
+  Object.assign(env,{JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",GOOGLE_JOBS_PROVIDER:"jsearch",PAID_SOURCES_ALWAYS:"1",
+    JSEARCH_MAX_PAGES:"1",JSEARCH_DAILY_CALLS:"1000",JSEARCH_MONTHLY_CALLS:"1000",PAID_USER_DAILY_CALLS:"2000",
+    FANTASTIC_JOBS_DAILY_CALLS:"1000",FANTASTIC_JOBS_MONTHLY_CALLS:"1000",FANTASTIC_JOBS_MONTHLY_JOBS:"4000"});
+  t.mock.method(console,"log",()=>{});
+  const calls=[];
+  install(url=>{
+    if(url.hostname==="data.fantastic.jobs"){
+      calls.push(url.pathname);
+      return Response.json([]);
+    }
+    if(url.hostname==="api.openwebninja.com"){
+      const code=url.searchParams.get("country");
+      calls.push(code);
+      return Response.json({data:{jobs:[{job_title:"Software Engineer",job_country:code.toUpperCase(),
+        employer_name:"Example",job_apply_link:"https://openings.example/"+code}]}});
+    }
+  });
+  const countries=[...Object.keys(worldCountries),...Object.keys(deepMarkets)];
+  for(const country of countries){
+    calls.length=0;
+    const params={country,variants:"",days:"30"};
+    const cold=await search(params);
+    assert.deepEqual(calls.sort(),["/v1/active-ats","/v1/active-jb",country.toLowerCase()],country);
+    const warm=await search({...params,remote:"1",signals:"ai2"},{...env,jobAccount:"other"});
+    assert.equal(calls.length,3,country);
+    assert.deepEqual(warm.jobs.map(j=>j.url),cold.jobs.map(j=>j.url),country);
+    assert.ok(warm.jobs.every(j=>j.url.endsWith("/"+country.toLowerCase())),country);
+  }
+});
+
+test("a paid limit on new queries does not hide a cached fourth title",async t=>{
+  const {env,search,install}=fantasticSetup(t);
+  Object.assign(env,{FANTASTIC_JOBS_ENABLED:"0",JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",GOOGLE_JOBS_PROVIDER:"jsearch",
+    JSEARCH_MAX_PAGES:"1",PAID_SOURCES_ALWAYS:"1"});
+  let calls=0;
+  install(url=>{
+    if(url.hostname!=="api.openwebninja.com")return;
+    calls++;
+    return Response.json({data:{jobs:[{job_title:"Software Engineer",employer_name:"Group",job_country:"DE",
+      job_apply_link:"https://openings.example/de"}]}});
+  });
+  const first=await search({variants:""});
+  const next=await search({role:"Software Developer",variants:"Software Programmer|Developer|Software Engineer"},
+    {...env,jobAccount:"capped",PAID_USER_DAILY_CALLS:"0"});
+  assert.equal(first.jobs.length,1);
+  assert.deepEqual(next.jobs.map(j=>j.url),first.jobs.map(j=>j.url));
+  assert.equal(calls,1);
+});
+
+test("24h excludes undated and old primary jobs and keeps precise timestamps even across midnight",async t=>{
+  const {search,install}=primarySetup(t);
+  const recent=new Date(Date.now()-23*3600000).toISOString();
+  const old=new Date(Date.now()-25*3600000).toISOString();
+  install(url=>{
+    if(url.hostname==="api.theirstack.com")return Response.json({data:[
+      stackJob(1),{...stackJob(4),date_posted:old.slice(0,10),discovered_at:recent},
+      {...stackJob(5),date_posted:null,discovered_at:recent},
+      {...stackJob(2),posted_at:recent,date_posted:recent.slice(0,10)},
+      {...stackJob(3),posted_at:old,date_posted:old.slice(0,10),discovered_at:recent}]});
+    if(url.hostname==="api.openwebninja.com")return Response.json({data:{jobs:[recent,old,null].map((stamp,i)=>({
+      job_title:"Software Engineer",employer_name:"Feed "+i,job_city:"Berlin",job_country:"DE",
+      job_apply_link:"https://openings.example/recent/"+i,job_posted_at_datetime_utc:stamp}))}});
+    if(url.hostname==="data.fantastic.jobs")return Response.json([]);
+  });
+  const result=await search({days:"1",recent:"1",variants:""});
+  assert.deepEqual(result.jobs.map(x=>x.company).sort(),["Feed 0","Org 1","Org 2"]);
+});
+
+test("24h filters original publication across live and cached results in both market paths",async t=>{
+  const {search,install,requests,env}=fantasticSetup(t);
+  const started=Date.now();
+  let elapsed=0;
+  t.mock.method(Date,"now",()=>started+elapsed);
+  const recent=new Date(started-86400000+30000).toISOString();
+  const today=new Date(started).toISOString();
+  install(url=>{
+    if(url.hostname!=="data.fantastic.jobs")return;
+    const locations_normalized=[url.searchParams.get("location")?.includes("United Kingdom")?"London, England, United Kingdom":"Berlin, Berlin, Germany"];
+    return Response.json([
+      fantasticRow(331,{locations_normalized,date_posted:recent}),
+      fantasticRow(332,{locations_normalized,date_posted:url.pathname.endsWith("ats")?null:"2021-12-01T00:00:00Z",date_created:today})]);
+  });
+  const emitted=[];
+  env.onJobMatch=job=>emitted.push(job.company);
+  for(const country of ["DE","GB"]){
+    const first=await search({country,days:"1",variants:""});
+    assert.deepEqual(first.jobs.map(j=>j.company),["Example 331"]);
+  }
+  assert.deepEqual(emitted,["Example 331","Example 331"]);
+  const calls=requests.length;
+  elapsed=31000;
+  for(const country of ["DE","GB"]){
+    const next=await search({country,days:"1",variants:""});
+    assert.deepEqual(next.jobs,[]);
+    assert.equal(next.total,0);
+  }
+  assert.equal(requests.length,calls);
+});
+
+test("a compatible date slice avoids both paid feeds and records the real daily usage",async t=>{
+  const {env,sqlite,requests,search,install}=fantasticSetup(t);
+  env.FANTASTIC_USD_PER_CREDIT="0.0025";
+  install(url=>{
+    if(url.hostname!=="data.fantastic.jobs")return;
+    const i=url.pathname.endsWith("ats")?901:910;
+    return Response.json([fantasticRow(i),fantasticRow(i+1,{date_posted:new Date(Date.now()-20*86400000).toISOString()})]);
+  });
+  const first=await search({});
+  assert.equal(first.jobs.length,4);
+  const recent=await search({days:"14"});
+  assert.equal(recent.jobs.length,2);
+  assert.equal(requests.length,2);
+  assert.equal(recent.sourceMetrics.fantasticAts.windowHits,1);
+  const daily=sqlite.prepare("SELECT * FROM job_inventory_daily WHERE provider='fantastic'").get();
+  assert.deepEqual([daily.calls,daily.credits,daily.cache_hits,daily.window_hits,daily.estimated_usd_micros],[2,4,2,2,10000]);
+  await search({days:"7"});
+  assert.equal(requests.length,4,"a different native publication window must be queried");
+  await search({days:"14",level:"Mid"});
+  assert.equal(requests.length,6,"different experience must be queried");
+  const events=[];
+  t.mock.method(console,"log",x=>events.push(JSON.parse(x)));
+  sqlite.exec("UPDATE job_inventory_daily SET day=date('now','-1 day')");
+  await logDailyJobSources(env);
+  await logDailyJobSources(env);
+  assert.equal(events.filter(e=>e.event==="job_inventory_daily").length,1);
+});
+
+test("incomplete or undated pages never suppress a wider search",async t=>{
+  const {requests,search,install}=fantasticSetup(t);
+  install(url=>url.hostname==="data.fantastic.jobs"?Response.json([fantasticRow(111)]):undefined);
+  await search({days:"14"});
+  await search({days:"30"});
+  assert.equal(requests.length,4);
+  await search({days:"7",variants:"QA Engineer"});
+  await search({days:"7",variants:"QA Specialist"});
+  assert.equal(requests.length,8);
+});
+
+test("an incremental check brings in new jobs without extending the original deadline",async t=>{
+  const {env,sqlite,requests,search,install}=fantasticSetup(t);
+  const base=Date.now();
+  install(url=>{
+    if(url.hostname!=="data.fantastic.jobs")return;
+    const i=url.pathname.endsWith("ats")?110:120;
+    const delta=url.searchParams.get("date_created_gte");
+    return Response.json(delta?[fantasticRow(i+1)]:[fantasticRow(i,{date_posted:new Date(base-86400000).toISOString()})]);
+  });
+  await search({});
+  await search({},{...env,jobAccount:"repeat"});
+  const earlier=sqlite.prepare("SELECT max(expires_at) AS value FROM job_paid_cache").get().value;
+  sqlite.prepare("UPDATE job_paid_cache SET body=json_set(body,'$.inventory.fetched',?)").run(base-7*3600000);
+  const results=await Promise.all(["third","fourth"].map(jobAccount=>search({},{...env,jobAccount})));
+  assert.equal(requests.length,4);
+  assert.equal(requests.filter(({url})=>url.searchParams.has("date_created_gte")).length,2);
+  assert.ok(results.some(row=>row.jobs.length===4));
+  const later=await search({},{...env,jobAccount:"fifth"});
+  assert.equal(later.jobs.length,4);
+  assert.equal(requests.length,4);
+  assert.ok(sqlite.prepare("SELECT max(expires_at) AS value FROM job_paid_cache").get().value<=earlier);
+});
+
+test("expired ads disappear and the next request can refill the page",async t=>{
+  const {env,search,install,requests}=fantasticSetup(t);
+  install(url=>url.hostname==="data.fantastic.jobs"?Response.json([fantasticRow(23,{date_valid_through:"2020-01-01T10:00:00Z"}),fantasticRow(25)]):undefined);
+  const first=await search({});
+  assert.deepEqual(first.jobs.map(j=>j.company),["Example 25"]);
+  await search({},{...env,jobAccount:"other"});
+  assert.equal(requests.length,4);
+});
+
+test("Fantastic.jobs request-meter 403 pauses misses, retains hits, and rechecks after the pause",async t=>{
+  const {env,sqlite,search,install,requests}=fantasticSetup(t);
+  let exhausted=false;
+  install(url=>url.hostname==="data.fantastic.jobs"?(exhausted?
+    Response.json({message:'API Key has exceeded the allowed limit for "api_requests" meter.'},{status:403}):
+    Response.json([fantasticRow(99)])):undefined);
+  await search({});
+  exhausted=true;
+  const paused=await search({location:"Berlin"});
+  assert.match(paused.sourceMetrics.fantasticAts.skipped,/API request quota/);
+  const count=requests.length;
+  assert.equal((await search({},{...env,jobAccount:"cached"})).jobs.length,1);
+  await search({location:"Munich"});
+  assert.equal(requests.length,count);
+  sqlite.exec("UPDATE job_provider_pause SET expires_at=unixepoch()-1");
+  exhausted=false;
+  const recovered=await search({location:"Berlin"},{...env,jobAccount:"recovery"});
+  assert.equal(recovered.jobs.length,1);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM job_provider_pause").get().n,0);
+  // A concurrent sibling can arrive before the probe succeeds. On the next
+  // request both feeds must be available and neither may have billed twice.
+  await search({location:"Berlin"},{...env,jobAccount:"both"});
+  assert.equal(requests.length,count+2);
+});
+
+test("TheirStack tech routing includes AI and ML engineer titles across markets",()=>{
+  for(const role of ["Artificial Intelligence Engineer","AI Engineer","MLOps Engineer","Senior ML Engineer","Generative AI Engineer"])assert.ok(isTechJob(role),role);
+  for(const role of ["Retail Associate","Account Manager","Maintenance Engineer"])assert.equal(isTechJob(role),false,role);
+});
+
+function primarySetup(t){
+  const fixture=fantasticSetup(t);
+  Object.assign(fixture.env,{THEIRSTACK_ENABLED:"1",THEIRSTACK_LICENSE_SCOPE:"paid:fixture",THEIRSTACK_PRIMARY:"1",THEIRSTACK_API_KEY:"test-stack",GOOGLE_JOBS_PROVIDER:"jsearch",
+    JSEARCH_API_KEY:"ak_fixture",JSEARCH_AUTO:"1",JSEARCH_MAX_PAGES:"1",PAID_SOURCES_ALWAYS:"1",PAID_USER_DAILY_CALLS:100,JSEARCH_DAILY_CALLS:100});
+  return fixture;
+}
+const stackJob=(i,code="DE",title="Software Engineer")=>({job_title:title,company:"Org "+i,
+  country_code:code,location:code==="DE"?"Berlin, Germany":code,url:"https://openings.example/ts/"+code+"/"+i,
+  date_posted:new Date().toISOString().slice(0,10),description:"Develop software for customers."});
+
+test("unapproved access skips TheirStack without losing the JSearch supplement",async t=>{
+  const {env,search,install}=primarySetup(t);
+  let stackCalls=0;
+  install(url=>{
+    if(url.hostname==="api.theirstack.com"){stackCalls++;return Response.json({data:[stackJob(1)]});}
+    if(url.hostname==="api.openwebninja.com")return Response.json({data:{jobs:[{job_title:"Software Engineer",
+      employer_name:"Other",job_location:"Berlin, Germany",job_country:"DE",job_apply_link:"https://openings.example/other"}]}});
+  });
+  for(const scope of [undefined,"evaluation","paid:","monthly"]){
+    const result=await search({variants:"",theirStackEvaluation:"true",THEIRSTACK_LICENSE_SCOPE:"paid:fake"},
+      {...env,THEIRSTACK_LICENSE_SCOPE:scope});
+    assert.equal(result.sourceMetrics.theirStack.skipped,"commercial access not configured");
+    assert.deepEqual(result.jobs.map(j=>j.company),["Other"]);
+  }
+  assert.equal(stackCalls,0);
+});
+
+for(const shared of ["0","1"])test("TheirStack isolates internal, commercial and revoked access with JOB_SHARED_PAGES="+shared,async t=>{
+  const {env,search,install}=primarySetup(t);
+  Object.assign(env,{JOB_SHARED_PAGES:shared,GOOGLE_JOBS_PROVIDER:"off",FANTASTIC_JOBS_ENABLED:"0"});
+  let calls=0;
+  install(url=>{
+    if(url.hostname==="api.theirstack.com")return Response.json({data:[stackJob(++calls)]});
+  });
+  const jobs=async extra=>(await search({variants:""},{...env,...extra})).jobs.map(j=>j.company);
+  assert.deepEqual(await jobs({theirStackEvaluation:true}),["Org 1"]);
+  assert.deepEqual(await jobs({}),["Org 2"]);
+  assert.deepEqual(await jobs({jobAccount:"second"}),["Org 2"]);
+  assert.deepEqual(await jobs({THEIRSTACK_LICENSE_SCOPE:"paid:next"}),["Org 3"]);
+  assert.deepEqual(await jobs({THEIRSTACK_LICENSE_SCOPE:""}),[]);
+  assert.equal(calls,3);
+});
+
+test("pilot defers fresh paid requests behind relevant free jobs and retains Load more",async t=>{
+  const {env,search,install,requests}=primarySetup(t);
+  Object.assign(env,{PAID_SOURCES_ALWAYS:"0",PAID_MIN_FREE_RESULTS:"1",ATS_BOARDS_PER_SEARCH:"12"});
+  const paid=[];
+  install(url=>{
+    if(url.hostname==="boards-api.greenhouse.io")return Response.json({jobs:[{title:"Software Engineer",company_name:"Free",
+      location:{name:"Berlin, Germany"},absolute_url:"https://openings.example/free",content:"Build web applications"}]});
+    if(url.hostname==="api.theirstack.com"){paid.push("ts");return Response.json({data:[stackJob(3)]});}
+    if(url.hostname==="api.openwebninja.com"){paid.push("j");return Response.json({data:{jobs:[]}});}
+  });
+  const params={variants:"",auto:"0"};
+  const first=await search(params);
+  assert.equal(first.jobs.length,1);
+  assert.ok(first.paidDeferred && first.next);
+  assert.deepEqual(paid,[]);
+  assert.equal(requests.length,0);
+  const more=await search({...params,more:"1",after:first.next});
+  assert.ok(more.jobs.some(job=>job.company==="Org 3"));
+  assert.deepEqual(paid,["ts","j"]);
+});
+
+test("pilot keeps all cached primary and fallback matches after budgets run out",async t=>{
+  const {env,search,install,requests}=primarySetup(t);
+  Object.assign(env,{PAID_SOURCES_ALWAYS:"0",PAID_MIN_FREE_RESULTS:"40"});
+  let calls=0;
+  install(url=>{
+    if(url.hostname==="api.theirstack.com"){calls++;return Response.json({data:[stackJob(2)]});}
+    if(url.hostname==="api.openwebninja.com"){calls++;return Response.json({data:{jobs:[{job_title:"Software Engineer",
+      employer_name:"Other",job_location:"Berlin, Germany",job_country:"DE",job_apply_link:"https://openings.example/other"}]}});}
+    if(url.hostname==="data.fantastic.jobs")return Response.json([fantasticRow(url.pathname.endsWith("ats")?901:902)]);
+  });
+  const first=await search({variants:""});
+  assert.equal(first.jobs.length,4);
+  const again=await search({variants:""},{...env,jobAccount:"next",PAID_USER_DAILY_CALLS:"0",PAID_MIN_FREE_RESULTS:"1"});
+  assert.deepEqual(again.jobs.map(j=>j.company).sort(),first.jobs.map(j=>j.company).sort());
+  assert.equal(again.sourceMetrics.fantasticBoards.cacheHits,1);
+  assert.equal(calls,2);
+  assert.equal(requests.length,2);
+});
+
+test("job credit alerts use settled page sizes and are delivered once per threshold",async t=>{
+  const {env,search,install,sqlite}=primarySetup(t);
+  Object.assign(env,{OPS_MONITORING:"1",THEIRSTACK_MONTHLY_JOBS:"100",FANTASTIC_JOBS_ENABLED:"0"});
+  sqlite.exec("CREATE TABLE service_alerts(hour INTEGER,event TEXT,occurrences INTEGER DEFAULT 1,sent INTEGER DEFAULT 0,PRIMARY KEY(hour,event))");
+  sqlite.exec("INSERT INTO job_provider_budget(provider,period,calls) VALUES('theirStack:jobs',strftime('%Y-%m','now'),68)");
+  install(url=>{
+    if(url.hostname==="api.theirstack.com")return Response.json({data:[stackJob(5)]});
+    if(url.hostname==="api.openwebninja.com")return Response.json({data:{jobs:[]}});
+  });
+  const sent=[];
+  const flush=()=>flushAlerts(env,async row=>{sent.push(row.event);return "preview";});
+  await search({variants:""});
+  await flush();
+  assert.deepEqual(sent,[]);
+  await search({variants:"",days:"7"});
+  await flush();
+  await flush();
+  assert.deepEqual(sent,["jobs_theirStack_jobs_month_70_percent"]);
+});
+
+test("primary TheirStack starts first and owns duplicates even when JSearch finishes first",async t=>{
+  const {env,search,requests,install,sqlite}=primarySetup(t);
+  const started=[],hits=[];
+  env.onJobMatch=job=>hits.push(job.provider);
+  let queries=[],finished=false;
+  install(async (url,options)=>{
+    if(url.hostname==="api.theirstack.com"){
+      const query=JSON.parse(options.body);
+      queries.push(query);
+      started.push("TS");
+      assert.equal(options.headers.Authorization,"Bearer test-stack");
+      await new Promise(resolve=>setTimeout(resolve,75));
+      finished=true;
+      return Response.json({data:Array.from({length:10},(_,i)=>stackJob(i+query.page*10)),metadata:{total_results:null}});
+    }
+    if(url.hostname==="api.openwebninja.com"){
+      started.push(finished?"late":"concurrent");
+      return Response.json({data:{jobs:[0,20].map(i=>({job_title:"Software Engineer",employer_name:"Org "+i,job_city:"Berlin",job_country:"DE",
+        job_location:"Berlin, Germany",job_apply_link:"https://openings.example/j/"+i}))}});
+    }
+    return emptyBoard(url);
+  });
+  const params={variants:"Software Developer|Software Programmer|Developer",location:"Berlin"};
+  const first=await search(params);
+  assert.equal(first.jobs.length,11);
+  assert.equal(first.jobs.find(j=>j.company==="Org 0").provider,"theirStack");
+  assert.equal(hits[0],"theirStack");
+  assert.equal(started[0],"TS");
+  assert.ok(started.includes("concurrent"));
+  assert.deepEqual(queries[0].job_title_or,["Software Engineer","Software Developer","Software Programmer","Developer"]);
+  assert.deepEqual(queries[0].job_location_pattern_or,["Berlin"]);
+  assert.equal(queries[0].limit,10);
+  assert.equal(queries[0].posted_at_max_age_days,30);
+  assert.equal(first.sourceMetrics.theirStack.jobCredits,10);
+  assert.equal(first.sourceMetrics.fantasticBoards.standby,true);
+  assert.equal(first.paidDeferred,true);
+  const repeat=await search({...params,auto:"0"},{...env,jobAccount:"another"});
+  assert.equal(repeat.sourceMetrics.theirStack.cacheHits,1);
+  assert.equal(repeat.sourceMetrics.theirStack.calls,0);
+  assert.equal(repeat.jobs.length,11);
+  const next=await search({...params,after:first.next,more:"1"});
+  assert.equal(next.jobs.length,10);
+  assert.deepEqual(queries.map(q=>q.page),[0,1]);
+  assert.equal(requests.length,0);
+  assert.equal(sqlite.prepare("SELECT credits FROM job_inventory_daily WHERE provider='theirStack'").get().credits,20);
+});
+
+test("primary routing accepts manual non-tech titles in every target country and bypasses all paid feeds for free-only",async t=>{
+  const {env,install,requests,search}=primarySetup(t);
+  const countries=[];
+  install((url,options)=>{
+    if(url.hostname==="api.theirstack.com"){
+      const data=JSON.parse(options.body);
+      countries.push(data.job_country_code_or[0]);
+      assert.deepEqual(data.job_title_or,["Marketing Manager"]);
+      assert.ok(data.posted_at_gte);
+      return Response.json({data:Array.from({length:6},(_,i)=>stackJob(i,countries.at(-1),"Marketing Manager"))});
+    }
+    if(url.hostname==="api.openwebninja.com")return Response.json({data:{jobs:[]}});
+    if(url.hostname==="data.fantastic.jobs")return Response.json([]);
+  });
+  const list=["NL","DK","SE","LU","DE","GB","US","IN","AU"];
+  for(const country of list){
+    const params={role:"Marketing Manager",country,auto:"0",days:"0",variants:""};
+    const row=await search(params);
+    assert.equal(row.sourceMetrics.theirStack.calls,1,country);
+    assert.equal(row.sourceMetrics.jsearch.calls,1,country);
+    assert.equal(row.jobs.length,6,country);
+    const free=await search(params,{...env,jobFreeOnly:true});
+    assert.equal(free.jobs.length,0);
+  }
+  assert.deepEqual(countries,list);
+  assert.equal(requests.length,0);
+});
+
+test("Fantastic.jobs fills sparse results or an unavailable primary without replacing valid matches",async t=>{
+  const {search,install,requests}=primarySetup(t);
+  install((url,options)=>{
+    if(url.hostname==="api.theirstack.com"){
+      const q=JSON.parse(options.body);
+      if(q.posted_at_max_age_days===7)return Response.json({},{status:402});
+      return Response.json({data:[stackJob(10)]});
+    }
+    if(url.hostname==="api.openwebninja.com"){
+      const size=url.searchParams.get("date_posted")==="week"?6:1;
+      return Response.json({data:{jobs:Array.from({length:size},(_,i)=>({job_title:"Software Engineer",employer_name:"Other "+i,
+        job_location:"Berlin, Germany",job_country:"DE",job_apply_link:"https://openings.example/j/"+i}))}});
+    }
+    if(url.hostname==="data.fantastic.jobs")return Response.json([fantasticRow(url.pathname.endsWith("ats")?901:902)]);
+  });
+  const thin=await search({variants:""});
+  assert.equal(thin.jobs.length,4);
+  assert.equal(requests.length,2);
+  const failed=await search({variants:"",days:"7"});
+  assert.equal(failed.jobs.length,8);
+  assert.equal(failed.sourceMetrics.theirStack.failed,1);
+  assert.equal(requests.length,4);
+});
+
+test("TheirStack reserves full credits, settles short pages and serves shared inventory at the cap",async t=>{
+  const {env,search,sqlite,install}=primarySetup(t);
+  const inventory=jobSourceDb(t);
+  Object.assign(env,{JOB_DB:inventory.DB,THEIRSTACK_MONTHLY_JOBS:"12",FANTASTIC_JOBS_ENABLED:"0"});
+  let calls=0;
+  install(url=>{
+    if(url.hostname==="api.theirstack.com"){
+      calls++;
+      return Response.json({data:Array.from({length:6},(_,i)=>stackJob(i))});
+    }
+    if(url.hostname==="api.openwebninja.com")return Response.json({data:{jobs:[]}});
+  });
+  const first=await search({variants:""});
+  assert.equal(first.jobs.length,6);
+  assert.equal(sqlite.prepare("SELECT calls FROM job_provider_budget WHERE provider='theirStack:jobs'").get().calls,6);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM job_paid_cache").get().n,0);
+  assert.ok(inventory.sqlite.prepare("SELECT count(*) n FROM job_paid_cache").get().n>0);
+  const blocked=await search({variants:"",days:"7"});
+  assert.match(blocked.sourceMetrics.theirStack.skipped,/job credit/);
+  const repeat=await search({variants:""},{...env,jobAccount:"other"});
+  assert.equal(repeat.sourceMetrics.theirStack.cacheHits,1);
+  assert.equal(repeat.jobs.length,6);
+  assert.equal(calls,1);
 });

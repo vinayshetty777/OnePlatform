@@ -45,7 +45,22 @@ function ribbon(host) {
     svg.style.removeProperty("translate");
   });
 }
-document.querySelectorAll(".showcase,.workspace .feature,body>.mast,.search-title,.first-look,.guide-hero").forEach(ribbon);
+document.querySelectorAll(".showcase,.workspace .feature,body>.mast:not(.op-tool-banner),.first-look,.guide-hero,.studio #enhance-editor-nav").forEach(ribbon);
+
+// The guided builder mounts after studio data arrives. Only observe the
+// editor's own children until the guide header exists, never the document.
+const editor=document.querySelector(".studio .editor-pane");
+if(editor && location.pathname==="/resume-builder"){
+  const observeGuide=new MutationObserver(attachGuide);
+  function attachGuide(){
+    const header=editor.querySelector(".guide-top");
+    if(!header)return;
+    observeGuide.disconnect();
+    ribbon(header);
+  }
+  observeGuide.observe(editor,{childList:true});
+  attachGuide();
+}
 
 // A single sliding surface follows keyboard focus or the pointer. The
 // active page remains separately marked, even when scripting is disabled.

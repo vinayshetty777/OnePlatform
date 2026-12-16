@@ -1,5 +1,7 @@
+import {draftFetch,workspaceFetch} from "/cv-assets/draft-client.mjs";
 import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {studioControls,reading,rehearsalTimer} from "/cv-assets/prep-studio.js";
+import {setupChat} from "/cv-assets/prep-chat.js";
 import {POSTING_LIMIT,projectPosting} from "./posting-context.mjs";
 import {practiceCases,levels,interviewLevel} from "/cv-assets/prep-library.js";
 import {validGuide} from "/cv-assets/interview-contract.mjs";
@@ -10,6 +12,7 @@ import {detectDomain, keywordMatch, keywordTokens, migrateResume, parseCv, posti
 
 const $ = id => document.getElementById(id);
 let postingProject=applicationProject, ownerKey="";
+let chatProject="",syncChat=()=>{};
 const syncSetup=studioControls(),resetClock=rehearsalTimer();
 const scenario = {
   data_analytics:["A dashboard metric falls suddenly. How would you distinguish a real change from a measurement issue?","Define the denominator, inspect the event stream and segment the change.","What result would make you change your recommendation?"],
@@ -38,13 +41,14 @@ function lock(value) {
   for(const id of ["source","resume-file","resume","link","read","jd","role","employer","level","build-guide"]) $(id).disabled=value;
 }
 async function request(path, options) {
-  const response=await fetch(path,options);
+  const response=await (path==="/api/draft"?draftFetch:workspaceFetch)(path,options);
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw Error(data.error || "Could not load this item. Try again.");
   return data;
 }
 function materials(){return {resume:$("resume").value.trim(),job:$("jd").value.trim(),role:$("role").value.trim(),company:$("employer").value.trim(),level:$("level").value,link:$("link").value.trim()};}
 function fill(data){
+  chatProject="";
   $("resume").value=String(data.resume || "").slice(0,30000);
   $("jd").value=String(data.job || "").slice(0,POSTING_LIMIT);
   $("role").value=String(data.role || "").slice(0,140);
@@ -52,9 +56,10 @@ function fill(data){
   $("level").value=levels.includes(data.level)?data.level:"Mid-career";
   $("link").value=/^https?:\/\//i.test(data.link||"")?String(data.link):"";
   importedLink=$("jd").value?$("link").value:"";
-  syncSetup();
+  syncSetup();syncChat();
 }
 async function loadSource(value){
+  chatProject="";syncChat();
   if(!value) return;
   const current=value==="current";
   const item=await request(current?"/api/studio/resume":"/api/resume-projects?"+new URLSearchParams({name:value.slice(2)}));
@@ -71,7 +76,8 @@ async function loadSource(value){
     fill({resume:resume || item.cv,job:posting.description,role:posting.title || doc.personal.headline,company:posting.company,
       link:posting.url,level:posting.seniority?interviewLevel(posting.seniority,posting.title):undefined});
   }
-  syncSetup();
+  chatProject=current?"":value.slice(2);
+  syncSetup();syncChat();
   status("Résumé loaded. Review the materials and build your guide.");
 }
 async function readPosting(){
@@ -82,7 +88,7 @@ async function readPosting(){
   $("jd").value=result.text.trim().slice(0,POSTING_LIMIT);
   $("role").value=postingTitle(result.text,result.title) || "";
   if(!$("employer").value.trim())$("employer").value=result.company || postingCompany(result.text) || "";
-  syncSetup();importedLink=url;status(result.truncated?"Imported the first 24,000 characters. Review the requirements against the employer posting.":"Description loaded. You can edit it before practicing.");
+  chatProject="";syncSetup();syncChat();importedLink=url;status(result.truncated?"Imported the first 24,000 characters. Review the requirements against the employer posting.":"Description loaded. You can edit it before practicing.");
 }
 function excerpts(text,terms) {
   const rows=text.split(/\n+|(?<=[.!?])\s+/).map(s=>s.trim().replace(/^[\s•*-]+/,""))
@@ -203,6 +209,7 @@ function question(){
   $("question-index").value=String(index);
   $("round").textContent=`Question ${index+1} of ${guide.questions.length}`+(generated?"":" · "+item[0]);
   $("prompt").textContent=generatedText(title);
+  syncChat();
   for(const id of ["guidance","example","citations","self-review"]) $(id).open=false;
   $("guidance").hidden=generated;
   let startingNotes;
@@ -232,6 +239,8 @@ function question(){
   $("prev").disabled=index===0;$("next").disabled=index===guide.questions.length-1;progress();
 }
 function render(){
+  // Older saved sessions may carry internal routing metadata.
+  delete draft.model;
   guide=makeGuide(draft.data);
   if(draft.version===2) guide.questions=draft.aiQuestions;
   else if(draft.studio){
@@ -244,7 +253,7 @@ function render(){
   reading("session-reading",guide.role,guide.company);renderShelf();
   index=Math.min(draft.index || 0,guide.questions.length-1);
   $("resume-practice").hidden=false;$("heading").textContent=guide.role;
-  $("context").textContent=[guide.company,draft.data.level,guide.questions.length+" practice questions",draft.aiQuestions?.length && draft.aiQuestions.length+" tailored by "+draft.model].filter(Boolean).join(" · ");
+  $("context").textContent=[guide.company,draft.data.level,guide.questions.length+" practice questions",draft.aiQuestions?.length && "Tailored to your application"].filter(Boolean).join(" · ");
   $("brief").replaceChildren();lines("brief","Priorities from the posting",guide.requirements,"Add the job description to see specific responsibilities here.");
   lines("brief","Examples to prepare",guide.examples,"Add your résumé or project notes to connect your answers to real work.");
   if(guide.coverage?.missing.length) {
@@ -271,6 +280,7 @@ $("resume-file").onchange=e=>act(async()=>{
     const text=(await readCvUpload(e.target,file,extractCvDocument)).text.trim();
     if(text.length<25)throw Error("Too little readable text. Paste the résumé text below.");
     $("resume").value=text.slice(0,30000);$("source").value="";
+    chatProject="";syncChat();
     syncSetup();status(text.length>30000?"Loaded the first 30,000 characters. Review the text before building.":"Résumé loaded. Review the text, then build your guide.");
   }finally{$("resume-file").value="";}
 });
@@ -292,7 +302,7 @@ $("target-form").onsubmit=event=>{event.preventDefault();act(async()=>{
         body:JSON.stringify({kind:"interview",profile:data.resume,job:data.job,role:data.role,company:data.company,level:data.level})});
       if(result.version!==2 || !validGuide({questions:result.questions},data.resume,data.job))throw Error("Incomplete interview guide.");
       if(same && Object.values(next.notes).some(n=>n.answer || n.checks?.length) && !confirm("Replace your current questions and notes with tailored questions?"))return;
-      Object.assign(next,{notes:{},version:2,aiQuestions:result.questions,model:result.model,index:0});
+      Object.assign(next,{notes:{},version:2,aiQuestions:result.questions,index:0});
       message="Your questions are ready. Each sample answer includes its supporting evidence.";
     }catch(error){message="Role practice is ready. Tailored answers are unavailable. "+error.message;}
   }
@@ -313,7 +323,7 @@ await act(async()=>{
     key+="|"+applicationProject;
     const stored=await loadDocument("prep",key,x=>x,()=>null);
     workspaceSaver=createSaver("prep",key,text=>{$("saved").textContent=text;});
-    if(stored.doc?.data && stored.doc?.notes){draft=stored.doc;fill(draft.data);render();}
+    if(stored.doc?.data && stored.doc?.notes){draft=stored.doc;fill(draft.data);chatProject=applicationProject;render();}
   }else if(key)try{
     const previous=JSON.parse(localStorage.getItem(key));
     if(previous?.data && previous.notes){draft=previous;fill(draft.data);render();}
@@ -338,6 +348,7 @@ await act(async()=>{
         posting=projectPosting(project);
       }catch{ /* The search result remains available if account storage is temporarily offline. */ }
       fill({role:posting.title,company:posting.company,job:posting.description,link:posting.url,level});
+      chatProject=postingProject || "";
       if(/^\/(?:germany|india|us|[a-z]{2})(?:\?|$)/.test(selected.back || ""))$("back-jobs").href=selected.back;
       status(posting.description?"Posting loaded from your search.":"Role loaded. You can practise now or read the employer posting.");
     }else{
@@ -365,12 +376,23 @@ await act(async()=>{
   }
 });
 
+syncChat=setupChat(ownerKey,()=>{
+  const active=guide && location.hash==="#practice";
+  const {role,company,resume,job}=active?draft.data:materials();
+  return {role,company,resume,job,project:chatProject,practice:active?$("prompt").textContent.slice(0,1000):""};
+});
+$("target-form").addEventListener("input",e=>{
+  if(["role","employer","resume","jd","link"].includes(e.target.id)){
+    chatProject="";syncChat();
+  }
+});
 function showView(focus=false){
   const practice=Boolean(guide && location.hash==="#practice");
   if(!guide && location.hash==="#practice") history.replaceState(null,"",location.pathname+location.search);
   resetClock();$("materials").hidden=practice;
   $("setup-banner").hidden=practice;
   $("practice-view").hidden=!practice;
+  syncChat();
   if(focus){
     $(practice?"heading":"materials-heading").focus({preventScroll:true});
     window.scrollTo(0,0);

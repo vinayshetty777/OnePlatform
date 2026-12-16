@@ -157,10 +157,11 @@ test("the full title is detected from the posting, including wrapped titles", as
   for (const [text, expected] of cases) assert.equal(postingTitle(text), expected);
   assert.equal(postingTitle("Some text", "Senior Data Engineer (m/f/d) | Careers at Acme"), "Senior Data Engineer (m/f/d)");
   const {doc} = buildResume({cvText: sourceCv, jobText: cases[1][0], pages: 1});
-  assert.equal(doc.personal.headline, cases[1][1]);
+  assert.equal(doc.personal.headline, "Senior Data Engineer – Streaming Platform");
   assert.match(doc.summary,/^Data Engineer\b/);
   const input={cvText:sourceCv,jobText:cases[1][0],pages:1};
-  assert.equal(buildResume({...input,jobTitle:"Imported Job Title"}).doc.personal.headline,"Imported Job Title");
+  assert.equal(buildResume({...input,jobTitle:"Imported Job Title"}).doc.personal.headline,"Senior Data Engineer – Streaming Platform");
+  assert.equal(buildResume({...input,jobText:"Responsibilities\nBuild pipelines.",jobTitle:"Imported Job Title"}).doc.personal.headline,"Imported Job Title");
   assert.equal(buildResume({...input,targetTitle:"My custom headline"}).doc.personal.headline,"My custom headline");
   assert.equal(buildResume({...input,jobText:"We are a fast growing company in Berlin."}).doc.personal.headline,"Data Engineer");
 });
@@ -197,7 +198,7 @@ test("an existing resume is tailored to a new job without losing edits or adding
   const analytics = `Product Data Analyst – Growth (m/f/d)
 We need Power BI dashboards, SQL reporting and stakeholder communication for our growth team.`;
   const tailored = retargetResume(original, analytics, {sourceCv});
-  assert.equal(tailored.personal.headline, "Product Data Analyst – Growth (m/f/d)");
+  assert.equal(tailored.personal.headline, "Product Data Analyst – Growth");
   const bullets = tailored.sections.find(s => s.type === "experience").items[0].bullets.split("\n");
   assert.match(bullets[0], /Power BI/, "the most relevant bullet for the new job comes first");
   assert.ok(bullets.includes("My own edit: mentored two juniors"), "the user's edits are kept");

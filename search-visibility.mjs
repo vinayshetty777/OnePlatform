@@ -1,4 +1,4 @@
-import {guides} from "./search-guides.mjs";
+import {guides,guideIndex} from "./search-guides.mjs";
 
 // Use one public origin. Never derive canonical URLs from visitor headers,
 // request parameters, account data or authenticated editor titles.
@@ -13,16 +13,17 @@ const publicPages = new Map([
     "Compare your CV with a job posting, review keyword suggestions and preview one tailored resume free. Edit individual sections and export PDF or Word with Pro."]],
   ["/resume-builder", ["Online Resume Builder and CV Templates | One Platform",
     "Build a resume from scratch. Choose a template, organize your experience and skills, preview the page layout and download a PDF or Word file with Pro."]],
-  ["/cover-letter", ["AI Cover Letter Generator for Job Applications | One Platform",
+  ["/cover-letter", ["AI Cover Letter Generator from Your Resume | One Platform",
     "Draft a cover letter from your resume and the job description. Choose the company, language and length, edit each paragraph and export your letter with Pro."]],
   ["/jobs", ["AI Job Search by Resume, Skills and Location | One Platform",
     "Search jobs by title or use your CV to rank matches. Filter by country, region, experience and posting date, then tailor a resume and cover letter for a role."]],
   ["/tools/ats-checker", ["Free ATS Resume Checker and Job Match Score | One Platform",
     "Check how your resume matches a job description. See what affects your ATS score, review missing keywords and get three free checks when you sign up."]],
-  ["/tools/interview-prep", ["Interview Preparation and STAR Answer Practice | One Platform",
+  ["/tools/interview-prep", ["Interview Prep and STAR Answer Practice | One Platform",
     "Prepare for a job interview using your resume and the job description. Practise role-specific questions and build STAR answers from your own experience."]],
   ...Object.entries(guides).map(([path,g])=>[path,[g.title,g.description]])
 ]);
+export const publicPaths=Object.freeze([...publicPages.keys()]);
 export const listing = path=>publicPages.get(path);
 export function publicHost(url,env){
   return production.has(url.origin) && !(env.STRIPE_MODE==="live" && env.PUBLIC_LAUNCH!=="open");
@@ -48,7 +49,7 @@ export function discovery(request,url,env){
     ? "User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: "+site+"/sitemap.xml\n"
     : "User-agent: *\nDisallow: /\n")
     : '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
-      [...publicPages.keys()].map(path=>"  <url><loc>"+site+path+"</loc></url>").join("\n")+"\n</urlset>\n";
+      publicPaths.map(path=>"  <url><loc>"+site+path+"</loc></url>").join("\n")+"\n</urlset>\n";
   return new Response(request.method==="HEAD"?null:body,{headers});
 }
 
@@ -71,9 +72,15 @@ export function searchHead(path,env,indexable){
       "@type":"ListItem",position:i+1,name:text,item:site+part
     }))});
   }
+  if(path==="/guides"){
+    page.mainEntity={"@id":url+"#articles"};
+    graph.push({"@type":"ItemList",...page.mainEntity,numberOfItems:guideIndex.length,
+      itemListElement:guideIndex.map(({path,heading},i)=>({"@type":"ListItem",position:i+1,name:heading,url:site+path}))});
+  }
   if(guide){
+    const {heading}=guideIndex.find(item=>item.path===path);
     page.mainEntity={"@id":url+"#article"};
-    graph.push({"@type":"Article",...page.mainEntity,headline:label(title),description,inLanguage:"en",
+    graph.push({"@type":"Article",...page.mainEntity,headline:heading,url,description,inLanguage:"en",
       image:[site+"/media/one-platform-guides.jpg"],mainEntityOfPage:{"@id":page["@id"]},author:{"@id":org["@id"]},publisher:{"@id":org["@id"]}});
   }
   const ld=JSON.stringify({"@context":"https://schema.org","@graph":graph}).replaceAll("<","\\u003c");

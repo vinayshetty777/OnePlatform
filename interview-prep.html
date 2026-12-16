@@ -4,7 +4,50 @@
 </head>
 <body>__PLATFORM_MENU__<main>
 <nav class="desk-tabs" aria-label="Job search workspace"><a id="back-jobs" href="/jobs">Find jobs</a><a href="/jobs/prep" aria-current="page">Interview prep</a></nav>
-<header id="setup-banner"><h1>Interview prep</h1><p>Choose your next role. Practise the decisions you’ll be asked to make.</p></header>
+<header id="setup-banner" class="op-tool-banner"><canvas class="op-art" data-scene="voice" aria-hidden="true"></canvas><h1>Interview <em>prep</em></h1><p>Choose your next role. Practise the decisions you’ll be asked to make.</p></header>
+<details id="prep-chat">
+<summary><span class="chat-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17a8 8 0 0 1-2-5.5C3 7 7 3 12 3s9 4 9 8.5S17 20 12 20q-2 0-3.5-.6L4 21z"/><path d="M8 12v-1m4 3V9m4 3v-1"/></svg></span>
+<span class="chat-title"><strong>Interview Prep Agent</strong><small>Ask about your application or practise for a company and role.</small></span>
+<span id="chat-count">10 questions a day</span><span class="chat-toggle" aria-hidden="true">+</span></summary>
+<form id="chat-form" autocomplete="off">
+<div class="chat-toolbar"><div class="chat-modes" role="group" aria-label="Choose interview materials">
+<button type="button" data-mode="session" aria-pressed="true">Current session</button>
+<button type="button" data-mode="saved" aria-pressed="false">Saved application</button>
+<button type="button" data-mode="upload" aria-pressed="false">Résumé &amp; JD</button>
+</div><button type="button" class="text-btn" id="chat-clear">Clear chat</button></div>
+<div id="chat-overview" hidden><span id="chat-selection"></span><button type="button" class="text-btn" id="chat-adjust">Edit details</button></div>
+<fieldset id="chat-fields" aria-label="Application details">
+<label id="chat-saved" hidden>Choose an application<select id="chat-project"></select></label>
+<div id="chat-upload" hidden>
+<div class="chat-files">
+<div>
+<label>Upload résumé<input id="chat-cv-file" type="file" accept=".pdf,.docx,.txt"></label>
+<small>PDF, DOCX or TXT · Up to 5 MB</small>
+<label>Résumé text<textarea id="chat-resume" rows="4" maxlength="30000" placeholder="Paste or review your résumé"></textarea></label>
+</div>
+<div>
+<label for="chat-job-link">Job posting link</label>
+<div class="chat-url"><input id="chat-job-link" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="3000" placeholder="https://…"><button id="chat-read" type="button" class="secondary" disabled>Read link</button></div>
+<small>Use a public link or paste the description below.</small>
+<label>Job description<textarea id="chat-job" rows="4" maxlength="__POSTING_LIMIT__" placeholder="Paste or review the job description"></textarea></label>
+</div>
+</div></div>
+<div class="chat-files">
+<label>Role<input id="chat-role" maxlength="140" placeholder="e.g. Data Engineer"></label>
+<label>Company<input id="chat-company" maxlength="140" placeholder="e.g. SAP"></label>
+</div>
+<p id="chat-source-status" role="status"></p>
+</fieldset>
+<label id="chat-share-row"><input type="checkbox" id="chat-share"> <span id="chat-share-label">Use my selected materials</span></label>
+<p class="muted" id="chat-info">We send your question, the last answered exchange, role and company to our AI service. Only share your own information. Reloading clears this chat. <a href="/privacy?lang=en" target="_blank" rel="noopener">Privacy</a></p>
+<div id="chat-log" role="log" aria-label="Interview chat" aria-live="polite" tabindex="0"></div>
+<div class="chat-starters"><button type="button" class="secondary" id="chat-practice">Practise a likely question</button><button type="button" class="secondary" id="chat-example">Choose my strongest example</button></div>
+<p id="chat-status" role="status"></p>
+<div id="chat-local" hidden><strong>On-device practice · No AI</strong><p id="chat-tip" dir="auto"></p></div>
+<div class="chat-compose"><textarea id="chat-question" required maxlength="1000" rows="2" aria-label="Ask the Interview Prep Agent" aria-describedby="chat-info" placeholder="What might I be asked for a Data Engineer role at SAP?"></textarea>
+<button id="chat-send" type="submit" disabled>Send ↑</button></div>
+<div class="chat-footer"><small>Each question counts. Resets at 00:00 UTC.</small></div>
+</form></details>
 <section id="materials" aria-labelledby="materials-heading">
 <div class="launch-grid"><form class="card target" id="target-form">
 <h2 id="materials-heading" tabindex="-1">Build your practice session</h2>
@@ -17,7 +60,7 @@ __CV_UPLOAD_resume-file__
 <label for="resume">Résumé or experience notes</label><textarea id="resume" rows="3" maxlength="30000"></textarea>
 <label for="link">Job posting link</label><div class="url-row"><input id="link" type="url" placeholder="https://…"><button id="read" type="button" class="secondary">Read link</button></div>
 <label for="jd">Job description</label><textarea data-posting-history autocomplete="off" id="jd" rows="4" maxlength="__POSTING_LIMIT__"></textarea>
-<p class="muted">Building with both materials sends their text to your configured model for tailored questions and sample answers.</p></details>
+<p class="muted">When you include both documents, we send their text to our AI service to tailor your questions and sample answers.</p></details>
 <div class="row"><button id="build-guide" type="submit">Start practice <span aria-hidden="true">→</span></button><a href="#practice" id="resume-practice" hidden>Resume saved session</a></div>
 <p id="status" class="status" role="status"></p></form>
 <aside class="first-look" aria-label="Session preview"><div class="look-top"><span id="peek-label">Example question</span><span class="look-icon" aria-hidden="true">“</span></div><h2 id="peek-title">Pick a role to preview a question.</h2><p id="peek-prompt"></p><div id="peek-topics" class="pills"></div><div class="source-links" id="prep-reading"></div></aside></div>

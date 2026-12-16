@@ -139,7 +139,9 @@ with worker() as (base, db), sync_playwright() as pw:
       const all=[];
       for(let index=1;index<=doc.numPages;index++){
         const page=await doc.getPage(index), content=await page.getTextContent();
-        all.push(...content.items.map(item=>item.str));
+        // A font change can split a word from its punctuation. Keep PDF.js
+        // spaces and line endings, without introducing spaces between runs.
+        all.push(content.items.map(item=>item.str+(item.hasEOL?' ':'')).join(''));
       }
       return all.join(' ');
     }""", encoded))
@@ -169,6 +171,24 @@ with worker() as (base, db), sync_playwright() as pw:
       return saved?.personal?.headline==="Software Quality Engineer" && saved.personal.links==="https://portfolio.example/" &&
         saved.personal.linkLabels?.["https://portfolio.example/"]==="QA Portfolio";
     }""", timeout=15000)
+    # Replacing a built résumé shows a staged import before the next build.
+    # Both download paths must use the visible person, even while the old
+    # project is still open behind the preview.
+    page.locator("#editor-tab-setup").click()
+    replacement=b"Sam Rivera   Email: sam@example.invalid\nEmployment History -   2019 - 2022\nExample Ltd: Systems Analyst\n- Documented service requirements.\nTechnical Skills: SQL"
+    page.locator("#cv-file").set_input_files({"name":"replacement.txt","mimeType":"text/plain","buffer":replacement})
+    expect(page.locator("#sheet")).to_contain_text("Sam Rivera",ignore_case=True)
+    for selector in ("#download-docx","#download-pdf"):
+        if not page.locator(selector).is_visible():
+            page.locator("#download-menu").click()
+        with page.expect_download(timeout=60000) as downloaded:
+            page.locator(selector).click()
+        path=downloaded.value.path()
+        assert "samrivera" in re.sub("[^a-z]","",downloaded.value.suggested_filename.lower())
+        if selector=="#download-docx":
+            with ZipFile(path) as archive:
+                text="".join(ElementTree.fromstring(archive.read("word/document.xml")).itertext())
+            assert "sam rivera" in text.lower() and "mohan" not in text.lower()
     browser.close()
 
 print("Two-column PDF import, private-link warning, past roles, header editing and export parity passed.")

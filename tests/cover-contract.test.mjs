@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {coverDeadlineMs,coverDraftDeadlineMs,coverReviewDeadlineMs,coverDraftTokenLimit,generateCoverDraft} from "../cover-contract.mjs";
+import {coverReference} from "../studio-core.mjs";
 
 const profile="Préparation de rapports financiers destinés aux équipes métier.",
   job="Le poste requiert la préparation de rapports financiers pour les équipes métier.";
@@ -8,6 +9,28 @@ const input={language:"fr",profile,job};
 const fixture={resume:{personal:{name:"Alex Example"},sections:[]},role:"Analyste",company:"Exemple",skills:[],
   reference:{words:141,blocks:2}};
 const passed=schema=>Object.fromEntries(schema.required.map(key=>[key,key==="paragraphs"?[]:true]));
+
+test("manual cover letters use the original draft and verification flow with a selected layout",async()=>{
+  const stages=[];
+  const result=await generateCoverDraft({...input,format:"modern",lengthMode:"full",fitPage:true},
+    {...fixture,reference:coverReference("full"),complete:async(name,schema,instruction,data)=>{
+      stages.push(name);
+      if(name==="cover_review")return passed(schema);
+      assert.equal(data.template,"modern");
+      assert.equal(data.templatePlan,undefined);
+      assert.equal(data.paragraphTarget,4);
+      assert.equal(data.profile,profile);
+      assert.equal(data.job,job);
+      return {language:"fr",paragraphs:[
+        {text:"Je prépare des rapports financiers pour les équipes métier.",resumeQuote:"R1",jobQuote:"J1"},
+        {text:"Je souhaite faciliter la lecture de ces rapports.",resumeQuote:"",jobQuote:""},
+        {text:"Je pourrais adapter leur présentation à vos besoins.",resumeQuote:"",jobQuote:""},
+        {text:"Je serais ravie de discuter de vos priorités.",resumeQuote:"",jobQuote:""}]};
+    }});
+  assert.deepEqual(stages,["cover_draft","cover_review"]);
+  assert.equal(result.validated,true);
+  assert.equal(result.cover_letter.split("\n\n").length,4);
+});
 
 test("cover letter draft and its one retry leave a separate verification window",async()=>{
   const calls=[];
@@ -33,6 +56,27 @@ test("cover letter draft and its one retry leave a separate verification window"
   assert.equal(calls[1].preferFallback,true);
   assert.equal(calls[0].budget,coverDraftTokenLimit(141,2,"fr"));
   assert.equal(calls[0].budget,Math.ceil((141*1.75+2*16+24)*1.2));
+});
+
+test("a whole-letter voice rejection gets revised prose and a fresh verification, separate from the greeting",async()=>{
+  const stages=[];
+  const text="Je prépare des rapports financiers pour les équipes métier.";
+  const revision="Je souhaite mettre mon expérience des rapports financiers au service de vos équipes métier.";
+  const draft=await generateCoverDraft({...input,fitPage:true,country:"fr"},{...fixture,complete:async(name,schema,_instructions,data)=>{
+    stages.push(name);
+    if(name==="cover_draft"){
+      if(stages.length>1)assert.deepEqual(data.repair.previousBody,[text]);
+      return {language:"fr",paragraphs:[{text:data.repair?revision:text,resumeQuote:profile,jobQuote:job}]};
+    }
+    assert.equal(data.greeting,undefined);
+    assert.equal(data.closing,undefined);
+    assert.deepEqual(data.paragraphs[0].sentences,[stages.length===2?text:revision]);
+    return {...passed(schema),naturalCandidateVoice:stages.length===4};
+  }});
+  assert.deepEqual(stages,["cover_draft","cover_review","cover_draft","cover_review"]);
+  assert.equal(draft.cover_letter,revision);
+  assert.equal(draft.validated,true);
+  assert.ok(draft.greeting && draft.closing);
 });
 
 test("cover draft never receives a fresh deadline after timing out",async()=>{
@@ -158,4 +202,52 @@ test("cover verification drops a previous application target and keeps past work
   assert.match(draft.cover_letter,/after working at Siemens/);
   assert.doesNotMatch(draft.cover_letter,/applying at Siemens/);
   assert.ok(failures.some(f=>f.check==="previous_application_target" && f.paragraph===1));
+});
+
+test("a measured page revision budgets the actual requested word count across its paragraphs",async()=>{
+  for(const [blocks,words] of [[2,141],[3,290],[4,401]]){
+    let delivered;
+    await generateCoverDraft({...input,fitPage:true,targetWords:words,resize:{direction:"expand",previousBody:profile}},
+      {...fixture,reference:{words:440,blocks},complete:async(name,schema,instruction,data)=>{
+        if(name!=="cover_draft")return passed(schema);
+        delivered=data;
+        return {language:"fr",paragraphs:[{text:"Je prépare des rapports financiers destinés aux équipes métier.",resumeQuote:profile,jobQuote:job}]};
+      }});
+    assert.equal(delivered.paragraphWords.length,blocks);
+    assert.equal(delivered.paragraphWords.reduce((sum,n)=>sum+n,0),words);
+    assert.ok(delivered.paragraphWords.every(n=>n>0));
+    assert.equal(delivered.layoutRevision.direction,"expand");
+  }
+});
+
+test("a manual long letter can recover from a timed-out first draft and still verify the second",async()=>{
+  let time=0;
+  const attempts=[];
+  const result=await generateCoverDraft({...input,fitPage:true},{...fixture,reference:{words:440,blocks:4},now:()=>time,
+    complete:async(name,schema,_instructions,_data,_budget,options)=>{
+      attempts.push([name,options.deadline-time]);
+      if(attempts.length===1){time=15000;throw new DOMException("Late","TimeoutError");}
+      if(name==="cover_draft"){
+        time=27000;
+        return {language:"fr",paragraphs:[{text:"Je prépare des rapports financiers destinés aux équipes métier.",resumeQuote:profile,jobQuote:job}]};
+      }
+      return passed(schema);
+    }});
+  assert.equal(result.validated,true);
+  assert.deepEqual(attempts,[["cover_draft",15000],["cover_draft",12000],["cover_review",8500]]);
+});
+
+test("verified cover and page-fitting options use the same punctuation without changing source evidence",async()=>{
+  const source="I reconciled ledger totals with SQL — and reviewed discrepancies with the finance team.";
+  const vacancy="Maintain financial reports and review discrepancies with the finance team.";
+  const letter=await generateCoverDraft({profile:source,job:vacancy,language:"en",fitPage:true},
+    {...fixture,role:"Reporting Analyst",complete:async(name,schema)=>{
+      if(name==="cover_draft")return {language:"en",paragraphs:[
+        {text:"I am applying for the Reporting Analyst position at Exemple.",resumeQuote:"",jobQuote:vacancy},
+        {text:source,resumeQuote:source,jobQuote:vacancy}]};
+      return passed(schema);
+    }});
+  assert.equal(letter.validated,true);
+  assert.ok(letter.lengthOptions.some(line=>line.includes("ledger totals with SQL")));
+  assert.doesNotMatch([letter.cover_letter,...letter.lengthOptions].join(" "),/—/);
 });

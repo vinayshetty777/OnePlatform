@@ -1,4 +1,5 @@
 dist/
+.seo-reports/
 node_modules/
 .wrangler/
 .env*
@@ -6,3 +7,4 @@ node_modules/
 .openai/*.local*
 tests/browser/__pycache__/
 tests/browser/output/
+tests/browser/tests/browser/output/

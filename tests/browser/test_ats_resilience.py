@@ -2,6 +2,7 @@
 import re
 import sys
 from ats_fixture import worker, sign_in, subscribe
+from common import OUT
 from playwright.sync_api import sync_playwright, expect
 
 CV = """Taylor Example
@@ -55,22 +56,29 @@ with worker(live_openai=live) as (base, db), sync_playwright() as pw:
         optimize=page.locator("#ats-optimize")
         editor=page.locator("#ats-keyword-editor")
         terms=page.locator("#missing button")
-        expect(score).to_have_text("78%")
+        # The headline is measured separately. Only the 15 advertised skills
+        # (6 present, 9 missing) belong in the keyword component.
+        advertised = page.evaluate("""async job => {
+            const {jobKeywords}=await import('/cv-assets/studio-core.js');
+            return jobKeywords(job).map(row=>row.term);
+        }""", JOB)
+        assert len(advertised) == 15 and "data engineer" not in advertised, advertised
+        expect(score).to_have_text("76%")
         expect(terms).to_have_count(9)
         page.locator("#ats-exact").fill("92")
         expect(optimize).to_have_text("Optimize to 92%")
         page.locator("#ats-options").click()
         page.locator("#ats-headline").uncheck()
         page.locator("#ats-options").click()
-        page.locator("#ats-panel").screenshot(path="tests/browser/output/ats-resilience.jpg")
+        page.locator("#ats-panel").screenshot(path=OUT / "ats-resilience.jpg")
         optimize.click()
         expect(optimize).to_be_enabled(timeout=60000)
         if not live:
             expect(status).to_contain_text("local CV checks")
         expect(status).not_to_contain_text(re.compile("couldn't run|nothing was changed|try again",re.I))
         after=int(score.inner_text().strip("%"))
-        assert after>=88, (after,status.inner_text())
-        expect(status).to_contain_text(f"Before 78% → After {after}%")
+        assert after>=87, (after,status.inner_text())
+        expect(status).to_contain_text(f"Before 76% → After {after}%")
         expect(page.locator("#ats-score .ats-fill")).to_have_attribute("style",f"width:{after}%")
         expect(sheet).to_contain_text("Google Cloud")
         expect(sheet).to_contain_text("Infrastructure as Code")
@@ -79,7 +87,7 @@ with worker(live_openai=live) as (base, db), sync_playwright() as pw:
         expect(sheet).not_to_contain_text("Terraform")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("#ats-undo").click()
-        expect(score).to_have_text("78%")
+        expect(score).to_have_text("76%")
         expect(status).to_contain_text("Last change undone")
         page.get_by_role("button",name="Select all",exact=True).click()
         expect(page.locator("#ats-keyword-actions")).to_contain_text("9 of 9 selected")
@@ -90,7 +98,7 @@ with worker(live_openai=live) as (base, db), sync_playwright() as pw:
         page.get_by_label("Section for Tableau",exact=True).select_option(label="Skills · Core Competencies")
         expect(page.locator("#ats-keywords textarea")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.locator("#ats-keywords").screenshot(path="tests/browser/output/ats-placements.jpg")
+        page.locator("#ats-keywords").screenshot(path=OUT / "ats-placements.jpg")
         page.locator("#ats-draft").click()
         expect(page.locator("#ats-draft")).to_be_enabled(timeout=61000)
         expect(editor).to_contain_text("Google Cloud")
@@ -106,7 +114,9 @@ with worker(live_openai=live) as (base, db), sync_playwright() as pw:
         print(bullet,flush=True)
         expect(role_preview).not_to_contain_text("Vertrieb")
         expect(role_preview).not_to_contain_text("Marketing")
-        expect(revisions.filter(has_text="Summary")).to_contain_text("Vertrieb")
+        expect(revisions.filter(has=page.locator("strong",has_text="Areas of interest"))).to_contain_text("Vertrieb")
+        expect(sheet).not_to_contain_text("Interested in roles focused on")
+        expect(revisions.filter(has_text="Core Competencies")).to_contain_text("Data Engineering")
         page.locator("#ats-exact").fill("91")
         editor.get_by_role("button",name="Apply rewrites",exact=True).click()
         expect(sheet).to_contain_text("Terraform")
@@ -115,12 +125,12 @@ with worker(live_openai=live) as (base, db), sync_playwright() as pw:
         expect(page.locator("#ats-exact")).to_have_value("91")
         applied=int(score.inner_text().strip("%"))
         assert applied>=90, (applied,status.inner_text())
-        expect(status).to_contain_text(f"Before 78% → After {applied}%")
+        expect(status).to_contain_text(f"Before 76% → After {applied}%")
         page.locator("#ats-view-resume").click()
         expect(page.frame_locator("#preview-frame").locator(".pagedjs_page").first).to_contain_text("Terraform",timeout=20000)
         page.locator("#preview-close").click()
         page.locator("#ats-undo").click()
-        expect(score).to_have_text("78%")
+        expect(score).to_have_text("76%")
         if not live:
             page.locator("#numbers-list").evaluate("el=>el.closest('details').open=true")
             item=page.locator("#numbers-list .ai-change").first
@@ -137,6 +147,6 @@ with worker(live_openai=live) as (base, db), sync_playwright() as pw:
             expect(page.locator("#ai-accept-all")).to_be_hidden()
             page.locator("#ai-review").get_by_role("button",name="Undo",exact=True).first.click()
             expect(sheet).not_to_contain_text("Google Cloud")
-        print(f"ATS 78% to {after}% via Optimize, {applied}% after selected keywords + chosen sections. Responses {responses}")
+        print(f"ATS 76% to {after}% via Optimize, {applied}% after selected keywords + chosen sections. Responses {responses}")
         assert responses and all(s==(200 if live else 503) for s in responses)
         assert not errors, errors

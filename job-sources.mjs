@@ -1,3 +1,4 @@
+import {thresholdAlert} from "./capacity.mjs";
 const free="free_no_key", keyed="free_key", paid="paid";
 const all="*";
 export const careerjetLocales={AT:"de_AT",AU:"en_AU",BE:"nl_BE",CH:"de_CH",DE:"de_DE",DK:"da_DK",ES:"es_ES",FR:"fr_FR",GB:"en_GB",IE:"en_IE",IN:"en_IN",IT:"it_IT",NL:"nl_NL",NO:"no_NO",PL:"pl_PL",SE:"sv_SE",US:"en_US"};
@@ -36,7 +37,7 @@ export const jobSources=Object.freeze({
   searchapi:connector("Google Jobs",paid,all,["SEARCHAPI_API_KEY","SEARCHAPI_MAX_PAGES","SEARCHAPI_MAX_CALLS_PER_SEARCH","SEARCHAPI_DAILY_LIMIT"],10,1,40,"Retain publisher and apply link"),
   fantastic:connector("Fantastic.jobs",paid,all,["FANTASTIC_JOBS_API_KEY","FANTASTIC_JOBS_ENABLED","FANTASTIC_JOBS_PAGE_SIZE","FANTASTIC_JOBS_MONTHLY_JOBS","FANTASTIC_JOBS_PRICE_PER_JOB"],5,1,20,"Retain publisher and original URL. Never seed employer discovery."),
   jsearch:connector("JSearch",paid,all,["JSEARCH_API_KEY","JSEARCH_MAX_PAGES","JSEARCH_AUTO","OPENWEBNINJA_JOBS_PRODUCT"],10,5,20,"Retain publisher and apply link"),
-  theirStack:connector("TheirStack",paid,all,["THEIRSTACK_API_KEY","THEIRSTACK_ENABLED"],25,3,15,"Retain publisher and apply link"),
+  theirStack:connector("TheirStack",paid,all,["THEIRSTACK_API_KEY","THEIRSTACK_ENABLED","THEIRSTACK_PRIMARY","THEIRSTACK_LICENSE_SCOPE","THEIRSTACK_USD_PER_CREDIT","THEIRSTACK_MONTHLY_JOBS"],25,3,15,"Retain publisher and apply link"),
 });
 const aliases={fantasticAts:"fantastic",fantasticBoards:"fantastic",regionalBoards:"searchapi",googleJobs:"searchapi",naukri:"searchapi",realtimeJobs:"jsearch"};
 export const sourceId=name=>aliases[name] || name;
@@ -45,7 +46,7 @@ const prefix=id=>({fantastic:"FANTASTIC_JOBS",searchapi:"SEARCHAPI",jsearch:"JSE
 export const sourceEnvNames=[...new Set(Object.entries(jobSources).flatMap(([id,source])=>[
   ...source.env,...(source.tier!==free?[prefix(id)+"_DAILY_CALLS"]:[]),
   ...(source.tier!==free?[prefix(id)+"_MONTHLY_CALLS"]:[]),...(source.tier===paid?[prefix(id)+"_PRICE_PER_CALL"]:[]),
-]).concat(["GOOGLE_JOBS_PROVIDER","PAID_SOURCES_ALWAYS","FREE_SOURCE_TIMEOUT_MS","JSEARCH_TIMEOUT_MS","JSEARCH_CONCURRENCY","GOOGLE_JOBS_ALWAYS","PAID_MIN_FREE_RESULTS","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
+]).concat(["JSEARCH_USD_PER_REQUEST","FANTASTIC_USD_PER_CREDIT","JOB_INVENTORY","JOB_SHARED_PAGES","GOOGLE_JOBS_PROVIDER","PAID_SOURCES_ALWAYS","FREE_SOURCE_TIMEOUT_MS","JSEARCH_TIMEOUT_MS","JSEARCH_CONCURRENCY","GOOGLE_JOBS_ALWAYS","PAID_MIN_FREE_RESULTS","PAID_USER_DAILY_CALLS","NAUKRI_MAX_PAGES","JOB_SEARCH_TRACE","ATS_BOARDS_PER_SEARCH","ADZUNA_IN_APPROVED","HIMALAYAS_DAILY_CALLS","HIMALAYAS_MONTHLY_CALLS","JOB_SOURCES_LOCAL_EXPANSION"]))];
 
 export function googleJobsProvider(env){
   return ["searchapi","serpapi","jsearch","off"].includes(env.GOOGLE_JOBS_PROVIDER)?env.GOOGLE_JOBS_PROVIDER:"searchapi";
@@ -62,6 +63,14 @@ const credentials={
 };
 export const joobleKey=credentials.jooble;
 export const unlimited=value=>String(value ?? "").trim().toLowerCase()==="unlimited";
+// Only the loopback preview and internal audit runners set this boolean.
+// Hosted searches need a reviewed, non-secret release reference. A key, a
+// balance or a plan name alone cannot establish commercial rights.
+function stackScope(env){
+  if(env.theirStackEvaluation===true)return "evaluation";
+  const scope=env.THEIRSTACK_LICENSE_SCOPE;
+  return typeof scope==="string" && /^paid:[a-z0-9][a-z0-9_-]{2,63}$/i.test(scope)?scope:"";
+}
 function skipReason(name,env,market,googleFallback=false){
   const id=sourceId(name),source=jobSources[id];
   if(env.jobFreeOnly && source.tier===paid)return "free preview uses free sources";
@@ -83,13 +92,115 @@ function skipReason(name,env,market,googleFallback=false){
   const keys=source.env.filter(key=>/(?:_KEY|_ID|_SECRET|_TOKEN)$/.test(key));
   if(credentials[id])return credentials[id](env,market)?"":missing(id==="jooble"?["JOOBLE_"+market+"_KEY","JOOBLE_API_KEY"]:["USAJOBS_API_KEY","USAJOBS_USER_AGENT"]);
   const absent=keys.filter(key=>!["TALENT_FEED_TOKEN","CAREERJET_AFFID"].includes(key)).filter(key=>!env[key]);
-  return absent.length?missing(absent):"";
+  if(absent.length)return missing(absent);
+  if(id==="theirStack" && !stackScope(env))return "commercial access not configured";
+  return "";
 }
-export const isTechJob=role=>/\b(?:software|developer|programmer|data (?:analyst|engineer|scientist)|cloud|devops|cyber|sysadmin|machine learning|site reliability|qa engineer|informatik|entwickler|développeur)\b/iu.test(role);
+export const isTechJob=role=>/\b(?:software|developer|programmer|data (?:analyst|engineer|scientist)|cloud|devops|cyber|sysadmin|machine learning|artificial intelligence|(?:ai|ml|mlops|generative ai|genai)[ -](?:engineer|developer|scientist|architect|researcher)|site reliability|qa engineer|informatik|entwickler|développeur)\b/iu.test(role);
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),
   byte=>byte.toString(16).padStart(2,"0")).join("");
 export const normalizedJobQuery=value=>String(value || "").normalize("NFKC").trim().toLowerCase().replace(/\s*,\s*/gu,",").replace(/\s+/gu," ");
 const cacheLife=12*60*60;
+// The key describes the publisher request, never the visitor. Only mapped
+// public jobs and their continuation enter D1. A conditional lease lets
+// simultaneous Workers share a cold fetch without sharing request promises.
+const pageLeaseSeconds=65;
+// A snapshot is private to the provider cache. No CV or account is stored.
+// Refresh only a popular first page, once in its 12h life. This never renews
+// its expiry: a full copy is still needed for removals and changed listings.
+async function inventoryHit(db,key,row,value,policy){
+  const snapshot=value.inventory;
+  if(!snapshot?.ordered || !policy?.refresh || snapshot.checked)return value;
+  const age=Date.now()-snapshot.fetched;
+  try{
+    if(!snapshot.repeated){
+      await db.prepare("UPDATE job_paid_cache SET body=json_set(body,'$.inventory.repeated',1) WHERE cache_key=? AND body=?")
+        .bind(key,row.body).run();
+    }else if(age>=6*3600000 && age<cacheLife*1000 && row.ttl>90){
+      const lock=await db.prepare("UPDATE job_paid_cache SET body=json_set(body,'$.inventory.checked',1) WHERE cache_key=? AND body=? RETURNING body")
+        .bind(key,row.body).first();
+      if(lock){
+        const fresh=await policy.refresh(value);
+        if(fresh){
+          fresh.inventory.checked=true;
+          const body=JSON.stringify(fresh);
+          if(new TextEncoder().encode(body).length<1_900_000){
+            await db.prepare("UPDATE job_paid_cache SET body=?, expires_at=min(expires_at,?) WHERE cache_key=? AND body=?")
+              .bind(body,Math.floor(fresh.inventory.until/1000),key,lock.body).run();
+          }
+          return fresh;
+        }
+      }
+    }
+  }catch{/* The original page remains valid only until its existing deadline. */}
+  return value;
+}
+async function sharedJobPage(db,key,load,onHit,deadline,policy){
+  const lease=JSON.stringify({pending:crypto.randomUUID()});
+  const stop=Math.min(deadline || Infinity,Date.now()+42000);
+  let owner=false,timedOut=false;
+  try{
+    let wait=50;
+    while(true){
+      const row=await db.prepare("SELECT body,expires_at-unixepoch() AS ttl FROM job_paid_cache WHERE cache_key=? AND expires_at>unixepoch()").bind(key).first();
+      if(row){
+        const value=JSON.parse(row.body);
+        if(Array.isArray(value.jobs)){
+          onHit();
+          return policy?.readOnly?value:inventoryHit(db,key,row,value,policy);
+        }
+        if(!value.pending)break;
+      }else{
+        if(policy?.siblings?.length){
+          // First page only. A compatible time slice is reused with its original
+          // expiry, never written back under a new key with a longer lifetime.
+          const keys=policy.siblings;
+          const {results}=await db.prepare("SELECT body FROM job_paid_cache WHERE cache_key IN ("+
+            keys.map(()=>"?").join(",")+") AND expires_at>unixepoch() ORDER BY expires_at DESC").bind(...keys).all();
+          for(const candidate of results){
+            const shared=policy.project(JSON.parse(candidate.body));
+            if(shared){onHit();policy.reused();return shared;}
+          }
+        }
+        if(policy?.readOnly)return {jobs:[]};
+        const claimed=await db.prepare(`INSERT INTO job_paid_cache(cache_key,expires_at,body) VALUES(?,unixepoch()+?,?)
+          ON CONFLICT(cache_key) DO UPDATE SET expires_at=excluded.expires_at,body=excluded.body
+          WHERE job_paid_cache.expires_at<=unixepoch() RETURNING cache_key`).bind(key,pageLeaseSeconds,lease).first();
+        if(claimed){owner=true;break;}
+        continue;
+      }
+      if(Date.now()+wait>=stop){timedOut=true;break;}
+      await new Promise(resolve=>setTimeout(resolve,wait));
+      wait=Math.min(1500,wait*2);
+    }
+  }catch{/* Cache unavailable. Real calls must still go through reserve(). */}
+  if(policy?.readOnly)return {jobs:[]};
+  if(timedOut)throw new DOMException("Publisher page is still loading","TimeoutError");
+  if(!owner)return load();
+  let stored=false;
+  try{
+    const value=await load();
+    if(Array.isArray(value.jobs) && !value.incomplete && !value.unavailable){
+      try{
+        const body=JSON.stringify(value);
+        if(new TextEncoder().encode(body).length<1_900_000){
+          // Recheck empty markets sooner. Never cache a failed response as empty.
+          const seconds=Math.max(0,Math.min(value.jobs.length?cacheLife:900,
+            value.inventory?Math.floor((value.inventory.until-Date.now())/1000):cacheLife));
+          await db.prepare("UPDATE job_paid_cache SET expires_at=unixepoch()+?,body=? WHERE cache_key=? AND body=?")
+            .bind(seconds,body,key,lease).run();
+          stored=true;
+        }
+      }catch{/* The subscriber can still use the fresh page. */}
+    }
+    return value;
+  }finally{
+    if(!stored)try{
+      await db.prepare("DELETE FROM job_paid_cache WHERE cache_key=? AND body=?").bind(key,lease).run();
+    }catch{/* A lost lease expires automatically. */}
+  }
+}
+
 const monthCaps={fantastic:100,serpapi:300,searchapi:600,jsearch:250,theirStack:150};
 
 class SourceBudgetError extends Error {
@@ -110,6 +221,8 @@ async function reserve(env,id,tier,blocked,pageSize){
   // Reserve the entire page atomically with the request. Both feeds draw
   // from one credit pool. Never assume that a timed-out page was free.
   if(id==="fantastic")caps.push(["month","fantastic:jobs",integer(env.FANTASTIC_JOBS_MONTHLY_JOBS,500),"monthly job credit limit reached",pageSize]);
+  if(id==="theirStack" && env.THEIRSTACK_MONTHLY_JOBS!==undefined)
+    caps.push(["month","theirStack:jobs",integer(env.THEIRSTACK_MONTHLY_JOBS,0),"monthly job credit limit reached",pageSize || source.pageSize]);
   // "unlimited" removes a cap; the remaining caps still count calls for reporting.
   caps=caps.filter(([,,cap])=>cap!==null);
   if(!caps.length)return {remaining:{}};
@@ -136,18 +249,41 @@ async function reserve(env,id,tier,blocked,pageSize){
     throw new SourceBudgetError(reason);
   }
   const remaining={};
-  for(const [scope,name,cap] of caps){
+  let settleCredits;
+  for(const [scope,name,cap,,amount=1] of caps){
+    if(name===id || name===id+":jobs"){
+      const current=rows.find(r=>r.provider===name && r.period.length===(scope==="month"?7:10));
+      const notify=async (total,charged)=>{
+        if(![70,85,95,100].some(n=>total*100>=cap*n && (total-charged)*100<cap*n))return;
+        try{await thresholdAlert(env,"jobs_"+name.replace(":","_")+"_"+scope,total,cap,current.period);}
+        catch{console.warn("Could not save budget alert");}
+      };
+      if(current && name===id)await notify(current.calls,1);
+      if(current && name===id+":jobs")settleCredits=async (charged=amount)=>{
+        // A short page may cross a threshold only while its full reservation is held.
+        const unused=Math.max(0,amount-charged);
+        let total=current.calls;
+        if(unused)try{
+          total=(await env.DB.prepare("UPDATE job_provider_budget SET calls=calls-? WHERE provider=? AND period=? RETURNING calls")
+            .bind(unused,name,current.period).first()).calls;
+        }catch{charged=amount;} // Unknown charges retain the full reservation.
+        await notify(total,charged);
+        const threshold=[100,80].find(n=>total*100>=cap*n && (total-charged)*100<cap*n);
+        if(threshold)console.warn(JSON.stringify({event:"job_source_budget",provider:name,period:scope,reserved:total,limit:cap,threshold}));
+      };
+    }
     if(name!==id)continue;
     const count=rows.find(row=>row.provider===id && (scope==="month"?row.period.length===7:row.period.length===10))?.calls;
     remaining[scope]=Math.max(0,cap-count);
     if(count===Math.ceil(cap*.8) || count===cap)
       console.warn(JSON.stringify({event:"job_source_budget",provider:id,period:scope,calls:count,limit:cap,threshold:count===cap?100:80}));
   }
-  return {remaining,creditPeriod:rows.find(row=>row.provider==="fantastic:jobs")?.period};
+  return {remaining,settleCredits};
 }
 
 const cost=(env,id)=>{const value=Number(env[prefix(id)+"_PRICE_PER_CALL"]);return Number.isFinite(value) && value>=0?Math.round(value*1e6):0;};
 export function jobSourceRun(env,market,query){
+  const cache=env.JOB_DB || env.DB;
   const metrics={}, warnings=new Set();
   let searchApiCalls=integer(env.priorSearchApiCalls,0),serpApiCalls=integer(env.priorSerpApiCalls,0),freeResults=0;
   const row=name=>metrics[name]??={calls:0,results:0,unique:0,cacheHits:0,costMicros:0,uniqueIds:new Set()};
@@ -162,23 +298,25 @@ export function jobSourceRun(env,market,query){
     return !reason;
   };
   const tier=source=>source.name==="himalayas" && env.HIMALAYAS_API_KEY?keyed:jobSources[sourceId(source.name)].tier;
+  let stackStarted,admitPaid;
   const fetchSource=async (source,consume)=>{
     const name=source.name,id=sourceId(name),type=tier(source),stats=row(name);
-    const cacheVersion=id==="fantastic"?["fantastic-v1",source.limit,source.experience]:id==="jsearch"?"job-jsearch-v5-"+(env.JSEARCH_AUTO || "0"):"job-paid-v3";
-    const listingKey=type===paid && env.DB?await digest(JSON.stringify([cacheVersion,name,market,query,source.position || null,
+    const cacheVersion=id==="theirStack"?["ts-v4",env.THEIRSTACK_PRIMARY,stackScope(env)]:id==="fantastic"?["fantastic-v2",source.limit,source.experience]:id==="jsearch"?"job-jsearch-v6-"+(env.JSEARCH_AUTO || "0"):"job-paid-v4";
+    const byPage=source.pageCache && type===paid && env.DB && env.JOB_SHARED_PAGES!=="0";
+    const listingKey=!byPage && type===paid && env.DB?await digest(JSON.stringify([cacheVersion,name,market,query,source.position || null,
       env.OPENWEBNINJA_JOBS_PRODUCT || "",env.SEARCHAPI_MAX_PAGES || "",env.JSEARCH_MAX_PAGES || "",env.SERPAPI_MAX_PAGES || "",env.NAUKRI_MAX_PAGES || ""])):null;
     const store=async value=>{
       if(!listingKey)return;
       const body=JSON.stringify(value);
       if(new TextEncoder().encode(body).length>=1_900_000)return;
-      try{await env.DB.prepare(`INSERT INTO job_paid_cache(cache_key,expires_at,body) VALUES(?,unixepoch()+?,?)
+      try{await cache.prepare(`INSERT INTO job_paid_cache(cache_key,expires_at,body) VALUES(?,unixepoch()+?,?)
         ON CONFLICT(cache_key) DO UPDATE SET expires_at=excluded.expires_at,body=excluded.body`).bind(listingKey,cacheLife,body).run();}
       catch{/* Return the fetched jobs when cache writes fail. */}
     };
     if(listingKey){
       let value;
       try{
-        const hit=await env.DB.prepare("SELECT body FROM job_paid_cache WHERE cache_key=? AND expires_at>unixepoch()").bind(listingKey).first();
+        const hit=await cache.prepare("SELECT body FROM job_paid_cache WHERE cache_key=? AND expires_at>unixepoch()").bind(listingKey).first();
         if(hit)value=JSON.parse(hit.body);
       }catch{/* A cache outage does not bypass the budget. */}
       if(value){
@@ -191,7 +329,14 @@ export function jobSourceRun(env,market,query){
         return value;
       }
     }
+    if(source.readOnly && !byPage)return {jobs:[]};
     const once=async (perform,preflight)=>{
+      // A cap or provider refusal stops new calls, never cached sibling titles.
+      if(request.cacheOnly)throw request.cacheOnly;
+      if(env.searchStopped?.() || Date.now()>=(env.searchDeadline ?? Infinity))
+        throw new DOMException("Search ended","TimeoutError");
+      if(source.readOnly)throw new SourceBudgetError("standby");
+      if(type===paid && admitPaid && !await admitPaid(source))throw new SourceBudgetError("deferred");
       if(id==="searchapi" && searchApiCalls>=integer(env.SEARCHAPI_MAX_CALLS_PER_SEARCH,6)){warn(name,"per-search call limit reached");throw new SourceBudgetError("per-search call limit reached");}
       if(id==="serpapi" && serpApiCalls>=integer(env.SERPAPI_MAX_CALLS_PER_SEARCH,6)){warn(name,"per-search call limit reached");throw new SourceBudgetError("per-search call limit reached");}
       let probe;
@@ -219,12 +364,15 @@ export function jobSourceRun(env,market,query){
       stats.calls++;
       if(type===paid)stats.costMicros+=cost(env,id);
       try{
-        const result=await perform();
+        const response=perform();
+        if(id==="theirStack")stackStarted?.();
+        const result=await response;
+        const rows=id==="theirStack"?result?.data:result;
+        await reservation?.settleCredits?.(Array.isArray(rows)?rows.length:undefined);
+        if(id==="theirStack" && Array.isArray(result?.data)){
+          stats.jobCredits=(stats.jobCredits || 0)+result.data.length;
+        }
         if(id==="fantastic" && Array.isArray(result)){
-          const unused=source.limit-result.length;
-          if(unused>0)try{
-            await env.DB.prepare("UPDATE job_provider_budget SET calls=calls-? WHERE provider='fantastic:jobs' AND period=?").bind(unused,reservation.creditPeriod).run();
-          }catch{/* Leave the conservative reservation in place if storage failed. */}
           stats.jobCredits=(stats.jobCredits || 0)+result.length;
           const price=Number(env.FANTASTIC_JOBS_PRICE_PER_JOB);
           if(Number.isFinite(price) && price>0)stats.costMicros+=Math.round(result.length*price*1e6);
@@ -233,6 +381,14 @@ export function jobSourceRun(env,market,query){
         return result;
       }
       catch(error){
+        await reservation?.settleCredits?.();
+        if(id==="fantastic" && error.status===403 && error.meter){
+          const reason=error.meter==="api_requests"?"provider API request quota reached":"provider job credit quota reached";
+          warn(name,reason,true);
+          await env.DB.prepare("INSERT OR REPLACE INTO job_provider_pause(provider,expires_at,reason) VALUES(?,unixepoch()+3600,?)")
+            .bind(id,reason).run();
+          throw new SourceBudgetError(reason);
+        }
         if(type===paid && error.message==="SearchApi monthly quota exhausted"){
           const reason="provider monthly quota reached";
           warn(name,reason,true);
@@ -249,12 +405,25 @@ export function jobSourceRun(env,market,query){
       catch(error){
         if(!["TimeoutError","AbortError"].includes(error.name) && error.status!==429 && !(error.status>=500 && error.status<600))throw error;
         if(error.retryAfterMs>5000)throw error;
-        await new Promise(resolve=>setTimeout(resolve,Math.max(error.retryAfterMs || 0,300+Math.random()*200)));
-        if(deadline && Date.now()>=deadline)throw error;
+        const backoff=Math.max(error.retryAfterMs || 0,300+Math.random()*200);
+        const stop=Math.min(deadline ?? Infinity,env.searchDeadline ?? Infinity);
+        if(env.searchStopped?.() || Date.now()+backoff>=stop)throw error;
+        await new Promise(resolve=>setTimeout(resolve,backoff));
+        if(Date.now()>=stop)throw error;
         return once(perform,preflight);
       }
     };
     request.cacheHit=()=>{stats.cacheHits++;};
+    if(byPage)request.page=async(identity,load,deadline,policy)=>{
+      const pageKey=parts=>digest(JSON.stringify(["publisher-page-v1",market,name,id==="theirStack"?[cacheVersion,parts]:parts]));
+      const [key,...siblings]=await Promise.all([identity,...(policy?.siblings || [])].map(pageKey));
+      const options=policy && {...policy,siblings,reused:()=>{stats.windowHits=(stats.windowHits || 0)+1;},
+        refresh:policy.refresh && (async page=>{
+          stats.incrementalChecks=(stats.incrementalChecks || 0)+1;
+          return policy.refresh(page);
+        })};
+      return sharedJobPage(cache,key,load,request.cacheHit,deadline,source.readOnly?{...options,readOnly:true}:options);
+    };
     let value;
     // A streaming keyword source can publish page-sized batches before all its
     // queries finish. Keep the full aggregate for metering and the shared paid cache.
@@ -266,21 +435,30 @@ export function jobSourceRun(env,market,query){
     }:undefined;
     try{const perform=()=>source.fetch({...env,freeResults,jobSourceRequest:request},request,publish);value=await (env.auditSource?env.auditSource(name,perform):perform());}
     catch(error){
-      if(type===paid && id!=="jsearch" && id!=="fantastic" && stats.calls && !stats.skipped && !(error instanceof SourceBudgetError))await store({unavailable:true});
+      if(byPage && !stats.deferred)stats.incomplete=true;
+      if(type===paid && id!=="jsearch" && id!=="fantastic" && id!=="theirStack" && stats.calls && !stats.skipped && !(error instanceof SourceBudgetError))await store({unavailable:true});
       throw error;
     }
     stats.results+=(Array.isArray(value)?value:value.jobs).length;
+    if(byPage && value.incomplete)stats.incomplete=true;
     if(!value.incomplete && (!stats.skipped || stats.calls && stats.results))await store(value);
     return published?{...value,jobs:[]}:value;
   };
   // A slow free board must not hold up the whole search: after FREE_SOURCE_TIMEOUT_MS (default 20s) it counts as unavailable.
   const freeTimeout=integer(env.FREE_SOURCE_TIMEOUT_MS,20000);
   const timed=(source,consume)=>{
-    const pending=fetchSource(source,consume);
-    if(tier(source)===paid || !freeTimeout)return pending;
-    let timer;
-    return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timed out")),freeTimeout);})])
-      .finally(()=>clearTimeout(timer));
+    const remaining=Math.min(env.searchDeadline==null ? Infinity : env.searchDeadline-Date.now(),
+      tier(source)===paid || !freeTimeout ? Infinity : freeTimeout);
+    if(!Number.isFinite(remaining))return fetchSource(source,consume);
+    const expired=()=>{
+      row(source.name).incomplete=true;
+      return new DOMException("Search window elapsed","TimeoutError");
+    };
+    if(remaining<=0 || env.searchStopped?.())return Promise.reject(expired());
+    let timer,finished=false;
+    const pending=fetchSource(source,consume && ((...args)=>{if(!finished)consume(...args);}));
+    return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(expired()),remaining);})])
+      .finally(()=>{finished=true;clearTimeout(timer);});
   };
   const settle=async (sources,consume)=>{
     // Process a finished board immediately for streaming clients. Legacy callers
@@ -331,8 +509,70 @@ export function jobSourceRun(env,market,query){
     get searchApiCalls(){return searchApiCalls;},
     matched(name,key){const stats=row(name);stats.uniqueIds.add(key);stats.unique=stats.uniqueIds.size;},
     async run(sources,consume,count,{more=false,role="",defer=()=>{},googleChoice}={}){
+      admitPaid=undefined;
       const freeSources=sources.filter(source=>tier(source)!==paid && eligible(source));
       const fantastic=sources.filter(source=>sourceId(source.name)==="fantastic" && eligible(source));
+      // Opt-in pair for interactive and CV searches. Keep the existing free-only
+      // gate and spend checks. Only resume sources with an outstanding cursor.
+      if(env.THEIRSTACK_PRIMARY==="1" && !env.jobFreeOnly){
+        const freeReady=settle(freeSources,consume);
+        const pilot=env.PAID_SOURCES_ALWAYS==="0";
+        const deferred=new Set();
+        if(pilot && !more){
+          // Check shared pages immediately. Only network misses wait for a
+          // head start from the free boards. Always merge late free results.
+          const threshold=integer(env.PAID_MIN_FREE_RESULTS,40);
+          let timer;
+          const decision=Promise.race([freeReady,new Promise(resolve=>{timer=setTimeout(resolve,1200);})])
+            .then(()=>count()<threshold).finally(()=>clearTimeout(timer));
+          admitPaid=async source=>{
+            if(await decision)return true;
+            if(!deferred.has(source.name)){
+              deferred.add(source.name);
+              row(source.name).deferred=true;
+              defer(source);
+            }
+            return false;
+          };
+        }
+        const j=googleJobsProvider(env)==="jsearch"?sources.find(s=>sourceId(s.name)==="jsearch"):undefined;
+        const ts=sources.find(s=>s.name==="theirStack");
+        const primaries=[ts,j].filter(Boolean);
+        const active=primaries.filter(s=>eligible(s) &&
+          !(env.jobAuto && sourceId(s.name)==="jsearch" && env.JSEARCH_AUTO!=="1"));
+        // Give TheirStack the first reservation, even when only one paid
+        // call remains. JSearch can fetch while TheirStack is in flight.
+        // Consume the primary first so the same opening always retains its
+        // TheirStack URL, irrespective of HTTP timing or cache hit order.
+        const queued=[];
+        let primaryPending=active.includes(ts);
+        const started=new Promise(resolve=>{stackStarted=resolve;});
+        const primaryReady=(primaryPending?settle([ts],consume):Promise.resolve()).finally(()=>{
+          primaryPending=false;
+          stackStarted();
+          for(const [source,result] of queued)consume(source,result);
+        });
+        await started;
+        const supplement=active.includes(j)?settle([j],(source,result)=>{
+          if(primaryPending)queued.push([source,result]);
+          else consume(source,result);
+        }):Promise.resolve();
+        await Promise.all([primaryReady,supplement]);
+        const unavailable=active.length!==primaries.length || active.some(s=>{
+          const m=metrics[s.name];
+          return m?.failed || m?.skipped || m?.incomplete;
+        });
+        const continuing=fantastic.some(s=>s.position>0);
+        const fallback=continuing || (!deferred.size && (unavailable || (!more && count()<5)));
+        if(fallback && !env.searchStopped?.())await settle(fantastic,consume);
+        else{
+          for(const s of fantastic)row(s.name).standby=true;
+          // A previous thin search may already have discovered extra matches.
+          if(pilot && !more && !env.searchStopped?.())await settle(fantastic.map(s=>({...s,readOnly:true})),consume);
+        }
+        await freeReady;
+        return googleChoice || (j && active.includes(j)?"jsearch":undefined);
+      }
       if(env.jobAuto){
         // Only explicitly enabled paid feeds may run on résumé selection.
         const first=settle([...freeSources,...fantastic],consume);
@@ -415,6 +655,24 @@ export function jobSourceRun(env,market,query){
           }
         }
         if(statements.length)await env.DB.batch(statements);
+        // Keep measured requests and returned job credits independent of plan
+        // pricing. The optional USD estimate is a usage equivalent, not an invoice.
+        const usage=[];
+        for(const [name,stats] of Object.entries(metrics)){
+          const id=sourceId(name);
+          if(!["jsearch","fantastic","theirStack"].includes(id) || !(stats.calls || stats.cacheHits))continue;
+          const price=Number(id==="jsearch"?env.JSEARCH_USD_PER_REQUEST:id==="theirStack"?env.THEIRSTACK_USD_PER_CREDIT:env.FANTASTIC_USD_PER_CREDIT);
+          const units=id==="jsearch"?stats.calls:stats.jobCredits || 0;
+          const micros=Number.isFinite(price)&&price>=0?Math.round(price*units*1e6):0;
+          usage.push(env.DB.prepare(`INSERT INTO job_inventory_daily
+            (day,provider,calls,credits,cache_hits,window_hits,incremental,estimated_usd_micros)
+            VALUES(date('now'),?,?,?,?,?,?,?)
+            ON CONFLICT(day,provider) DO UPDATE SET calls=calls+excluded.calls,credits=credits+excluded.credits,
+              cache_hits=cache_hits+excluded.cache_hits,window_hits=window_hits+excluded.window_hits,
+              incremental=incremental+excluded.incremental,estimated_usd_micros=estimated_usd_micros+excluded.estimated_usd_micros`)
+            .bind(id,stats.calls,stats.jobCredits || 0,stats.cacheHits,stats.windowHits || 0,stats.incrementalChecks || 0,micros));
+        }
+        if(usage.length)await env.DB.batch(usage);
       }catch{console.error("Could not store job source totals");}
       return providers;
     },
@@ -422,6 +680,7 @@ export function jobSourceRun(env,market,query){
 }
 
 export async function logDailyJobSources(env){
+  if(env.JOB_DB)await env.JOB_DB.prepare("DELETE FROM job_paid_cache WHERE expires_at<=unixepoch()").bind().run();
   const {results}=await env.DB.prepare(`UPDATE job_source_daily SET reported=1
     WHERE day<date('now') AND reported=0 RETURNING day,provider,calls,cost_micros,
     (SELECT COUNT(*) FROM job_source_daily_jobs j WHERE j.day=job_source_daily.day AND j.provider=job_source_daily.provider) AS unique_jobs`).bind().all();
@@ -436,4 +695,10 @@ export async function logDailyJobSources(env){
     env.DB.prepare("DELETE FROM job_provider_budget WHERE length(period)=10 AND period<date('now','-7 days') OR length(period)=7 AND period<strftime('%Y-%m','now','-2 months')").bind(),
     ...["job_source_daily","job_source_daily_jobs"].map(table=>env.DB.prepare("DELETE FROM "+table+" WHERE day<date('now','-35 days')").bind()),
   ]);
+  const daily=await env.DB.prepare("UPDATE job_inventory_daily SET reported=1 WHERE reported=0 AND day<date('now') RETURNING *").bind().all();
+  for(const {day,provider,calls,credits,cache_hits,window_hits,incremental,estimated_usd_micros} of daily.results){
+    console.log(JSON.stringify({event:"job_inventory_daily",day,provider,calls,credits,cacheHits:cache_hits,
+      windowHits:window_hits,incrementalChecks:incremental,estimatedUsd:estimated_usd_micros?estimated_usd_micros/1e6:null}));
+  }
+  await env.DB.prepare("DELETE FROM job_inventory_daily WHERE day<date('now','-35 days')").bind().run();
 }

@@ -40,6 +40,18 @@
   .guide-page .guide-example{background:#f4f4f4;box-shadow:0 14px 35px #0001}
   .guide-page .guide-paper{background:white}
   body main>.hero{border-radius:20px}
+  .ats-page [data-cv-upload],.ats-page .cv-upload-selected button{color:var(--ink)}
+  .ats-page .cv-upload-target span,.ats-page .cv-upload small{color:var(--soft)}
+  .ats-page [data-cv-upload] .cv-upload-target{background:#f6f6f6;border-color:#aaa;border-radius:14px}
+  .ats-page [data-cv-upload]:is(.is-over,:hover,:focus-within) .cv-upload-target{background:#eee;border-color:#444}
+  .ats-page .cv-upload>input:focus-visible+label{outline-color:#333}
+  .ats-page .mode button:hover,.ats-page .read:hover{border-color:var(--ink)}
+  .ats-page :is(.mode button,.read,#run){transition:background-color .15s,border-color .15s}
+  .ats-page .recent-postings summary{cursor:pointer;color:var(--soft)}
+  @media(max-width:480px){
+    .ats-page .mode button{flex:1;padding-inline:5px}
+    .ats-page .read{width:100%}
+  }
   body main>.search-panel,body main .inputs,body main .sheet:not(#sheet){border-color:#ddd}
   body main .search-panel,body .studio .editor-pane,body .studio .enhance-editor #enhance-editor-nav{background:#fff}
   body .studio .editor-pane{font-family:Inter,Arial,sans-serif}

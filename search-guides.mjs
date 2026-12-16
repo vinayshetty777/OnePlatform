@@ -1,4 +1,5 @@
 // Public, server-rendered guidance. All content is editorial and independent of account data.
+import { regionalGuides } from "./regional-guides.mjs";
 const styles = `
 @font-face{font-family:Inter;src:url('/cv-assets/inter.woff2') format('woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:Instrument;src:url('/cv-assets/instrument.woff2') format('woff2');font-style:italic;font-weight:400;font-display:swap}
@@ -55,6 +56,16 @@ mark{color:inherit;background:#e3e3da;border-radius:3px;padding:0 2px}
 .letter{font:1.1rem/1.6 Georgia,serif}
 .letter figcaption{font-family:Inter,Arial,sans-serif}
 .next{display:flex;flex-flow:row wrap;gap:18px;align-items:center;margin-top:30px;font-size:.92rem}
+.check-invite{margin-top:22px;display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
+.check-invite small{font-size:.875rem;color:var(--muted)}
+.phrases{margin-top:22px;border:1px solid var(--rule);border-radius:18px;background:var(--paper)}
+.phrases details+details{border-top:1px solid var(--rule)}
+.phrases summary{cursor:pointer;padding:18px 22px;line-height:1.55;font-weight:600}
+.phrases details[open] summary{padding-bottom:0}
+.phrases details p{padding:0 22px 20px;margin-top:10px}
+.phrases summary span{display:block;color:var(--muted);font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
+.phrases summary span:first-child{display:inline}
+.phrases summary b{display:block;margin-top:5px;font-weight:550}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:18px}
 .card{display:flex;flex-direction:column;align-items:start;padding:clamp(20px,3vw,30px);border-radius:18px;border:1px solid var(--rule);text-decoration:none}
 .card:hover{background:var(--paper);border-color:#888}
@@ -311,11 +322,121 @@ const articles = [
   }
 ];
 
+const practice = [
+  {
+    path: "/guides/search-jobs-by-resume",
+    title: "How to find jobs that match your resume | One Platform",
+    description: "Turn a broad job title into a focused search. Compare two example roles, choose location filters and check what a high resume match can miss.",
+    topic: "Job search",
+    heading: "How to find jobs that match your résumé",
+    teaser: "Use tasks from your last role to choose a search title and compare two similar openings.",
+    lead: "Start with a task you want to do again. Find a line on your résumé that describes it, look for the job titles employers use for that work and compare the requirements of two openings.",
+    primary: ["/jobs", "Find matching jobs"],
+    secondary: ["/guides/tailor-resume", "Tailor a résumé to a posting"],
+    sections: [
+      ["titles","Turn a task into a job title", `
+        <p>Suppose your official title is “Operations Associate”. Every Friday you clean order records, refresh a dashboard and explain late deliveries to warehouse managers. The title alone could lead you to dispatch or customer service roles.</p>
+        <p>Try <strong>Operations Analyst</strong> for jobs that investigate delays. Try <strong>Reporting Analyst</strong> if you want to spend more time building dashboards. Keep the official title on your employment record.</p>`],
+      ["filters","Change one filter at a time", `
+        <p>In <a href="/jobs">AI Job Search</a>, add a résumé or type a role. Check the suggested title and experience level. Select the country where you can work and start with all cities. Narrow the location once you know how employers describe the role.</p>
+        <p>If a city has few recent postings, try a wider date range before changing your title. For remote roles, check where the employer can hire and which hours the team works.</p>`],
+      ["compare","Compare the work behind the score", `
+        <p>Two listings mention dashboards and order data. One asks you to explain delivery delays. The other requires ownership of a production data warehouse. The first fits the example above more closely, even if the second repeats more words from the résumé.</p>
+        <p>Open the posting and find one example for each essential task. Check the location, language and working arrangements with the employer before you apply. You can then use the selected posting in <a href="/enhance-cv">Enhance CV</a> or <a href="/cover-letter">Cover Letter</a>.</p>`]
+    ]
+  },
+  {
+    path: "/guides/first-resume",
+    title: "Write a first resume with no experience | One Platform",
+    description: "Build a first resume from coursework, volunteering or a personal project. See how to write an honest project bullet and choose a section order.",
+    topic: "First résumé",
+    heading: "How to write a first résumé without work experience",
+    teaser: "Turn a class project into a specific example of what you did and how you checked it.",
+    lead: "Choose one requirement from the job description and show how you practised it in a course, volunteer role or personal project. Give the work an accurate label so an employer can see where you learned the skill.",
+    primary: ["/resume-builder", "Build my first résumé"],
+    secondary: ["/guides/ats-resume", "Check the finished file"],
+    sections: [
+      ["order","Choose the first section", `
+        <p>After your name and contact details, put the clearest qualification first. If a trainee role requires a particular degree, start with Education and your expected graduation date. If a vacancy asks for a portfolio, a relevant project and a working link may deserve the first few lines.</p>
+        <p>Leave out empty sections. A short page with readable type is easier to review than a page padded with skills you cannot demonstrate.</p>`],
+      ["example","Describe your contribution to a group project", `
+        <p>Imagine a class that organised a charity book sale. The team collected donations and staffed the event. You tracked stock and checked the final count.</p>
+        <p><strong>First draft</strong> · Worked on a team project using spreadsheets.</p>
+        <p><strong>More specific</strong> · Built a spreadsheet to track donated books, then checked the closing stock against the sales log.</p>
+        <p>Put the second line under “Class project · Charity book sale” with its date. If you have the original records, you might add the number of books tracked. The method is useful even without a number.</p>`],
+      ["review","Read the exported page", `
+        <p>Use the <a href="/resume-builder">résumé builder</a> to preview the order of your sections. Check that the project name, date and first bullet stay together. Test each public portfolio link in a signed-out browser and remove any private class files.</p>`]
+    ]
+  },
+  {
+    path: "/guides/star-interview-answers",
+    title: "How to answer STAR interview questions | One Platform",
+    description: "Turn a resume bullet into a STAR interview answer. Follow a worked example, separate your actions from team results and practise follow-up questions.",
+    topic: "Interviews",
+    heading: "How to turn a résumé bullet into a STAR answer",
+    teaser: "Practise explaining a decision you made, the result and what you would do differently.",
+    lead: "STAR stands for situation, task, action and result. Use it to tell a short story about a decision you made. Start with one line from your résumé and fill in the part a hiring manager cannot see on the page.",
+    primary: ["/tools/interview-prep", "Practise an interview"],
+    secondary: ["/guides/cover-letter", "Use an example in a letter"],
+    sections: [
+      ["pick","Pick a question and a real example", `
+        <p>For “Tell me about a time you handled competing priorities”, a résumé line like “Coordinated customer support shifts” gives you a starting point. Recall a specific shift when two requests needed attention at once. Who was waiting, and what decision was yours?</p>`],
+      ["answer","A worked STAR answer", `
+        <p><strong>Situation.</strong> During a release, customers started reporting sign-in failures while my colleague was preparing a scheduled training session.</p>
+        <p><strong>Task.</strong> I was responsible for the support queue and needed to decide whether to interrupt the training.</p>
+        <p><strong>Action.</strong> I checked the reports against our incident checklist, reproduced the error and sent the steps to the on-call engineer. I asked my colleague to keep the session running and posted a status update for affected customers.</p>
+        <p><strong>Result.</strong> The engineer restored sign-in while the session went ahead. We used my reproduction steps in the next release checklist.</p>`],
+      ["follow-up","Test the answer with a follow-up", `
+        <p>Try “What would have made you cancel the training?” A useful answer explains your decision rule. In this example, the session could continue because the training accounts still worked. If those accounts had failed too, the team would have needed another plan.</p>
+        <p>In <a href="/tools/interview-prep">Interview Prep</a>, use your own posting and résumé. Check who did each action and keep only outcomes you can explain. Practise speaking from brief notes so you can respond to a different question about the same event.</p>`]
+    ]
+  }
+];
+const englishJobs={
+  path:"/guides/english-speaking-jobs-germany",
+  title:"English-speaking jobs in Germany for students | One Platform",
+  description:"Read German language requirements in a job ad, find working student roles in English and match a university project to your first application.",
+  topic:"Working in Germany",
+  invite:"Read the three phrases",
+  heading:"How to find English-speaking jobs in Germany as a student",
+  teaser:"Learn which German phrases signal a requirement, what to ask the recruiter and how a course project can fit the job.",
+  lead:"A Berlin job ad says “German is a plus”. Should you apply if you work in English? If you meet the other requirements, it’s worth a closer look. Start with the tasks you’ll do each day.",
+  primary:["/register?next=%2Fats-checker","Check my CV free"],
+  secondary:["/guides/germany-cv","Prepare a CV for Germany"],
+  sections:[
+    ["language","Is German required or preferred?",`
+      <p>These three example lines can appear in otherwise similar job ads. Open each one for a translation and a suggested next step.</p>
+      <div class="phrases">
+        <details open><summary><span>Preferred</span><b lang="de">Deutschkenntnisse sind von Vorteil.</b></summary>
+          <p>“Knowledge of German is an advantage.” This sentence describes a preference. Check the rest of the posting for tasks such as taking calls from German-speaking customers.</p></details>
+        <details><summary><span>Required</span><b lang="de">Deutschkenntnisse auf B2-Niveau erforderlich.</b></summary>
+          <p>“German at B2 level is required.” Treat B2 as a requirement. State your actual level on your CV. If you have a test booked, keep the test date separate from any qualification you already hold.</p></details>
+        <details><summary><span>Ask the team</span><b lang="de">Unsere Teamsprache ist Englisch.</b></summary>
+          <p>“Our team language is English.” That covers internal communication. If the role includes client meetings, ask which language the clients use.</p></details>
+      </div>`],
+    ["search","Search for the role in both languages",`
+      <p>For a part-time data job, try <strong>Working Student Data Analyst</strong> and <strong lang="de">Werkstudent Datenanalyse</strong>. For a marketing role, compare <strong>Working Student Marketing</strong> with <strong lang="de">Werkstudent Online-Marketing</strong>.</p>
+      <p>Start with Germany and all cities in <a href="/jobs">AI Job Search</a>. Then narrow the location to a commute you can manage. Read the original posting for on-site days, hours, enrolment requirements and the requested application language.</p>
+      <figure><figcaption>A short question for the recruiter</figcaption><p>Hi, I’m interested in the working student role in data analysis. I saw that the team works in English. Would I also be presenting the weekly reports in German?</p></figure>`],
+    ["example","Match one university project to the posting",`
+      <p>Imagine the employer asks for Excel reporting and data quality checks. In a class project, you checked a survey for duplicate responses and built a pivot table. Name those steps so the person reading your CV can see the connection.</p>
+      <figure><figcaption>Example · University survey project</figcaption>
+        <dl><dt>First draft</dt><dd>Helped with a group project using Excel.</dd>
+        <dt>More specific</dt><dd>Checked survey responses for duplicates in Excel and built a pivot table to compare results across departments.</dd></dl>
+      </figure>
+      <p>Keep this under Projects and describe your own contribution. If a teammate built the pivot table, leave that part out.</p>`],
+    ["check","Check your CV against one real job",`
+      <p>Have the full posting and your CV ready. After you register and confirm your email, upload the CV and paste the posting. Each account gets three free ATS scores. The score estimates how closely the texts match. It cannot tell you whether the employer will accept your language level or invite you to interview.</p>
+      <p>Already registered? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>`]
+  ]
+};
 const topics = articles.slice(0, 3);
-const markets = articles.slice(3);
+const markets = [englishJobs,...articles.slice(3)];
+const groups=[topics,practice,regionalGuides,markets];
+export const guideIndex=groups.flat().map(({path,heading})=>({path,heading}));
 const directory = {
-  title: "Résumé, ATS and cover letter guides | One Platform",
-  description: "See worked examples for checking an ATS score, matching a résumé to a posting and writing a cover letter, plus CV tips for Germany, the US and India."
+  title: "Resume, job search and interview guides | One Platform",
+  description: "Find jobs in Europe, the US and India. See resume examples for career changes and freshers, check your ATS score and practise interview answers."
 };
 
 export function page({title, description}, content, atsLink="/tools/ats-checker") {
@@ -352,10 +473,12 @@ function cards(items) {
 }
 
 function guidePage(item) {
-  const others = topics.includes(item) ? topics : markets;
+  const others = groups.find(group=>group.includes(item));
   return page(item, `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/guides">Guides</a><span aria-hidden="true">/</span><span aria-current="page">${item.topic}</span></nav>
-    <header class="hero"><h1>${item.heading}</h1><p class="lead">${item.lead}</p></header>
+    <header class="hero"><h1>${item.heading}</h1><p class="lead">${item.lead}</p>
+      ${item.invite?`<div class="check-invite"><a class="pill" href="#${item.sections[0][0]}">${item.invite} ↓</a><a href="${item.primary[0]}">${item.primary[1]}</a><small>3 free checks · No card needed</small></div>`:""}
+    </header>
     <div class="grid">
       <nav class="contents" aria-label="On this page">
         <p class="kicker">On this page</p>
@@ -377,7 +500,9 @@ export const guides = {
       <p class="lead">Start with a job posting and a recent example of your work. See how to check your résumé, explain your contribution and write a letter that gives a hiring manager something specific to ask about.</p>
     </header>
     <section aria-label="Application guides">${cards(topics)}</section>
-    <section class="more"><h2>Applying in a specific country?</h2>${cards(markets)}</section>
+    <section class="more"><h2>From your first résumé to the interview</h2>${cards(practice)}</section>
+    <section class="more" id="regions"><h2>Applying in Europe, the US or India?</h2>${cards(regionalGuides)}</section>
+    <section class="more"><h2>Local CV and résumé advice</h2>${cards(markets)}</section>
   `),
-  ...Object.fromEntries(articles.map(item => [item.path, guidePage(item)]))
+  ...Object.fromEntries(groups.flat().map(item => [item.path, guidePage(item)]))
 };

@@ -4,7 +4,7 @@ import {DatabaseSync} from "node:sqlite";
 import {createHash} from "node:crypto";
 import {readdirSync,readFileSync} from "node:fs";
 import worker from "../dist/server/index.js";
-import {searchProfileFromCv,jobMatch,cvSearchTitle} from "../studio-core.mjs";
+import {searchProfileFromCv,jobMatch,cvSearchTitle,withinJobSearchWindow} from "../studio-core.mjs";
 import {runCvSearch} from "../cv-job-search.mjs";
 
 const cv=`Alex Morgan
@@ -227,7 +227,7 @@ test("CV continuation stops at 60 and resumes the remainder of the same provider
   const {DB}=setup(t),key="cursor-fixture",built={cvHash:"hash",cvText:cv,profile:searchProfileFromCv(cv),updatedAt:1};
   built.profile.titles=["Data Engineer"];
   const runner={db:DB,key,search:built,filters:{country:"gb",cities:["London"]},free:false,
-    core:{jobMatch,cvSearchTitle,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},
+    core:{jobMatch,cvSearchTitle,withinJobSearchWindow,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},
     fetchPage:async()=>({jobs:Array.from({length:65},(_,i)=>({...job(),company:"Company "+i,location:"London",url:"https://example.invalid/"+i}))})};
   const first=await runCvSearch(runner);
   assert.equal(first.jobs.length,60);
@@ -237,6 +237,22 @@ test("CV continuation stops at 60 and resumes the remainder of the same provider
   assert.equal(next.total,65);
   assert.equal(new Set([...first.jobs,...next.jobs].map(result=>result.url)).size,65);
   assert.equal((await runCvSearch({...runner,key:"different",after:first.next})).status,410);
+});
+
+test("CV fallback retains the requested 24 hours even if the provider returns old jobs",async t=>{
+  const {DB}=setup(t), profile=searchProfileFromCv(compoundTitleCv);
+  const filters={country:"germany",area:"city",cities:["Berlin"],days:"1",remote:false};
+  const calls=[];
+  const result=await runCvSearch({db:DB,key:"rolling-day",search:{cvHash:"fixture",updatedAt:2,cvText:compoundTitleCv,profile},filters,
+    core:{jobMatch,cvSearchTitle,withinJobSearchWindow,sameJobKey:(title,company)=>title+"|"+company},
+    fetchPage:async(position,options)=>{
+      calls.push(options.days);
+      return {jobs:(position.exact?[1,25]:[25]).map(hours=>({...job(),company:"Org "+hours,
+        posted:new Date(Date.now()-hours*3600000).toISOString(),url:"https://openings.example/"+hours}))};
+    }});
+  assert.equal(result.similar,true);
+  assert.deepEqual([...new Set(calls)],["1"]);
+  assert.deepEqual(result.jobs.map(x=>x.company),["Org 1"]);
 });
 
 test("an empty CV search retries only the canonical title country-wide and keeps that scope on continuation",async t=>{
@@ -252,13 +268,13 @@ test("an empty CV search retries only the canonical title country-wide and keeps
     return {jobs,providers:["Fixtures"]};
   };
   const runner={db:DB,key:"canonical-retry",search:{cvHash:"fixture",updatedAt:2,cvText:compoundTitleCv,profile},filters,
-    core:{jobMatch,cvSearchTitle,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},fetchPage};
+    core:{jobMatch,cvSearchTitle,withinJobSearchWindow,jobMatchLevel:()=> "Mid",sameJobKey:(title,company)=>title+"|"+company},fetchPage};
   const first=await runCvSearch(runner);
   assert.equal(first.similar,true);
   assert.equal(first.jobs.length,60);
   assert.deepEqual(calls.slice(0,4).map(({position})=>position.role),profile.titles);
   assert.equal(calls[4].position.role,"Data Engineer");
-  assert.deepEqual(calls[4].options,{...filters,area:"country",cities:[],days:"30",remote:true});
+  assert.deepEqual(calls[4].options,{...filters,area:"country",cities:[],remote:true});
   assert.equal(first.total,60);
   const second=await runCvSearch({...runner,after:first.next});
   assert.equal(second.similar,true);

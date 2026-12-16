@@ -42,7 +42,7 @@
     background:#fff;border:1px solid var(--op-edge);border-radius:20px;box-shadow:var(--op-shadow)
   }
   body form#start{padding:clamp(16px,2.2vw,32px);margin-block:24px;filter:grayscale(1)}
-  .finder #cv-box,.editor-pane .cv-upload-target,form#start .cv-upload-target{
+  .finder #cv-box,.editor-pane .cv-upload-target,:where(form#start) .cv-upload-target{
     background:#f7f7f8;border:1px dashed #bcbec2;border-radius:14px
   }
   .finder #cv-box:is(:hover,:focus-within),.cv-upload-target:is(:hover,:focus-within){background:#f1f1f2;border-color:#56575a}
@@ -62,7 +62,7 @@
   body :is(.editor-pane,.finder,#start,#target-form,.layout,.shell) :is(input:not([type=checkbox],[type=radio]),textarea,select):focus{
     outline:2px solid #29292c;outline-offset:1px;box-shadow:0 0 0 5px #14141a0a
   }
-  :is(.finder,#target-form,.layout,#start) :is(textarea,select,input:not([type=checkbox],[type=radio])){border-color:#d6d6d9;border-radius:10px}
+  :is(.finder,#target-form,.layout,#start) :is(textarea,select,input:not([type=checkbox],[type=radio])){border-color:#d6d6d6;border-radius:10px}
   :is(.finder,#start,#target-form) button{border-radius:10px}
   @media (max-width:760px){
     .finder .search-title{padding:21px;border-radius:18px;flex-wrap:wrap}

@@ -10,7 +10,7 @@ const taskTiers = {
   posting_extraction:"FAST", target_language_check:"FAST", gender_tag_cleanup:"FAST", metadata_cleanup:"FAST",
   resume_import:"STANDARD", translate:"STANDARD", translation:"STANDARD", cover_block:"STANDARD",
   summary:"STANDARD", summary_first_person:"STANDARD", bullets:"STANDARD", suggest_rewrites:"STANDARD", section_alternative:"STANDARD",
-  section:"STANDARD", section_edits:"STANDARD", ats_review:"STANDARD",
+  section:"STANDARD", section_edits:"STANDARD", project_description_review:"STANDARD", ats_review:"STANDARD",
   experience:"PREMIUM", projects:"PREMIUM", cover_letter:"PREMIUM", interview:"PREMIUM", resume:"PREMIUM", legacy:"PREMIUM",
 };
 const aliases = {cover_draft:"cover_letter",interview_prep:"interview"};
@@ -37,11 +37,21 @@ function difficulty(ctx,task){
 
 export function routeModel(task,ctx={}){
   const {env={},previous,reason:requestedReason}=ctx;
+  // Interview chat is opt-in to a specific provider. Never escalate or
+  // forward application context to a fallback model.
+  if(task==="interview_chat"){
+    if(previous || env.AI_TIER_STANDARD_ENABLED==="0")return null;
+    return {task,tier:"STANDARD",model:"openai:gpt-6-luna",...limits.STANDARD,
+      escalated:false,reason:"",fallbacks:[]};
+  }
   task=aliases[task] || task;
   const known=Object.hasOwn(taskTiers,task);
   let base=known?taskTiers[task]:"STANDARD";
   if(task==="cover_letter" && ctx.automaticCover)base="STANDARD";
   if(task==="ats_review" && ctx.units?.length>8)base="PREMIUM";
+  // A long project description may combine the mechanism, user workflow
+  // and intended outcome. Verify all of them against the same source.
+  if(task==="project_description_review" && ctx.units?.some(u=>u.field==="description" && u.source?.length>300))base="PREMIUM";
   if(["section","section_edits"].includes(task) && ctx.units?.length!==1 && ["experience","projects"].includes(ctx.type))
     base=env.AI_TIER_SECTION_EDITS==="STANDARD"?"STANDARD":"PREMIUM";
   const reason=task==="resume_edit_evidence" && ctx.atsOptimization?"":
@@ -80,6 +90,17 @@ export class ModelUnavailable extends Error {
   }
 }
 
+// Backpressure occurs before any provider request or D1 budget reservation.
+// Do not retry it against another model on the same saturated tier.
+export class ModelQueueBusy extends ModelUnavailable {
+  constructor(tier,reason){
+    super("AI is busy. Please try again in a moment.",503,"2");
+    this.code="AI_QUEUE_BUSY";
+    this.tier=tier;
+    this.reason=reason;
+  }
+}
+
 export function retryAfterMs(value,now=Date.now()){
   if(!value)return 0;
   const seconds=Number(value);
@@ -113,31 +134,52 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
     if(state.failures.length>=5)state.until=now()+120000;
     breakers.set(model,state);
   }
-  async function queued(tier,cap,signal,operation){
+  async function queued(route,env,deadline,signal,operation){
+    const {tier,queuedAt}=route;
+    const cap=positiveInteger(env["AI_CONCURRENCY_"+tier],8);
     const slot=slots.get(tier) || {active:0,queue:[]};
-    slots.set(tier,slot);
     if(signal?.aborted)throw signal.reason;
+    slots.set(tier,slot);
+    const expires=Math.min(deadline,queuedAt+positiveInteger(env.AI_QUEUE_WAIT_MS,5000));
     if(slot.active<cap && !slot.queue.length)slot.active++;
-    else await new Promise((resolve,reject)=>{
-      const ticket={cap,grant(){
-        signal?.removeEventListener("abort",cancel);slot.active++;resolve();
-      }};
-      function cancel(){
-        const index=slot.queue.indexOf(ticket);
-        if(index!==-1)slot.queue.splice(index,1);
-        reject(signal.reason);
-      }
-      signal?.addEventListener("abort",cancel,{once:true});
-      slot.queue.push(ticket);
-    });
-    try{return await operation();}
-    finally{
+    else {
+      const configured=env["AI_QUEUE_LIMIT_"+tier];
+      const limit=String(configured).trim()==="0"?0:positiveInteger(configured,cap*4);
+      if(slot.queue.length>=limit)throw new ModelQueueBusy(tier,"full");
+      const waitMs=expires-now();
+      if(waitMs<=0)throw new ModelQueueBusy(tier,"expired");
+      await new Promise((resolve,reject)=>{
+        const ticket={cap,grant(){cleanup();slot.active++;resolve();}};
+        const timer=setTimeout(()=>drop(new ModelQueueBusy(tier,"expired")),Math.ceil(waitMs));
+        function cleanup(){
+          clearTimeout(timer);
+          signal?.removeEventListener("abort",cancel);
+        }
+        function drop(error){
+          const index=slot.queue.indexOf(ticket);
+          if(index<0)return;
+          slot.queue.splice(index,1);
+          cleanup();
+          reject(error);
+        }
+        function cancel(){drop(signal.reason);}
+        signal?.addEventListener("abort",cancel,{once:true});
+        slot.queue.push(ticket);
+      });
+    }
+    try{
+      // The slot can have been granted just as a disconnect or timer fired.
+      if(signal?.aborted)throw signal.reason;
+      if(expires<=now())throw new ModelQueueBusy(tier,"expired");
+      route.queueMs=now()-queuedAt;
+      return await operation();
+    }finally{
       slot.active--;
       while(slot.queue.length && slot.active<slot.queue[0].cap)slot.queue.shift().grant();
       if(!slot.active && !slot.queue.length)slots.delete(tier);
     }
   }
-  async function run(task,ctx,{request,signal,deadline=Infinity,onEscalate=()=>{},modelKey=model=>model,attemptLimit=Infinity,preferFallback=false,assess}){
+  async function run(task,ctx,{request,signal,deadline=Infinity,onEscalate=()=>{},modelKey=model=>model,attemptLimit=Infinity,preferFallback=false,assess,onAccepted}){
     let route=routeModel(task,ctx);
     if(!route)throw new ModelUnavailable("AI task is disabled or has no model.");
     let remainingAttempts=attemptLimit;
@@ -146,8 +188,11 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
     while(route){
       if(route.reason)onEscalate(route);
       const {env={}}=ctx;
-      const configured=Number(env["AI_CONCURRENCY_"+route.tier]);
-      const cap=Number.isSafeInteger(configured) && configured>0?configured:8;
+      // A quality retry follows a completed draft and evidence review. When
+      // little drafting time remains, avoid splitting it across three calls.
+      // The caller already reserved a separate window for the next review.
+      const shortQualityRetry=task==="section_edits" && route.reason==="quality" &&
+        priorQualityResult && deadline-now()<12000;
       const seen=new Set();
       const candidates=(preferFallback?[...route.fallbacks,route.model]:[route.model,...route.fallbacks]).filter(model=>{
         const identity=modelKey(model);
@@ -160,7 +205,7 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
         const identity=modelKey(model);
         if(circuitOpen(identity))continue;
         const hasFallback=remainingAttempts>1 && index<candidates.length-1;
-        const fallbackWindow=hasFallback?Math.min(6500,(deadline-now())/3):0;
+        const fallbackWindow=hasFallback && !shortQualityRetry?Math.min(6500,(deadline-now())/3):0;
         const candidateDeadline=deadline-Math.max(0,fallbackWindow);
         for(let attempt=0;attempt<2;attempt++){
           if(signal?.aborted)throw signal.reason;
@@ -175,24 +220,38 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
             const remaining=candidateDeadline-now();
             if(remaining<=0)break;
             remainingAttempts--;
-            const queueSignal=Number.isFinite(remaining)?AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(Math.ceil(remaining))]):signal;
-            let result=await queued(current.tier,cap,queueSignal,()=>{
+            let result=await queued(current,env,candidateDeadline,signal,async()=>{
+              // Earlier requests may have opened this circuit while we waited.
+              if(circuitOpen(identity))throw new ModelUnavailable("Drafting model temporarily unavailable.");
               const timeLeft=candidateDeadline-now();
-              const retryWindow=hasFallback && attempt===0 && timeLeft<current.timeoutMs+2500?Math.min(2500,timeLeft/3):0;
-              return request(current,Math.min(current.timeoutMs,timeLeft-retryWindow),queueSignal);
+              if(timeLeft<=0)throw new ModelQueueBusy(current.tier,"expired");
+              const queueSignal=Number.isFinite(timeLeft)?AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(Math.ceil(timeLeft))]):signal;
+              const retryWindow=hasFallback && !shortQualityRetry && attempt===0 && timeLeft<current.timeoutMs+2500?Math.min(2500,timeLeft/3):0;
+              try{
+                return await request(current,Math.min(current.timeoutMs,timeLeft-retryWindow),queueSignal);
+              }catch(error){
+                // Record before releasing the slot, so the next ticket sees it.
+                if(!signal?.aborted && !error.skipCircuit && error.name!=="UsageLimitError" &&
+                   (error.name==="TimeoutError" || error.status===429 || error.status>=500))failure(identity);
+                throw error;
+              }
             });
             if(!result.issue && assess){
               assessing=true;
               result=await assess(result.value,current);
               assessing=false;
             }
-            if(!result.issue)return result.value;
+            if(!result.issue){onAccepted?.();return result.value;}
             nextRoute=remainingAttempts>0?routeModel(task,{...ctx,previous:route,reason:result.issue}):null;
             if(result.issue==="quality")priorQualityResult={value:result.value};
             if(!nextRoute)return priorQualityResult?priorQualityResult.value:null;
             break;
           }catch(error){
             if(signal?.aborted)throw signal.reason;
+            if(error instanceof ModelQueueBusy){
+              if(priorQualityResult)return priorQualityResult.value;
+              throw error;
+            }
             if(assessing || error.name==="UsageLimitError"){
               if(priorQualityResult)return priorQualityResult.value;
               if(assessing)throw error;
@@ -207,9 +266,9 @@ export function createModelRunner({now=Date.now,sleep=wait,random=Math.random}={
               }
             }
             const timeout=error.name==="TimeoutError";
+            if(shortQualityRetry && timeout)return priorQualityResult.value;
             if(!timeout && ![429,500,502,503,504].includes(error.status) && !(error.status>=500))throw error;
             last=error;
-            if(!error.skipCircuit)failure(identity);
             if(remainingAttempts<=0){
               if(priorQualityResult)return priorQualityResult.value;
               throw error;

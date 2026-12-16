@@ -68,6 +68,16 @@ export function removeSummaryPronoun(text,tag){
   return String(text).replace(new RegExp(pattern,"iu"),"").replace(/^\p{Ll}/u,c=>c.toLocaleUpperCase(tag||undefined));
 }
 export function languageRule(tag){return rules[baseLanguage(tag)];}
+export function letterSubject(language,role,localized=""){
+  const title=String(role || "").replace(/\s+/gu," ").trim();
+  const lang=baseLanguage(language || "en");
+  const label=rules[lang]?.frame?.subject;
+  if(!title)return label || "";
+  if(lang==="en")return "Application for "+title;
+  if(lang==="de")return "Bewerbung als "+title;
+  if(label)return label+(lang==="fr"?" : ":": ")+title;
+  return localized.includes(title)?localized:title;
+}
 export function styleGuidance(tag,{semanticEdit=false}={}){
   return (languageRule(tag)?.style || "Identify the conventional résumé style for the source language and apply it where compatible with the original.")+
     (semanticEdit?" Preserve the action, time reference and level of responsibility. Same-strength synonyms and grammatical recasts are allowed.":

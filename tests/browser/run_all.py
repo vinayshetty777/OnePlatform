@@ -1,94 +1,69 @@
-"""Runs every browser test against the local preview and prints a summary.
+"""Run local browser tests against a temporary Worker and synthetic accounts.
 
-    python tests/browser/run_all.py            all tests
-    python tests/browser/run_all.py tracker    only tests whose file name contains "tracker"
+    python tests/browser/run_all.py
+    python tests/browser/run_all.py tracker
 
-Starts `node preview.mjs --cv` when nothing is listening on port 8766, and stops it afterwards. The free-plan test
-and auto-apply tests need the preview started with --free-plan or --mail-sink, so they run last against a preview restarted with that flag; a preview
-that was already running is restarted normally afterwards. Needs Playwright with Microsoft Edge (see common.py).
+Build first. Live AI checks require their own explicit environment switches.
+This runner never starts, stops or uses the developer's preview on port 8766.
 """
-import os, sys, subprocess, socket, time, pathlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
 
-HERE = pathlib.Path(__file__).resolve().parent
-PROJECT = HERE.parents[1]
-PORT = 8766
+from ats_fixture import worker
 
-def listening():
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", PORT)) == 0
+HERE = Path(__file__).resolve().parent
+RETIRED = {"auto_apply", "batch_apply", "auto_apply_options", "auto_apply_more",
+           "card_actions", "daily_run", "regional_auto_apply", "copilot", "copilot_install"}
+LIVE = {"ai_output_quality": "TEST_LIVE_AI_QUALITY", "ats_optimize_live": "TEST_LIVE_ATS_OPTIMIZE",
+        "live_build_timing": "TEST_LIVE_BUILD_TIMING", "live_multilingual": "TEST_LIVE_MULTILINGUAL"}
+FAILURE = re.compile(r"^(?:FAIL(?:ED|URES?)?\b|ERRORS?:)|\bTEST FAILED\b", re.M)
 
-def stop_preview():
-    if os.name == "nt":
-        subprocess.run(["powershell", "-NoProfile", "-Command",
-            f"Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContinue | "
-            "Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }"], capture_output=True)
-    else:
-        subprocess.run(["sh", "-c", f"kill $(lsof -t -i:{PORT}) 2>/dev/null"], capture_output=True)
-    for _ in range(40):
-        if not listening(): return
-        time.sleep(0.25)
 
-LOG = HERE / "output" / "preview.log"
-
-def start_preview(*flags):
-    LOG.parent.mkdir(exist_ok=True)
-    proc = subprocess.Popen(["node", "preview.mjs", "--cv", *flags], cwd=PROJECT,
-                            stdout=open(LOG, "w", encoding="utf8"), stderr=subprocess.STDOUT)
-    for _ in range(60):
-        if listening(): return proc
-        time.sleep(0.25)
-    raise SystemExit("The preview did not start on port %d." % PORT)
-
-def ok_guess(lines, out):
-    return out is not None and out.returncode == 0 and bool(lines) and "PASSED" in lines[-1]
-
-def run(test):
-    start = time.time()
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PREVIEW_LOG": str(LOG)}
+def run(test, base, db):
+    start = time.monotonic()
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PREVIEW_URL": base,
+           "APP_CHECK_URL": base, "LOCALAPPDATA": str(db.parents[2]),
+           "OP_TEST_SESSION": "free" if test.stem == "test_free_plan" else "pro"}
+    if env.get("PLAYWRIGHT_PACKAGES"):
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [env["PLAYWRIGHT_PACKAGES"], env.get("PYTHONPATH")]))
     try:
-        out = subprocess.run([sys.executable, str(test)], cwd=HERE, capture_output=True, text=True, encoding="utf-8", timeout=900, env=env)
-        text = (out.stdout or "") + (out.stderr or "")
+        proc = subprocess.run([sys.executable, str(test)], cwd=HERE, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=900, env=env)
+        output = proc.stdout + "\n" + proc.stderr
+        ok = proc.returncode == 0 and not FAILURE.search(output)
     except subprocess.TimeoutExpired:
-        text, out = "TIMEOUT", None
-    lines = [l for l in text.strip().splitlines() if l.strip()]
-    last = lines[-1] if lines else ""
-    ok = out is not None and out.returncode == 0 and ("PASSED" in last or "ALL" in last) and "FAIL" not in last
-    failures = [l for l in lines if l.startswith("FAIL")][:5] or ([] if ok_guess(lines, out) else lines[-8:])
-    return ok, last, failures, time.time() - start
+        ok, output = False, "Timed out after 900 seconds"
+    print(f"{'PASS' if ok else 'FAIL'}  {test.name:<36} {time.monotonic()-start:6.1f}s", flush=True)
+    if not ok:
+        lines = output.strip().splitlines()
+        actions = [line for line in lines if line.startswith("    ") and ("page." in line or "cover." in line) and not line.lstrip().startswith("File ")]
+        for line in ([line for line in lines if FAILURE.search(line)] or actions[:2] + lines[-10:])[:12]:
+            print("  " + line[:240], flush=True)
+    return ok
+
 
 def main():
     pattern = sys.argv[1] if len(sys.argv) > 1 else ""
-    tests = sorted(t for t in HERE.glob("test_*.py") if pattern in t.name)
-    # Auto Apply is paused; its archived feature tests require the retired routes.
-    paused = {"test_auto_apply.py","test_batch_apply.py","test_auto_apply_options.py","test_auto_apply_more.py",
-              "test_card_actions.py","test_daily_run.py","test_regional_auto_apply.py","test_copilot.py","test_copilot_install.py"}
-    tests = [t for t in tests if t.name not in paused]
-    special = {"test_free_plan.py": ["--free-plan"]}
-    normal = [t for t in tests if t.name not in special]
-    flagged = [t for t in tests if t.name in special]
-    was_running = listening()
-    if not was_running: start_preview()
-    results = []
-    for test in normal:
-        ok, last, failures, secs = run(test)
-        results.append((test.name, ok, last, failures, secs))
-        print(f"{'PASS' if ok else 'FAIL'}  {test.name:<32} {secs:5.0f}s  {'' if ok else last[:120]}", flush=True)
-        for f in failures: print("        " + f)
-    for test in flagged:
-        stop_preview(); start_preview(*special[test.name])
-        ok, last, failures, secs = run(test)
-        results.append((test.name, ok, last, failures, secs))
-        print(f"{'PASS' if ok else 'FAIL'}  {test.name:<32} {secs:5.0f}s  {'' if ok else last[:120]}", flush=True)
-        for f in failures: print("        " + f)
-    if flagged:
-        stop_preview()
-        if was_running: start_preview()
-    elif not was_running:
-        stop_preview()
-    passed = sum(1 for r in results if r[1])
-    print(f"\n{passed} of {len(results)} browser test files passed.")
-    sys.exit(0 if passed == len(results) else 1)
+    tests = []
+    for path in sorted(HERE.glob("test_*.py")):
+        name = path.stem[5:]
+        if pattern not in path.name or name in RETIRED:
+            continue
+        if name in LIVE and os.getenv(LIVE[name]) != "1":
+            print(f"SKIP  {path.name} requires {LIVE[name]}=1")
+            continue
+        tests.append(path)
+    if not tests:
+        raise SystemExit("No enabled tests matched")
+    with worker() as (base, db):
+        passed = sum(run(test, base, db) for test in tests)
+    print(f"{passed} of {len(tests)} browser test files passed.")
+    return 0 if passed == len(tests) else 1
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

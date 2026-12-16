@@ -43,6 +43,9 @@ with worker() as (url, db), sync_playwright() as pw:
     if not page.locator("#ats-panel").evaluate("panel=>panel.open"):
         page.locator("#ats-panel > summary").click()
     terms=page.locator("#missing")
+    page.locator("#ats-keyword-evidence summary").click()
+    expect(page.locator("#ats-keyword-lines span")).to_have_text("Sales dashboards, Data quality, Terraform")
+    page.locator("#ats-keyword-evidence summary").click()
     sales=terms.get_by_role("button",name="Sales dashboards")
     validation=terms.get_by_role("button",name="Data quality")
     terraform=terms.get_by_role("button",name="Terraform")

@@ -137,7 +137,7 @@ with worker() as (base, db), sync_playwright() as pw:
         landing.locator("#pricing-country").select_option("germany")
         landing.wait_for_url("**/#guide-pricing")
         price = landing.locator(".guide-rate strong").first.inner_text()
-        assert "17,99" in price, price
+        assert "2,99" in price, price
         assert landing.locator(".reveal").first.evaluate("el => getComputedStyle(el).transitionDuration") == "0s"
         landing.evaluate("scrollTo(0,0)")
         fit(landing)
@@ -155,7 +155,8 @@ with worker() as (base, db), sync_playwright() as pw:
         else:
             assert sample.bounding_box()["y"] > form.bounding_box()["y"]
         expect(preview.locator("#preview-job")).to_be_visible()
-        expect(form.locator("legend")).to_have_text(["1. Upload CV", "2. Job link or description", "3. Build preview"])
+        expect(form.locator("legend")).to_have_text(["1. Upload CV", "2. Job link or description", "3. Choose a template"])
+        expect(form.get_by_label("Résumé template", exact=True)).to_be_visible()
         assert price == preview.locator(".guide-rate strong").first.inner_text()
         build_preview = preview.get_by_role("button", name="Build preview")
         touch(build_preview, width)
@@ -221,6 +222,7 @@ with worker() as (base, db), sync_playwright() as pw:
         check_preview_jump(page, width)
 
         page.goto(base + "/resume-builder")
+        page.locator("#guide-full").click()
         page.locator("#editor-tab-setup").click()
         for fold in ("build-panel","build-options"):
             if not page.locator("#"+fold).evaluate("el=>el.open"):
@@ -234,7 +236,7 @@ with worker() as (base, db), sync_playwright() as pw:
         expect(search).to_be_visible()
         filters = [page.locator(selector) for selector in ("#area", "#days", "#entry-scope", ".search-remote")]
         no_intersections(*filters)
-        expect(page.locator(".search-title h1")).to_have_text("Job search")
+        expect(page.locator(".search-title h1")).to_have_text("AI Job Search")
         expect(page.locator("#upload-cv")).to_be_visible()
         for field in filters[:3]:
             assert field.evaluate("el=>getComputedStyle(el).fontSize") == page.locator("#country-pick").evaluate("el=>getComputedStyle(el).fontSize")

@@ -10,7 +10,11 @@
     {"pattern":"app.oneplatformcareers.com","custom_domain":true},
     {"pattern":"oneplatformcareers.com/*","zone_name":"oneplatformcareers.com"}
   ],
-  "triggers": {"crons":["*/15 * * * *"]},
+  "triggers": {"crons":["*/15 * * * *","* * * * *"]},
+  "queues": {
+    "producers":[{"binding":"DRAFT_QUEUE","queue":"one-platform-drafts-production"}],
+    "consumers":[{"queue":"one-platform-drafts-production","max_batch_size":5,"max_batch_timeout":1,"max_concurrency":4,"max_retries":2}]
+  },
   "build": {"command":"node build.mjs"},
   "d1_databases": [{
     "binding":"DB","database_name":"one-platform-customers",
@@ -21,18 +25,26 @@
   }],
   "vars": {
     "PUBLIC_LAUNCH":"open",
-    "STRIPE_INVOICE_PDFS":"1","STRIPE_MODE":"live","STRIPE_LIVE_ORIGIN":"https://app.oneplatformcareers.com",
+    "STRIPE_INVOICE_PDFS":"1","STRIPE_MODE":"live","INDIA_PAYMENTS_PAUSED":"1","LAUNCH_COUNTRIES":"ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr gb ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us au india",
+    "PAID_COUNTRIES":"ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us","STRIPE_LIVE_ORIGIN":"https://app.oneplatformcareers.com",
     "STRIPE_INDIA_UPI_CONFIGURATION":"pmc_1Ukl4SCSyB6zPH9H5sdxmvBv",
     "STRIPE_AUTOMATIC_TAX":"1","STRIPE_PRODUCT_TAX_CODE":"txcd_10103000","DE_KLEINUNTERNEHMER":"1",
-    "OPS_MONITORING":"1","AI_DAILY_CALL_LIMIT":"4000","AI_USER_DAILY_CALL_LIMIT":"120","AI_EDIT_EVIDENCE":"1","JOB_API_DAILY_CALL_LIMIT":"unlimited",
+    "OPS_MONITORING":"1","AI_DAILY_CALL_LIMIT":"120000","AI_USER_DAILY_CALL_LIMIT":"120","AI_EDIT_EVIDENCE":"1","JOB_API_DAILY_CALL_LIMIT":"unlimited",
     "JOB_SOURCES_LOCAL_EXPANSION":"1","ARBEITNOW_ENABLED":"0","REMOTIVE_ENABLED":"0",
-    "PAID_USER_DAILY_CALLS":"unlimited","JSEARCH_DAILY_CALLS":"unlimited","JSEARCH_MONTHLY_CALLS":"unlimited","PAID_SOURCES_ALWAYS":"1","GOOGLE_JOBS_PROVIDER":"jsearch",
+    // Pilot limits apply across all regions. Free feeds and valid shared pages remain available.
+    "AI_SPEND_DAY_USD":"5","AI_SPEND_MONTH_USD":"100",
+    "PAID_USER_DAILY_CALLS":"40","JSEARCH_DAILY_CALLS":"500","JSEARCH_MONTHLY_CALLS":"5000",
+    "THEIRSTACK_PRIMARY":"1","THEIRSTACK_ENABLED":"1","THEIRSTACK_MONTHLY_JOBS":"10000",
+    "THEIRSTACK_DAILY_CALLS":"100","THEIRSTACK_MONTHLY_CALLS":"1500",
+    "FANTASTIC_JOBS_MONTHLY_JOBS":"500","FANTASTIC_JOBS_DAILY_CALLS":"20","FANTASTIC_JOBS_MONTHLY_CALLS":"100",
+    "PAID_SOURCES_ALWAYS":"0","PAID_MIN_FREE_RESULTS":"40","GOOGLE_JOBS_PROVIDER":"jsearch",
+    "JSEARCH_AUTO":"1","JSEARCH_MAX_PAGES":"1","FANTASTIC_JOBS_ENABLED":"1",
     "DRAFT_PROVIDER":"openai","MODEL_API_MODEL":"gpt-6.1-terra","AI_REVIEW_MODEL":"gpt-5.4-nano",
     "AI_MODEL_FAST":"gpt-6-luna","AI_MODEL_STANDARD":"gpt-6-luna","AI_MODEL_PREMIUM":"gpt-6.1-terra",
-    // AI_MODEL_COVER_LETTER, AI_MODEL_COVER_REVIEW, AI_MODEL_RESUME_EDIT_EVIDENCE unset (empty = tier model); AI_TIER_*_ENABLED unset (enabled unless "0"). Kept out to stay under the Workers 64-variable limit.
+    // Per-task overrides default to the tier model. Tiers are enabled unless explicitly disabled.
     "AI_FALLBACK_FAST":"gpt-5.4-nano","AI_FALLBACK_STANDARD":"gpt-5.4-mini","AI_FALLBACK_PREMIUM":"gpt-5.4-mini",
     "AI_CONCURRENCY_FAST":"8","AI_CONCURRENCY_STANDARD":"8","AI_CONCURRENCY_PREMIUM":"8",
-    "AI_DAILY_LIMIT_FAST":"4000","AI_DAILY_LIMIT_STANDARD":"4000","AI_DAILY_LIMIT_PREMIUM":"600",
+    "AI_DAILY_LIMIT_FAST":"80000","AI_DAILY_LIMIT_STANDARD":"80000","AI_DAILY_LIMIT_PREMIUM":"40000",
     "AI_TIER_SECTION_EDITS":"STANDARD","AI_ESCALATE_UNITS":"10","AI_ESCALATE_UNIT_CHARS":"900",
     
     // OpenAI public Standard API pricing, verified 2026-12-10: https://developers.openai.com/api/docs/models/gpt-5.4-nano#pricing. Account rate unverified.

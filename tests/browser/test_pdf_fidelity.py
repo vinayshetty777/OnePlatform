@@ -29,12 +29,19 @@ letter = {"sender":person, "recipient":{"company":"Example Systems"}, "date":"20
                         "I would welcome the opportunity to meet your team in München."], "closing":"Kind regards,"}
 
 
-def inspect(page, path, template, paper, folder):
-    name = path + "-" + template
+def inspect(page, path, template, paper, folder, simulate_shrink=False):
+    name = path + "-" + template + ("-shrink" if simulate_shrink else "-phone" if page.viewport_size["width"]<500 else "")
     print("Testing", name)
     data = dict(letter if path == "cover-letter" else resume, template=template, settings={"paper":paper})
-    if template == "folio":
+    if template=="atlas" and path=="cover-letter":
+        # A long verified letter reopened with typography from another design.
+        data.update(paragraphs=[" ".join([prose]*3) for _ in range(4)],fitLeading=1.5)
+        data["settings"].update(size=12,autoSize=True,lengthMode="full")
+    two_pages=template=="folio" or simulate_shrink or name=="enhance-cv-centred-phone"
+    if two_pages:
         data["pageBreakBefore"] = "more"
+        data["settings"].update(pages=2)
+    if template == "folio":
         portrait = page.evaluate("""()=>{
             const img=document.createElement("canvas");
             const ctx=img.getContext("2d");
@@ -46,12 +53,38 @@ def inspect(page, path, template, paper, folder):
     page.locator("#import-json").set_input_files({"name":"draft.json", "mimeType":"application/json",
                                                   "buffer":json.dumps(data).encode()})
     expect(page.locator("#sheet h1").first).to_have_text(person["name"])
+    if template=="atlas":
+        if path=="cover-letter":
+            expect(page.locator("#print")).to_be_enabled()
+            assert page.locator("#sheet .letter-blocks").inner_text().count("efficient workflows")==12
+            assert page.locator("#sheet .doc").evaluate("el=>el.offsetHeight")<1008
+        else:
+            assert page.locator("#sheet .contact a").first.evaluate("a=>getComputedStyle(a).display")=="inline"
+    if simulate_shrink:
+        # Reproduce a phone that successfully paints the HTML at 1x inside
+        # a 3x page image. White-page detection alone misses this failure.
+        page.evaluate("""()=>{
+            const original=CanvasRenderingContext2D.prototype.drawImage;
+            window.shrunk=0;
+            CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
+                if(image instanceof HTMLImageElement && image.src.startsWith('data:image/svg+xml') &&
+                    this.canvas.width>2000 && image.naturalWidth>2000){
+                    window.shrunk++;
+                    return original.call(this,image,0,0,this.canvas.width/3,this.canvas.height/3);
+                }
+                return original.call(this,image,...args);
+            };
+        }""")
     if not page.locator("#download-pdf").is_visible() and page.locator("#download-menu").count():
         page.locator("#download-menu").click()
     with page.expect_download(timeout=45000) as downloaded:
         page.locator("#download-pdf").click()
     dest = folder / (name + ".pdf")
     downloaded.value.save_as(dest)
+    if template=="atlas":
+        assert b"/Width 3175" in dest.read_bytes(), "Expected an A4 image at 384 dpi"
+    if path=="enhance-cv" and template in ("centred","split"):
+        assert b"/Subtype /Image" not in dest.read_bytes(), "Expected selectable vector text"
     assert not page.evaluate("()=>Boolean(window.html2canvas)"), "The primary capture path failed"
     meta = page.evaluate("""async encoded=>{
         const engine=await import('/cv-assets/pdf.js');
@@ -70,10 +103,12 @@ def inspect(page, path, template, paper, folder):
     assert abs(meta["width"] - (612 if paper=="letter" else 595.28))<0.1
     if template in ("classic","centred"):
         assert "mailto:"+person["email"] in meta["links"], meta["links"]
-    if template == "folio":
+    if simulate_shrink:
+        assert page.evaluate("window.shrunk")==2
+    if two_pages:
         continuation = " ".join(meta["end"].split())
-        assert "Further qualifications" in continuation and "without delaying delivery" in continuation, meta
-    assert meta["count"] == (2 if template=="folio" else 1), meta
+        assert "further qualifications" in continuation.lower() and "without delaying delivery" in continuation, meta
+    assert meta["count"] == (2 if two_pages else 1), meta
     page.set_viewport_size({"width":1300,"height":1300})
     count = page.evaluate("""async paper=>{
         const {paginate}=await import('/cv-assets/cv-pages.js');
@@ -81,12 +116,24 @@ def inspect(page, path, template, paper, folder):
         frame.id='reference-sheet';
         frame.style.cssText='position:fixed;inset:0;z-index:99999;background:white;border:0;width:900px;height:1200px';
         document.body.append(frame);
-        return (await paginate(frame,document.querySelector('#sheet').innerHTML,paper,'Reference')).pages;
+        const {pages}=await paginate(frame,document.querySelector('#sheet').innerHTML,paper,'Reference');
+        // A fractional page origin rounds out to a whole CSS pixel in a screenshot.
+        // Exclude the surrounding gray viewer and its shadow, as in print.
+        const style=frame.contentDocument.createElement("style");
+        style.textContent="body{background:white!important}.pagedjs_page{box-shadow:none!important}";
+        frame.contentDocument.head.append(style);
+        return pages;
     }""", paper)
     assert count == meta["count"]
     for index in range(count):
         reference = page.frame_locator("#reference-sheet").locator(".pagedjs_page").nth(index)
-        reference.evaluate("page=>page.scrollIntoView({block:'start'})")
+        # A locator screenshot rounds its clip outwards to integer CSS pixels.
+        # Align the paper origin to that grid without changing its content.
+        reference.evaluate("""page=>{
+            page.scrollIntoView({block:'start'});
+            const {x,y}=page.getBoundingClientRect();
+            page.style.translate=(Math.round(x)-x)+'px '+(Math.round(y)-y)+'px';
+        }""")
         stem = name + ("-2" if index else "")
         preview_file = folder / (stem + "-preview.png")
         reference.screenshot(path=preview_file)
@@ -115,16 +162,25 @@ with worker() as (base,db), sync_playwright() as pw, TemporaryDirectory() as tmp
     folder.mkdir(parents=True,exist_ok=True)
     browser = pw.chromium.launch(channel="msedge")
     for path,template,paper in [("enhance-cv","centred","a4"),("resume-builder","modern","letter"),
-                                ("cover-letter","classic","a4"),("resume-builder","folio","a4")]:
-        mobile = template=="folio"
+                                ("cover-letter","classic","a4"),("resume-builder","folio","a4"),
+                                ("enhance-cv","centred","mobile"),("enhance-cv","split","mobile"),
+                                ("enhance-cv","modern","mobile-proof"),("enhance-cv","atlas","mobile"),
+                                ("cover-letter","atlas","a4")]:
+        simulate_shrink=paper=="mobile-proof"
+        if os.getenv("PDF_VECTOR_ONLY")=="1" and template not in ("centred","split"):
+            continue
+        mobile = template=="folio" or paper.startswith("mobile")
+        if mobile: paper="a4"
         context = browser.new_context(viewport={"width":390 if mobile else 1300,"height":844 if mobile else 1300},
-                                      device_scale_factor=2, is_mobile=mobile, has_touch=mobile)
-        sign_in(context,base,db,"visual-"+template)
-        subscribe(db,"visual-"+template)
+                                      device_scale_factor=3 if mobile and path=="enhance-cv" else 2, is_mobile=mobile, has_touch=mobile)
+        user="visual-"+template+("-phone" if mobile else "")
+        sign_in(context,base,db,user)
+        subscribe(db,user)
         page = context.new_page()
+        page.set_default_timeout(90000)
         page.on("pageerror", lambda exc:print("Browser error", str(exc)[:200]))
         page.goto(base + "/" + path)
         page.locator("#sheet .doc").first.wait_for()
-        inspect(page,path,template,paper,folder)
+        inspect(page,path,template,paper,folder,simulate_shrink)
         context.close()
     browser.close()

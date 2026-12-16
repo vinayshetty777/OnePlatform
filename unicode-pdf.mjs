@@ -7,14 +7,23 @@ const hex = value => value.toString(16).padStart(2,"0").toUpperCase();
 
 // The page image preserves browser shaping. Invisible Type 3 glyphs map back
 // to the actual Unicode characters for extraction, including supplementary scripts.
-export async function searchablePdf(PDFLib, visualPdf, pages) {
+export async function searchablePdf(PDFLib, visualPdf, pages, images=[]) {
   const {PDFDocument,PDFName}=PDFLib;
   const pdf=await PDFDocument.load(visualPdf);
   const {context}=pdf;
   const glyph=context.register(context.flateStream("500 0 d0"));
   for (const [index, lines] of pages.entries()) {
-    if(!lines.length)continue;
     const page=pdf.getPage(index);
+    const image=images[index];
+    if(image){
+      const rgb=context.stream(image.bytes,{Type:"XObject",Subtype:"Image",ColorSpace:"DeviceRGB",
+        Width:image.width,Height:image.height,BitsPerComponent:8,Filter:"FlateDecode"});
+      const name=page.node.newXObject("PageImage",context.register(rgb));
+      const {width,height}=page.getSize();
+      page.node.addContentStream(context.register(context.flateStream(
+        "q "+width+" 0 0 "+height+" 0 0 cm "+name+" Do Q\n")));
+    }
+    if(!lines.length)continue;
     const chars=[...new Set(lines.flatMap(line=>Array.from(visualOrder(line.text))))];
     const lookup=new Map();
     for(let offset=0;offset<chars.length;offset+=254){

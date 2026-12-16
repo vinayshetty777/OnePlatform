@@ -172,6 +172,31 @@ test("date evidence cannot override an invalid, stale or future posting date", a
   assert.equal(withinPostingWindow({providerWindowDays:7},2,now),false);
 });
 
+test("TheirStack calendar publications expire at the UTC day boundary without affecting timestamped jobs",async()=>{
+  const {withinJobSearchWindow}=await import("../studio-core.mjs");
+  const midnight=Date.parse("2026-12-15T00:00:00Z");
+  const today={source:"TheirStack",posted:"2026-12-14"};
+  assert.ok(withinJobSearchWindow(today,1,midnight-1));
+  assert.ok(withinJobSearchWindow({provider:"theirStack",posted:today.posted},"1",midnight-1));
+  assert.equal(withinJobSearchWindow(today,1,midnight),false);
+  assert.equal(withinJobSearchWindow({...today,posted:"2026-12-15"},1,midnight-1),false);
+  assert.equal(withinJobSearchWindow({...today,posted:null,updated:"2026-12-14T23:00:00Z"},1,midnight),false);
+  assert.ok(withinJobSearchWindow({...today,posted:"2026-12-14T23:00:00Z"},1,midnight));
+});
+
+test("last 24 hours requires publication within the rolling window, including across midnight",async()=>{
+  const {withinJobSearchWindow}=await import("../studio-core.mjs");
+  const now=Date.parse("2026-12-14T01:00:00Z");
+  const matches=job=>withinJobSearchWindow(job,"1",now);
+  for(const posted of ["2026-12-13T01:00:00Z","2026-12-13T06:31:00+05:30","2026-12-13T20:00:00-05:00"])
+    assert.ok(matches({posted}),posted);
+  for(const posted of ["2026-12-13T00:59:59.999Z","2026-12-14T01:00:01Z","2026-12-14",
+      "2026-12-13T22:00:00","bad date",undefined])
+    assert.equal(matches({posted,updated:new Date(now).toISOString(),agencyWindowDays:1,providerWindowDays:1}),false,String(posted));
+  assert.equal(matches({}),false);
+  assert.ok(withinJobSearchWindow({},0,now));
+});
+
 test("Bundesagentur fetches 300 listings before Load more, delegates details and trusts the search window",async()=>{
   const {bundesagentur}=await import("../dist/server/index.js");
   const {withinJobSearchWindow}=await import("../studio-core.mjs");
@@ -190,7 +215,7 @@ test("Bundesagentur fetches 300 listings before Load more, delegates details and
   };
   const first=await bundesagentur("Data Engineer","Berlin","city",30,{},http);
   assert.deepEqual(pages,[1,2,3]);assert.equal(first.jobs.length,300);
-  assert.equal(first.jobs[0].posted,"2020-04-04");assert.ok(first.jobs[0].detailId);
+  assert.equal(first.jobs[0].posted,"2020-03-04");assert.equal(first.jobs[0].updated,"2020-04-04");assert.ok(first.jobs[0].detailId);
   assert.ok(withinJobSearchWindow(first.jobs[0],30));assert.ok(!withinJobSearchWindow(first.jobs[0],7));
   const next=await bundesagentur("Data Engineer","Berlin","city",30,{cursor:first.next},http);
   assert.equal(next.jobs.length,15);assert.equal(next.next,null);assert.deepEqual(pages,[1,2,3,4]);

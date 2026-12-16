@@ -34,6 +34,10 @@ with worker() as (url, db), sync_playwright() as pw:
             route.fulfill(json={"plan":{"name":ref(cv[0]),"headline":ref(cv[1]),"summary":ref(cv[6]),
                 "blocks":[{"line":lines.index("Outreach"),"type":"custom","heading":True}],
                 "skills":[{"line":lines.index(cv[6]),"text":"SQL"}],"additional":[]}})
+        elif body["kind"]=="summary" and body.get("automatic"):
+            assert "SQL reports" in body["profile"] and "renee@example.org" not in body["profile"]
+            assert "community workshops" not in body["profile"]
+            route.fulfill(json={"verified":True,"summary":"Analyst experienced in SQL reporting and testing reporting pipelines for client teams."})
         elif body["kind"]=="ats_review" and body.get("focusKeyword")=="python":
             assert body.get("assigned") and all(u["type"]=="projects" for u in body["units"])
             edits=[{"id":unit["id"],"quote":unit["source"],"text":"Built a dashboard with Python to identify reporting errors for the finance team."}
@@ -85,7 +89,8 @@ with worker() as (url, db), sync_playwright() as pw:
     expect(sheet).to_contain_text("Renée M.",ignore_case=True)
     expect(sheet).to_contain_text("Reporting Analyst",ignore_case=True)
     expect(sheet).not_to_contain_text("community workshops")
-    assert any(r["kind"]=="section" and r["type"]=="summary" for r in requests)
+    assert any(r["kind"]=="summary" and r.get("automatic") for r in requests)
+    expect(sheet).to_contain_text("Analyst experienced in SQL reporting")
     page.get_by_role("tab",name="Review").click()
     page.locator("#missing").evaluate("e=>{for(let p=e.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true}")
     page.locator("#missing").get_by_role("button",name="Python",exact=True).click()

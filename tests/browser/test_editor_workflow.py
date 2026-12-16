@@ -149,6 +149,7 @@ with TemporaryDirectory() as tmp,worker() as (url,db),sync_playwright() as pw:
     expect(page.locator("#checks")).to_be_visible()
     plain=Path(tmp,"plain.pdf");portrait_pdf(plain,False)
     page.goto(url+"/resume-builder")
+    page.locator("#guide-full").click()
     page.get_by_label("Full name",exact=True).click()
     expect(page.locator("#contact-panel input").first).to_be_focused()
     page.get_by_role("tab",name="Set up").click()

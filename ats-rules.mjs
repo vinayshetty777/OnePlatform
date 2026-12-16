@@ -22,7 +22,7 @@ export const ATS_SYSTEMS = [
     weights: {readable: 10, format: 3, contact: 7, name: 4, links: 6, headings: 5, dates: 4, layout: 5, graphics: 3, length: 3, fileName: 2, keywords: 9, title: 6, bullets: 6, languages: 1},
     notes: ["Lever turns your CV into a searchable profile and fills the form's name, email, phone and links from it.",
       "Recruiters find applicants by searching keywords, so use the job's own words for skills you have."]},
-  {id: "ashby", name: "Ashby", used: "Newer tech companies (OpenAI, Notion, n8n, Parloa…)", prefers: "", strict: false,
+  {id: "ashby", name: "Ashby", used: "Newer tech companies such as Notion, n8n and Parloa", prefers: "", strict: false,
     weights: {readable: 10, format: 3, contact: 6, name: 4, links: 6, headings: 5, dates: 5, layout: 4, graphics: 3, length: 3, fileName: 2, keywords: 9, title: 7, bullets: 6, languages: 1},
     notes: ["Ashby can use AI-assisted review on some plans; a clear job title and skills that match the posting help most.",
       "Links (LinkedIn, GitHub, portfolio) are read and shown to the hiring team."]},

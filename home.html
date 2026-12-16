@@ -11,6 +11,23 @@
 @media(max-width:700px){.feature{grid-template-columns:1fr}.stage{padding:24px}.paper{transform:none;padding:17px 22px}.intro{padding:25px}.search form{grid-template-columns:1fr 1fr}}
 @media(max-width:510px){.tool-grid,.search form{grid-template-columns:1fr}.tool{padding:15px}.workspace{padding-inline:12px}}
 @media(prefers-reduced-motion:reduce){.tool{transition:none}.tool:hover,.tool:focus-visible{transform:none}}
+.workspace .tool-grid .tool{display:grid;grid-template-columns:40px minmax(0,1fr) 14px}
+.workspace .tool-grid .icon{min-width:40px;flex:none}
+.workspace .tool-grid .tool>div{min-width:0}
+.workspace .history-tool{grid-column:1/-1;align-items:center}
+.history-flow{display:none}
+@media(min-width:941px){
+  .workspace .tool-grid .history-tool{grid-template-columns:40px minmax(0,1fr) min(39%,420px) 14px}
+  .history-flow{display:flex;align-items:center;gap:10px;font-size:.81rem;font-weight:550;color:#555;margin-inline:8px 14px}
+  .history-flow i{flex:1;height:1px;background:#d5d5d5;position:relative}
+  .history-flow i:after{content:"";position:absolute;top:-2px;left:50%;width:5px;height:5px;border-radius:50%;background:#222}
+}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes progress-dot{0%{left:0;opacity:0}20%,80%{opacity:1}100%{left:100%;opacity:0}}
+  .history-flow i:after{animation:progress-dot 3s ease-in-out infinite}
+  .history-flow i:nth-of-type(2):after{animation-delay:-2s}
+  .history-flow i:nth-of-type(3):after{animation-delay:-1s}
+}
 </style></head><body>__PLATFORM_MENU__
 <style>
 .phone-tools-link{display:none}
@@ -23,23 +40,29 @@
 <section class="feature" aria-label="Explore application tools">
 <div class="intro"><div class="switcher" role="group" aria-label="Choose a tool preview"><button type="button" aria-pressed="true" data-view="review">Review</button><button type="button" aria-pressed="false" data-view="tailor">Tailor</button><button type="button" aria-pressed="false" data-view="write">Write</button></div>
 <div aria-live="polite"><h1 id="feature-title">See what a hiring system reads.</h1><p id="feature-copy">Check how your résumé comes through when an employer scans it. Find the details worth fixing before you send it.</p></div>
-<a class="action" id="feature-link" href="/ats-checker"><span>Open ATS Checker</span><span aria-hidden="true">→</span></a><a class="phone-tools-link" href="#tools-title">All tools</a></div>
+<a class="action" id="feature-link" href="/ats-checker"><span>Open ATS Check</span><span aria-hidden="true">→</span></a><a class="phone-tools-link" href="#tools-title">All tools</a></div>
 <div class="stage"><div class="paper" id="paper-review"><small>Example · Parsed résumé</small><h2>Alex Morgan</h2>Product Analyst<hr><p><strong>Experience</strong><br>Northbridge Market · Product Analyst</p><p><strong>Skills found</strong><br><mark>SQL</mark> &nbsp; <mark>Experiment design</mark></p></div>
 <div class="paper" id="paper-tailor" hidden><small>Example · Tailored experience</small><h2>Product Analyst</h2>Alex Morgan<hr><p><strong>From the posting</strong><br>Investigate checkout drop-off.</p><p><strong>From the résumé</strong><br>Joined support tickets with <mark>checkout events</mark> to find where shoppers left.</p></div>
 <div class="paper" id="paper-write" hidden><small>Example · Cover letter</small><h2>Dear hiring team,</h2><hr><p>When shoppers left at checkout, I wanted to understand what they saw. I traced the purchase journey and found where delivery fees first appeared.</p><p>Kind regards,<br><strong>Alex Morgan</strong></p></div></div></section>
 __PASS_STATUS__<section class="tools" aria-labelledby="tools-title"><h2 class="section-title" id="tools-title">Your application tools</h2><nav class="tool-grid" aria-label="Workspace tools">
-<a class="tool" href="/ats-checker"><span class="icon" aria-hidden="true" style="--tone:#e3efc8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H5v18h14V8l-5-5v5h5 M8 14l3 3 5-6"/></svg></span><div><h3>ATS Checker</h3><p>Check how hiring software reads your résumé.</p></div><span aria-hidden="true">↗</span></a>
-<a class="tool" href="/enhance-cv"><span class="icon" aria-hidden="true" style="--tone:#f6e2bf"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-9-9 6 0 9-3 9-9Z M19 2v6m-3-3h6"/></svg></span><div><h3>Enhance CV</h3><p>Tailor your existing résumé to a posting.</p></div><span aria-hidden="true">↗</span></a>
-<a class="tool" href="/cover-letter"><span class="icon" aria-hidden="true" style="--tone:#f5dcd5"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg></span><div><h3>Cover Letter</h3><p>Write a letter from your résumé and a job posting.</p></div><span aria-hidden="true">↗</span></a>
-<a class="tool" href="/resume-builder#manual"><span class="icon" aria-hidden="true" style="--tone:#d9e8f1"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H5v18h14V8l-5-5v5h5 M9 14h6m-3-3v6"/></svg></span><div><h3>Write a résumé from scratch</h3><p>Pick a template and build your résumé section by section.</p></div><span aria-hidden="true">↗</span></a>
-<a class="tool" href="/jobs"><span class="icon" aria-hidden="true" style="--tone:#e6e1f4"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg></span><div><h3>Job Search</h3><p>Find openings by role, country, and city.</p></div><span aria-hidden="true">↗</span></a>
-<a class="tool" href="/jobs/prep"><span class="icon" aria-hidden="true" style="--tone:#d6eadd"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3v4l6-4h5a2 2 0 0 0 2-2Z M8 8h8M8 12h5"/></svg></span><div><h3>Interview prep</h3><p>Rehearse a role, prepare for a company or practise from a job you found.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/ats-checker"><span class="icon" aria-hidden="true" style="--tone:#e3efc8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H5v18h14V8l-5-5v5h5 M8 14l3 3 5-6"/></svg></span><div><h3>ATS Check</h3><p>Check your résumé against a job posting and see which keywords match.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/jobs"><span class="icon" aria-hidden="true" style="--tone:#e6e1f4"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg></span><div><h3>AI Job Search</h3><p>Search by role and location, or upload your CV to rank jobs by fit.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/enhance-cv"><span class="icon" aria-hidden="true" style="--tone:#f6e2bf"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-9-9 6 0 9-3 9-9Z M19 2v6m-3-3h6"/></svg></span><div><h3>Enhance CV</h3><p>Tailor your existing résumé to a posting and review each suggested edit.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/cover-letter"><span class="icon" aria-hidden="true" style="--tone:#f5dcd5"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg></span><div><h3>Cover Letter</h3><p>Draft a letter from your CV and the job description, then refine each paragraph.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/resume-builder#manual"><span class="icon" aria-hidden="true" style="--tone:#d9e8f1"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H5v18h14V8l-5-5v5h5 M9 14h6m-3-3v6"/></svg></span><div><h3>Résumé builder</h3><p>Start from scratch with a template and build your résumé section by section.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool" href="/jobs/prep"><span class="icon" aria-hidden="true" style="--tone:#d6eadd"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3v4l6-4h5a2 2 0 0 0 2-2Z M8 8h8M8 12h5"/></svg></span><div><h3>Interview prep</h3><p>Practise questions for a role and shape answers around your experience.</p></div><span aria-hidden="true">↗</span></a>
+<a class="tool history-tool" href="/applications">
+  <span class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l2 2h10v12H3z M3 6V4h7l2 2h7v2 M8 14l3 3 5-5"/></svg></span>
+  <div><h3>Applications</h3><p>Reopen saved jobs, résumés and cover letters, and track each application.</p></div>
+  <span class="history-flow" aria-hidden="true">Draft<i></i>Applied<i></i>Interview<i></i>Offer</span>
+  <span aria-hidden="true">↗</span>
+</a>
 </nav></section>
 <section class="search" aria-labelledby="search-title"><h2 class="section-title" id="search-title">Find your next role</h2><form id="quick-search" action="__DEFAULT_JOB_PATH__"><label>Country<select id="search-country">__SEARCH_COUNTRIES__</select></label><label>Job title or keyword<input name="role" required maxlength="100" placeholder="e.g. Product analyst"></label>__CITY_PICKER__<button type="submit">Search jobs →</button></form>
 <div class="markets"><a href="/india">Browse India</a><a href="/germany">Browse Germany</a><a href="/us">Browse United States</a></div></section>
 </main><script>
 const features={
- review:["See what a hiring system reads.","Check how your résumé comes through when an employer scans it. Find the details worth fixing before you send it.","Open ATS Checker","/ats-checker"],
+ review:["See what a hiring system reads.","Check how your résumé comes through when an employer scans it. Find the details worth fixing before you send it.","Open ATS Check","/ats-checker"],
  tailor:["Bring your best work forward.","Choose a posting and highlight the projects and experience that speak to what the team needs.","Open Enhance CV","/enhance-cv"],
  write:["Tell the story behind your résumé.","Start with a job link or description, then shape your experience into a letter that sounds like you.","Open Cover Letter","/cover-letter"]
 };
