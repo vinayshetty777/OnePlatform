@@ -26,18 +26,31 @@ export function marketForCountry(country,scope){
   if(country==="india")return "IN";
   return ({germany:"DE",us:"US",gb:"GB",au:"AU"})[country] || "INTL";
 }
-export function offersForMarket(code){
+// Midnight in Berlin on 27 December is 23:00 UTC on 26 December.
+const christmasStart=Date.parse("2026-12-16T00:00:00+01:00");
+const christmasEnd=Date.parse("2026-12-27T00:00:00+01:00");
+const christmasRates={1:1699,3:1499,6:1300};
+const decemberRates={1:2499,3:2199,6:1900};
+export function euroSchedule(env,now=Date.now()){
+  if(env.EUR_CHRISTMAS_2026!=="1" || now<christmasStart)return null;
+  if(now>=christmasEnd)return {rates:decemberRates};
+  return {rates:christmasRates,reference:decemberRates};
+}
+export function offersForMarket(code,schedule){
   if(!Object.hasOwn(markets,code))return [];
-  const plans=Object.keys(markets[code].rates).map(term=>offer(code,Number(term)));
+  const plans=Object.keys(markets[code].rates).map(term=>offer(code,Number(term),0,schedule));
   if(markets[code].weekly)plans.unshift(offer(code,0,7));
   return plans;
 }
-export function offer(country,months,days=0){
+export function offer(country,months,days=0,schedule){
   const m=Object.hasOwn(markets,country) && markets[country];
   if(days!==0)return days===7 && months===0 && m.weekly
     ? {market:country,months,days,currency:m.currency,amount:m.weekly} : null;
   if(!m || !Number.isInteger(months) || !Object.hasOwn(m.rates,months)) return null;
-  return {market:country,months,currency:m.currency,amount:m.rates[months]*months};
+  const euro=m.currency==="EUR" && schedule;
+  const amount=(euro ? euro.rates : m.rates)[months]*months;
+  return {market:country,months,currency:m.currency,amount,
+    ...(euro?.reference && {christmas:true,standardAmount:euro.reference[months]*months})};
 }
 export function accessEnd(rows){
   let end=0;
@@ -165,7 +178,8 @@ export async function checkout(env,key,o,id,origin,email,userId,method,template,
     SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ? IS NULL OR EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id=? AND erasing IS NULL)`)
     .bind(id,key,o.market,o.months,o.days??0,o.amount,o.currency,Date.now(),paymentMode(env),Number(invoice),processor,userId??null,userId??null).run();
   const row=await db.prepare("SELECT * FROM prepaid_orders WHERE id=? AND account_key=?").bind(id,key).first();
-  if(!row || row.market!==o.market || row.months!==o.months || row.days!==(o.days??0) || row.amount!==o.amount || row.currency!==o.currency || row.payment_mode!==paymentMode(env))throw Error("Invalid checkout attempt");
+  if(!row || row.market!==o.market || row.months!==o.months || row.days!==(o.days??0) || row.currency!==o.currency || row.payment_mode!==paymentMode(env))throw Error("Invalid checkout attempt");
+  if(row.amount!==o.amount)throw new PaymentChoiceError("The price changed. Refresh plans to review the new total.");
   if(row.payment_provider!==processor)throw new PaymentChoiceError("This checkout belongs to another payment option. Refresh plans to check your pass.");
   if(!enabled(env,row.market,origin,row.payment_provider))throw Error("Checkout is unavailable");
   if(row.refunded || row.settled_unpaid)throw new PaymentChoiceError("This checkout has ended. Refresh plans to start another checkout.");

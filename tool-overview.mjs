@@ -1,6 +1,6 @@
 import {launchCountry,pauseMessageFor,markets,offersForMarket,purchaseMarket,paymentsPaused} from "./prepaid.mjs";
 import {countryNames} from "./countries.mjs";
-import {priceCard} from "./pricing-card.mjs";
+import {priceCard,pricingNote} from "./pricing-card.mjs";
 import {cvUpload} from "./cv-upload.mjs";
 import {POSTING_LIMIT} from "./posting-context.mjs";
 
@@ -74,11 +74,11 @@ function radioGroup(label,id,values,selected){
   ).join("")}</fieldset>`;
 }
 
-export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,scope,paidScope}={}){
+export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,scope,paidScope,euroSchedule}={}){
   const policy={LAUNCH_COUNTRIES:scope,PAID_COUNTRIES:paidScope,INDIA_PAYMENTS_PAUSED:indiaPaused?"1":"0"};
   const market=country?purchaseMarket(country,policy):"INTL";
   const paused=paymentsPaused(policy,market);
-  const listing=paused?[]:offersForMarket(market);
+  const listing=paused?[]:offersForMarket(market,euroSchedule);
   const name=countryNames[country] || markets.INTL.name;
   const selector=signedIn
     ? `<p>Pricing for <strong>${name}</strong></p>`
@@ -94,11 +94,11 @@ export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,
     }).join("")}</div>`;
   }
   return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all Pro tools</h2>
-    <p>Enhance CV, Cover Letter, Write a résumé from scratch, Job Search and Interview prep are included. ${listing.some(plan=>plan.months>1)?"Savings are compared with buying one-month passes for the same period.":""}</p></div>
+    <p>Enhance CV, Cover Letter, Write a résumé from scratch, Job Search and Interview prep are included. ${pricingNote(listing)}</p></div>
     ${selector}</div>${cards}</section>`;
 }
 
-export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,scope,paidScope}){
+export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,scope,paidScope,euroSchedule}){
   const tool=tools[path];
   const freePreview=path==="/enhance-cv" && signedIn;
   const preview=freePreview?`<section class="free-preview-form"><h1>Preview one tailored résumé</h1>
@@ -155,5 +155,5 @@ export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,
     <div><p>${explanation}</p>
       <ul>${links.map(([href,label])=>`<li><a href="${href}">${label}<span aria-hidden="true"> →</span></a></li>`).join("")}</ul>
     </div></section>`;
-  return `<section class="tool-guide" data-tone="${tool.tone}">${freePreview?`<div class="free-preview-layout">${preview}${hero}</div>`:hero}${renderPricing(country,{signedIn,locale,design,indiaPaused,scope,paidScope})}${takeaway}</section>`;
+  return `<section class="tool-guide" data-tone="${tool.tone}">${freePreview?`<div class="free-preview-layout">${preview}${hero}</div>`:hero}${renderPricing(country,{signedIn,locale,design,indiaPaused,scope,paidScope,euroSchedule})}${takeaway}</section>`;
 }

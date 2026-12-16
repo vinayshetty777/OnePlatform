@@ -28,6 +28,7 @@ if(process.env.ATS_TENANT_CREDENTIALS){
 }
 const env = {
   ATS_TENANT_CREDENTIALS:localAtsTokens,
+  EUR_CHRISTMAS_2026:process.env.EUR_CHRISTMAS_2026 ?? "1",
   INDIA_PAYMENTS_PAUSED:process.env.INDIA_PAYMENTS_PAUSED ?? "1",
   JOB_SOURCES_LOCAL_EXPANSION:"1",
   // Local pay-as-you-go defaults. Explicit environment ceilings below still win.

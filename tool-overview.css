@@ -58,6 +58,13 @@
 .guide-saving{display:inline-flex;align-items:center;background:#e4f2d5;color:#204931;border-radius:2rem;padding:4px 9px;font:700 .77rem/1.25 "Segoe UI",sans-serif;white-space:nowrap}
 .guide-plan .guide-reference{margin:20px 0 3px;color:var(--card-muted);font-size:.8rem}
 .guide-reference s{text-decoration-thickness:1.5px}
+.guide-christmas{display:inline-flex;align-items:center;gap:.38em;border-radius:20px;padding:5px 10px;color:#fff;background:#191919;font:650 .76rem/1.3 Inter,system-ui,sans-serif;white-space:nowrap}
+.guide-christmas span{font-size:1.12em}
+.guide-plan:last-child .guide-christmas{background:#fff;color:#161616}
+.guide-prices:has(.guide-christmas) .guide-term{flex-direction:column;align-items:flex-start;gap:8px}
+.guide-prices:has(.guide-christmas) .guide-reference{margin-top:12px}
+.guide-plan:has(.guide-christmas) .guide-reference s{font-size:.98rem;font-weight:600;white-space:nowrap;color:var(--card-ink)}
+@media(min-width:480px){.guide-prices:has(.guide-christmas) .guide-term{min-height:3.85rem;justify-content:flex-start}}
 .guide-plan .guide-rate{display:flex;gap:.38rem;align-items:baseline;flex-wrap:wrap;margin:0;color:var(--card-muted);font-size:.87rem}
 .guide-rate strong{color:var(--card-ink);font:500 clamp(2.35rem,3.8vw,3.2rem)/1.12 Georgia,serif;letter-spacing:-.055em;white-space:nowrap}
 .guide-payment{border-top:1px dashed var(--card-rule);margin:18px 0 20px;padding-top:12px;color:var(--card-muted)}

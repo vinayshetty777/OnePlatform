@@ -1616,3 +1616,62 @@ test("explicit wording retries only the rejected lines and never uses a job requ
   assert.equal(reviews.length,4);
   assert.ok(reviews.every(review=>!Object.hasOwn(review,"job") && review.units.every(line=>!line.context)));
 });
+
+test("Christmas prices and the 27 December changeover use Berlin time for EUR sales only",async t=>{
+  const now=t.mock.method(Date,"now",()=>Date.parse("2026-12-15T22:59:59Z"));
+  const stripe=t.mock.method(globalThis,"fetch",async()=>Response.json({id:"cs_"+randomUUID(),url:"https://checkout.stripe.com/example",livemode:false}));
+  for(const country of ["germany","fr"]){
+    const {db,request,env}=setup(country);
+    env.EUR_CHRISTMAS_2026="1";
+    env.STRIPE_AUTOMATIC_TAX="1";
+    const plans=async()=> (await (await request("/api/offers")).json()).offers;
+    const pay=(plan,id=randomUUID())=>request("/api/checkout",{market:plan.market,months:plan.months,days:plan.days,expectedAmount:plan.amount,id});
+    const clock=time=>now.mock.mockImplementation(()=>Date.parse(time));
+    clock("2026-12-15T22:59:59Z");
+    const old=await plans();
+    assert.deepEqual(old.map(p=>p.amount),[299,1999,5097,8994]);
+    clock("2026-12-15T23:00:00Z");
+    assert.equal((await pay(old[1])).status,409);
+    const sale=await plans();
+    assert.deepEqual(sale.map(p=>p.amount),[299,1699,4497,7800]);
+    assert.deepEqual(sale.slice(1).map(p=>p.standardAmount),[2499,6597,11400]);
+    assert.ok(!sale[0].christmas && sale.slice(1).every(p=>p.christmas));
+    clock("2026-12-26T22:59:59.999Z");
+    assert.deepEqual(await plans(),sale);
+    const attempt=randomUUID();
+    async function check(plan,id){
+      assert.equal((await pay(plan,id)).status,200);
+      const body=stripe.mock.calls.at(-1).arguments[1].body;
+      assert.equal(body.get("line_items[0][price_data][unit_amount]"),String(plan.amount));
+      assert.equal(body.get("line_items[0][price_data][currency]"),"eur");
+      assert.equal(body.get("allow_promotion_codes"),"true");
+      assert.equal(body.get("line_items[0][price_data][tax_behavior]"),"inclusive");
+    }
+    for(const plan of sale)await check(plan,plan.months===1?attempt:undefined);
+    clock("2026-12-26T23:00:00Z");
+    const standard=await plans();
+    assert.deepEqual(standard.map(p=>p.amount),[299,2499,6597,11400]);
+    assert.ok(standard.every(p=>!p.christmas && !p.standardAmount));
+    const calls=stripe.mock.callCount();
+    for(const plan of sale.slice(1)){
+      const stale=await pay(plan);
+      assert.equal(stale.status,409);
+      assert.match((await stale.json()).error,/price changed/);
+    }
+    assert.equal((await pay(standard[1],attempt)).status,409);
+    assert.equal(stripe.mock.callCount(),calls);
+    assert.equal(db.prepare("SELECT amount FROM prepaid_orders WHERE id=?").get(attempt).amount,1699);
+    for(const plan of standard)await check(plan);
+    db.close();
+  }
+  for(const country of ["us","india","gb","au"]){
+    const {db,env,request}=setup(country);
+    const regular=(await (await request("/api/offers")).json()).offers;
+    env.EUR_CHRISTMAS_2026="1";
+    for(const date of ["2026-12-20","2026-12-27"]){
+      now.mock.mockImplementation(()=>Date.parse(date));
+      assert.deepEqual((await (await request("/api/offers")).json()).offers,regular);
+    }
+    db.close();
+  }
+});

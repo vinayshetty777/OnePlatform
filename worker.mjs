@@ -529,9 +529,9 @@ function displayLocale(req) {
   }
 }
 
-function entryPage(next,country,locale,indiaPaused,scope,paidScope) {
+function entryPage(next,country,locale,indiaPaused,scope,paidScope,euroSchedule) {
   const query = next ? "?" + new URLSearchParams({next}) : "";
-  return publicPricingPage(LANDING_PAGE.replaceAll("__AUTH_QUERY__", () => escapeHtml(query)).replace("__REGIONAL_PRICING__",()=>renderPricing(country,{locale,indiaPaused,scope,paidScope})));
+  return publicPricingPage(LANDING_PAGE.replaceAll("__AUTH_QUERY__", () => escapeHtml(query)).replace("__REGIONAL_PRICING__",()=>renderPricing(country,{locale,indiaPaused,scope,paidScope,euroSchedule})));
 }
 
 async function meteredJson(env,service,url,options){
@@ -2103,7 +2103,7 @@ async function prepaidCheckout(req,env,user,url,market,billingCountry){
   let input;
   try{input=JSON.parse(body);}catch{return json({error:"Invalid plan."},400);}
   if(!market || input?.market!==market)return json({error:"This plan is unavailable for your profile country. Refresh plans to see your current pricing."},409);
-  const o=Prepaid.offer(market,input?.months,input?.days);
+  const o=Prepaid.offer(market,input?.months,input?.days,Prepaid.euroSchedule(env));
   if(!o || !validAttempt(input.id))return json({error:"Choose a listed plan."},400);
   if(input.expectedAmount!==undefined && input.expectedAmount!==o.amount)return json({error:"The price changed. Refresh plans to review the new total."},409);
   if(!Prepaid.enabled(env,o.market,url.origin))return json({error:"Checkout is unavailable in this market."},503);
@@ -4351,7 +4351,7 @@ export default {
           return html(!pro && countryPage?workspace.replace("<body>",'<body data-cv-teaser="1">'):workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
         }
         const design=tool==="/resume-builder"?selectedDesign(url.searchParams.get("template")):undefined;
-        const intro=renderOverview(tool,{scope:env.LAUNCH_COUNTRIES,paidScope:env.PAID_COUNTRIES,indiaPaused:Prepaid.paymentsPaused(env,"IN"),country:account?account.country:previewCountry(req),signedIn:Boolean(account),locale:displayLocale(req),design});
+        const intro=renderOverview(tool,{euroSchedule:Prepaid.euroSchedule(env),scope:env.LAUNCH_COUNTRIES,paidScope:env.PAID_COUNTRIES,indiaPaused:Prepaid.paymentsPaused(env,"IN"),country:account?account.country:previewCountry(req),signedIn:Boolean(account),locale:displayLocale(req),design});
         let page=TOOL_OVERVIEW_PAGE.replace("__TOOL_NAME__",overviewTitle(tool)).replace("__TOOL_OVERVIEW__",()=>intro);
         if(!account){
           const target=new URLSearchParams({next:safeSearchPath(path+url.search,url.origin)||tool});
@@ -4428,7 +4428,7 @@ export default {
         const pass=until>Date.now()?'<p class="pass-status">Pro pass ends '+new Intl.DateTimeFormat("en",{dateStyle:"long",timeZone:"UTC"}).format(until)+' (UTC)'+(!market || Prepaid.paymentsPaused(env,market)?' · Extensions paused':' · <a href="/plans?extend=1">Extend pass</a>')+'</p>':"";
         return html(HOME_PAGE.replace("__PASS_STATUS__",pass).replace("__SEARCH_COUNTRIES__",()=>options).replaceAll("__DEFAULT_JOB_PATH__","/"+account.country));
       }
-      if (req.method === "GET" && path === "/") return account ? navigation(url,"/home") : entryPage(next,previewCountry(req),displayLocale(req),Prepaid.paymentsPaused(env,"IN"),env.LAUNCH_COUNTRIES,env.PAID_COUNTRIES);
+      if (req.method === "GET" && path === "/") return account ? navigation(url,"/home") : entryPage(next,previewCountry(req),displayLocale(req),Prepaid.paymentsPaused(env,"IN"),env.LAUNCH_COUNTRIES,env.PAID_COUNTRIES,Prepaid.euroSchedule(env));
       if (req.method === "GET" && ["/login","/register"].includes(path)) {
         return account ? navigation(url,next||"/home") :
           emailPage(req,env,path.slice(1),next);
@@ -4487,7 +4487,7 @@ export default {
         const until=await Prepaid.paidThrough(env,key);
         const active=(await planFor(req,env,user,until)).plan==="pro";
         const pauseMessage=!market?"New purchases are unavailable for your billing country. Existing passes remain valid.":Prepaid.paymentsPaused(env,market)?Prepaid.pauseMessageFor(market):null;
-        const offers=pauseMessage || (active && !(url.searchParams.has("extend") && until>Date.now()))?[]:Prepaid.offersForMarket(market).map(o=>({...o,available}));
+        const offers=pauseMessage || (active && !(url.searchParams.has("extend") && until>Date.now()))?[]:Prepaid.offersForMarket(market,Prepaid.euroSchedule(env)).map(o=>({...o,available}));
         const indiaCheckout=Prepaid.indiaCheckout(env,market,url.origin);
         const upiAvailable=available && !id && offers.length>0 && !indiaCheckout && await Prepaid.indiaUpiAvailable(env,market);
         return json({offers,pauseMessage,receipt,paymentStatus,market,countryName:countryNames[account.country],upiAvailable,indiaCheckout,active,until});

@@ -25,7 +25,7 @@
   }],
   "vars": {
     "PUBLIC_LAUNCH":"open",
-    "STRIPE_INVOICE_PDFS":"1","STRIPE_MODE":"live","INDIA_PAYMENTS_PAUSED":"1","LAUNCH_COUNTRIES":"ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr gb ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us au india",
+    "STRIPE_INVOICE_PDFS":"1","STRIPE_MODE":"live","EUR_CHRISTMAS_2026":"1","INDIA_PAYMENTS_PAUSED":"1","LAUNCH_COUNTRIES":"ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr gb ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us au india",
     "PAID_COUNTRIES":"ad al am at ax az ba be bg by ch cy cz dk ee es fi fo fr ge germany gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sj sk sm tr ua va xk us","STRIPE_LIVE_ORIGIN":"https://app.oneplatformcareers.com",
     "STRIPE_INDIA_UPI_CONFIGURATION":"pmc_1Ukl4SCSyB6zPH9H5sdxmvBv",
     "STRIPE_AUTOMATIC_TAX":"1","STRIPE_PRODUCT_TAX_CODE":"txcd_10103000","DE_KLEINUNTERNEHMER":"1",

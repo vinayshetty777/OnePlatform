@@ -22,7 +22,7 @@ a{color:#175443}#offers article.selected{outline:2px solid #277758;outline-offse
 <button type="button" class="guide-action" id="check-again" hidden>Check again</button>
 <p id="invoice" hidden></p>
 <p id="return-links" hidden><a href="/home">Open your workspace</a> <a id="retry-payment" href="/plans" hidden>Return to plans</a></p>
-<section id="pricing" hidden><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically.</p><p id="savings-copy" hidden>Savings are compared with buying one-month passes for the same period.</p>
+<section id="pricing" hidden><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically.</p><p id="savings-copy" hidden></p>
 <p><strong id="market"></strong></p>
 <p id="promo-info" hidden><strong>Have a promo code?</strong> Choose a pass, then select <strong>Add promotion code</strong> at checkout. Enter your code and select <strong>Apply</strong> to see your new total before paying.</p>
 <p id="upi-info" hidden><strong>Pay by UPI or card.</strong> On your phone, approve the payment in PhonePe or another UPI app. On desktop, scan the QR code with your UPI app.</p>
@@ -32,7 +32,7 @@ a{color:#175443}#offers article.selected{outline:2px solid #277758;outline-offse
 </section></main>
 <script type="module">
 import {notifyPurchase} from "/cv-assets/pricing-access.js";
-import {priceCard,formatMarketMoney,passTerm} from "/cv-assets/pricing-card.mjs";
+import {priceCard,formatMarketMoney,passTerm,pricingNote} from "/cv-assets/pricing-card.mjs";
 const market=document.querySelector("#market"),status=document.querySelector("#status"),offers=document.querySelector("#offers");
 const arg=new URLSearchParams(location.search).get("order");
 const recheck=document.querySelector("#check-again");
@@ -105,7 +105,9 @@ async function load(){
  if(new URLSearchParams(location.search).has("cancelled"))status.textContent="Checkout was cancelled. You can choose a plan again.";
  document.querySelector("#pricing").hidden=false;
  document.querySelector("#tax-copy").textContent=data.market==="US"?"Prices shown are plus applicable sales tax.":"Displayed prices include any applicable tax.";
- document.querySelector("#savings-copy").hidden=!data.offers.some(p=>p.months>1);
+ const note=document.querySelector("#savings-copy");
+ note.textContent=pricingNote(data.offers);
+ note.hidden=!note.textContent;
  if(data.active && extend)status.textContent="Your current pass ends "+new Date(data.until).toLocaleDateString(undefined,{dateStyle:"long"})+". This purchase extends your remaining time.";
  const selection=new URLSearchParams(location.search);
  const requested=data.offers.find(p=>p.market===selection.get("market") &&

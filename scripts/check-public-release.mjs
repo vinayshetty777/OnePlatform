@@ -51,10 +51,15 @@ for(const path of ["/plans","/profile"]){
   assert.equal(new URL(r.headers.get("location"),application).pathname,"/login");
 }
 console.log("Account, verification, recovery and signed-out data checks passed.");
-for(const [country,prices] of [["germany",["2.99","19.99","50.97","89.94"]],["india",[]],["fr",["2.99","19.99"]],["gb",[]],["au",[]],["nl",["2.99","19.99"]],["us",["19.99"]]]){
+const now=Date.now();
+const christmas=now>=Date.parse("2026-12-16T00:00:00+01:00") && now<Date.parse("2026-12-27T00:00:00+01:00");
+const euro=christmas ? ["2.99","16.99","44.97","78.00"] : now>=Date.parse("2026-12-27T00:00:00+01:00")
+  ? ["2.99","24.99","65.97","114.00"] : ["2.99","19.99","50.97","89.94"];
+for(const [country,prices] of [["germany",euro],["india",[]],["fr",euro],["gb",[]],["au",[]],["nl",euro],["us",["19.99"]]]){
   const res=await check(root,"/",303,{method:"POST",headers:{Origin:root},body:new URLSearchParams({country})});
   const price=res.headers.get("set-cookie").split(";")[0];
   const html=await (await check(root,"/",200,{headers:{cookie:price,"Accept-Language":"en-US"}})).text();
+  assert.equal(html.includes("Christmas offer"),christmas && prices===euro,country+" offer visibility");
   if(!prices.length){
     assert.match(html,country==="india"?/temporarily paused in India/:/temporarily paused for this billing country/);
     assert.ok(!html.includes("/plans?market="),country+" checkout link still present");

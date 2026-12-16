@@ -2,6 +2,8 @@
 
 A signed-in Free account receives three lifetime ATS score checks. A successful score consumes one check. Invalid uploads and retries of a completed request consume no additional checks. Job search, the detailed ATS workspace, generating an ATS-friendly resume, document builders, project tools and interview preparation require active Pro access. Profile, account data export and billing remain available.
 
+The EUR schedule applies to new checkouts and extensions when `EUR_CHRISTMAS_2026=1`. The Christmas offer runs from 16 through 26 December 2026 in Berlin. At 00:00 on 27 December the new standard prices take effect automatically. Crossed-out prices are labelled with their future start date. Keep the setting enabled after the offer until the new rates become the base catalog. With the setting disabled the previous EUR catalog applies. Already created Stripe sessions keep their original totals.
+
 | Billing country | Term | Monthly equivalent | One payment |
 | --- | ---: | ---: | ---: |
 | India | 1 week | — | INR 169 |
@@ -9,11 +11,14 @@ A signed-in Free account receives three lifetime ATS score checks. A successful 
 | India | 3 months | INR 379 | INR 1,137 |
 | India | 6 months | INR 349 | INR 2,094 |
 | Germany and other EUR markets | 1 week | — | EUR 2.99 |
-| Germany and other EUR markets | 1 month | EUR 19.99 | EUR 19.99 |
-| Germany and other EUR markets | 3 months | EUR 16.99 | EUR 50.97 |
-| Germany and other EUR markets | 6 months | EUR 14.99 | EUR 89.94 |
+| EUR Christmas offer | 1 month | EUR 16.99 | EUR 16.99 |
+| EUR Christmas offer | 3 months | EUR 14.99 | EUR 44.97 |
+| EUR Christmas offer | 6 months | EUR 13.00 | EUR 78.00 |
+| EUR from 27 December | 1 month | EUR 24.99 | EUR 24.99 |
+| EUR from 27 December | 3 months | EUR 21.99 | EUR 65.97 |
+| EUR from 27 December | 6 months | EUR 19.00 | EUR 114.00 |
 
-EUR passes and extensions accept [Stripe promotion codes](https://docs.stripe.com/payments/checkout/discounts?ui=full-page) in hosted Checkout. Create a coupon and a customer-facing promotion code in the appropriate Stripe account and mode. Use a percentage or an EUR fixed discount. The passes use inline product data, so avoid restrictions tied to a separate Stripe product ID. Set redemption limits and expiry in Stripe. No discount is created by the app. A fully discounted pass still requires a verified completed session. The order retains its original price and the receipt uses the final total.
+EUR passes and extensions accept [Stripe promotion codes](https://docs.stripe.com/payments/checkout/discounts?ui=full-page) in hosted Checkout. Create a coupon and a customer-facing promotion code in the appropriate Stripe account and mode. Use a percentage or an EUR fixed discount. The passes use inline product data, so avoid restrictions tied to a separate Stripe product ID. Set redemption limits and expiry in Stripe. The Christmas rate is the Stripe line item price. Existing promotion codes can still apply to that price. A fully discounted pass still requires a verified completed session. The order retains its original price and the receipt uses the final total.
 
 Weekly passes add seven full days in UTC. Monthly passes add calendar months. An active pass extends from its existing expiry. Both the order and finance databases store the original term and amount. Apply `drizzle/0036_weekly_pass.sql` and `finance-migrations/0003_weekly_pass.sql` before releasing this catalog.
 

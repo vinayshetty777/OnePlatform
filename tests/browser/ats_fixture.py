@@ -13,12 +13,16 @@ from common import PROJECT
 
 
 @contextmanager
-def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False, india_upi=False, india_paused=False, razorpay=False):
+def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, capture_mail=False, hosted_confirmation=False, india_upi=False, india_paused=False, razorpay=False, christmas=False):
     server = """
         import {createServer} from 'node:http';
         import {localAccounts} from './local-accounts.mjs';
         import worker from './dist/server/index.js';
         const env = localAccounts();
+        if(process.argv.includes("christmas")){
+          env.EUR_CHRISTMAS_2026="1";
+          Date.now=()=>Date.parse("2026-12-16T00:01:00+01:00");
+        }
         if(process.argv.includes("india-paused")) env.INDIA_PAYMENTS_PAUSED="1";
         if(process.env.TEST_MOCK_INTERVIEW_CHAT==="1" && !process.argv.includes("live-openai")){
           env.OPENAI_API_KEY="fixture";
@@ -216,7 +220,7 @@ def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, captur
         server.listen(0, '127.0.0.1', () => console.log(server.address().port));
     """
     with tempfile.TemporaryDirectory() as tmp:
-        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["free-job-sources"] if free_job_sources else []), *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else []), *(["india-upi"] if india_upi else []), *(["india-paused"] if india_paused else []), *(["razorpay"] if razorpay else [])], cwd=PROJECT,
+        proc = subprocess.Popen(["node", "--input-type=module", "-e", server, *(["free-job-sources"] if free_job_sources else []), *(["hosted-confirmation"] if hosted_confirmation else []), *(["live-openai"] if live_openai else []), *(["mail-sink"] if mail_sink else []), *(["capture-mail"] if capture_mail else []), *(["christmas"] if christmas else []), *(["india-upi"] if india_upi else []), *(["india-paused"] if india_paused else []), *(["razorpay"] if razorpay else [])], cwd=PROJECT,
                                 env={**os.environ, "LOCALAPPDATA": tmp}, stdout=subprocess.PIPE, text=True)
         try:
             url = "http://127.0.0.1:" + str(int(proc.stdout.readline()))
