@@ -1,5 +1,11 @@
 export const proseInstruction = "Write generated prose without em dashes. Use a comma, parentheses or a new sentence, in the requested language. Keep verbatim evidence fields and link destinations exact.";
 
+// A learning goal is not evidence that a tool was used. Keep names like
+// "machine learning" and "Learning Management System" valid.
+export function atsLearningGoal(text){
+  return /\b(?:(?:willing|keen|eager|ready|open|looking|want|hope|plan|would like) to (?:learn|explore|gain experience|develop skills|work with)|(?:interested in|interest in|areas of interest|aspiring to|currently learning|planning to learn|open to learning|looking forward to learning|willingness to learn)|(?:bereit|motiviert|bestrebt),? .{0,55}zu (?:er)?lernen|interesse an|möchte .{0,55}lernen|souhaite apprendre|désireux d['’]apprendre|ganas de aprender|dispuesto a aprender|wil .{0,55}leren)\b/iu.test(text);
+}
+
 // Apply only to authored text. Source excerpts, document IDs and links are data.
 export function generatedText(text) {
   if (typeof text !== "string" || !/\u2014|&(?:mdash|#8212|#x2014);/i.test(text)) return text;

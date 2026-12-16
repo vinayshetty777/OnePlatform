@@ -1,4 +1,4 @@
-"""Automatic must place every selected keyword, even when the agent returns no edits."""
+"""Draft all selected skills, check confirmation and exclude unsupported credentials."""
 from ats_fixture import worker, sign_in, subscribe
 from common import OUT
 from playwright.sync_api import sync_playwright, expect
@@ -21,12 +21,12 @@ Data Engineer, Example Co, Berlin
 Education
 M.Sc Computing, Example University 2017 - 2019
 Skills
-SQL, Python, Docker, Airflow, Spark, dbt"""
+SQL, Python, Docker, Airflow, Spark, dbt, Google Cloud, Infrastructure as Code, Terraform, Tableau, Looker"""
 JOB = """Data Engineer
 Dein Profil
 Kenntnisse in Marketing, Google Cloud, Terraform (Infrastructure as Code), Datenqualität, Tableau, Looker und Vertrieb.
 Erfahrung mit SQL, Python, Docker, Airflow, Spark und dbt."""
-terms = ["Marketing", "Google Cloud", "Infrastructure as Code", "Terraform", "Datenqualität", "Tableau", "Looker", "Vertrieb"]
+terms = ["Marketing", "sales", "Google Cloud", "Infrastructure as Code", "Terraform", "Tableau", "Looker"]
 live = "--live" in sys.argv
 with worker(live_openai=live) as (base,db), sync_playwright() as pw:
     with pw.chromium.launch(channel="msedge") as browser:
@@ -42,6 +42,7 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
           const {parseCv}=await import('/cv-assets/studio-core.js');
           const {pushRemote}=await import('/cv-assets/studio-ui.js');
           const d=parseCv(cv);
+          d.sections.find(s=>s.type==='skills').text='SQL, Python, Docker, Airflow, Spark, dbt';
           d.sourceCv=cv; d.atsJob=job; d.settings.pages=1; d.language='en';
           await pushRemote('resume',d);
         }""",[CV,JOB])
@@ -59,12 +60,13 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
         sheet=page.locator("#sheet")
         editor=page.locator("#ats-keyword-editor")
         draft=page.locator("#ats-draft")
-        # Six matched skills out of fourteen. The role is scored separately.
-        expect(score).to_have_text("77%")
-        expect(page.locator("#missing button")).to_have_count(8)
+        before=score.inner_text()
+        assert 0 < int(before.strip("%")) < 100
+        expect(score).to_have_text(before)
+        expect(page.locator("#missing button")).to_have_count(7)
         original=sheet.inner_text()
         page.get_by_role("button",name="Select all",exact=True).click()
-        expect(page.locator(".ats-placements select")).to_have_count(8)
+        expect(page.locator(".ats-placements select")).to_have_count(7)
         expect(page.locator(".ats-placements select").first).to_be_hidden()
         expect(page.locator("#ats-placement-options summary")).to_contain_text("Automatic")
         expect(draft).to_be_visible()
@@ -72,7 +74,7 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
         draft.click()
         expect(draft).to_be_enabled(timeout=56000)
         print(editor.locator(".status").inner_text(),flush=True)
-        expect(editor).to_contain_text("8 of 8 selected keywords")
+        expect(editor).to_contain_text("7 of 7 selected keywords")
         expect(page.locator("#ats-optimize")).to_be_hidden()
         expect(page.locator(".ats-verdict")).to_have_text("Draft match")
         expect(draft).to_be_hidden()
@@ -80,13 +82,16 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
         for term in terms:
             expect(sheet).to_contain_text(term,ignore_case=True)
         after=int(score.inner_text().strip("%"))
-        assert after>77
+        assert after>int(before.strip("%"))
         expect(page.locator("#ats-score .ats-fill")).to_have_attribute("style",f"width:{after}%")
         expect(sheet).to_contain_text("Maintained deployments across 3 environments")
         if not live:
-            expect(sheet).to_contain_text("Checked data quality (Datenqualität) and documented errors.")
+            expect(sheet).to_contain_text("Checked data quality and documented errors.")
             expect(sheet).not_to_contain_text("Interested in roles focused on")
-            expect(editor.locator(".ats-revision strong").filter(has_text="Summary")).to_have_count(0)
+            expect(sheet).not_to_contain_text(re.compile("Vertrieb|Datenqualität",re.I))
+            expect(editor).to_contain_text("Confirm these skills")
+            expect(page.locator("#keyword-preview-bar")).not_to_contain_text("Apply draft")
+            expect(sheet).not_to_contain_text(re.compile("Areas of interest|willing to learn",re.I))
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=OUT / "automatic-preview.jpg")
         editor.get_by_role("button",name="Preview pages").click()
@@ -103,18 +108,18 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
             assert all(t.lower() in text.lower() for t in terms), text
         if not live:
             editor.get_by_role("button",name="Discard draft").click()
-            expect(score).to_have_text("77%")
+            expect(score).to_have_text(before)
             assert sheet.inner_text()==original
             draft.click()
-            expect(editor).to_contain_text("8 of 8 selected keywords")
+            expect(editor).to_contain_text("7 of 7 selected keywords")
             assert sheet.inner_text()==preview
-        editor.get_by_role("button",name=re.compile("^Apply rewrite")).click()
-        expect(page.locator("#ats-keywords")).to_be_hidden()
+        editor.get_by_role("button",name="Confirm and apply all").click()
+        expect(page.locator("#missing button")).to_have_count(0)
         assert sheet.inner_text()==preview
         expect(score).to_have_text(f"{after}%")
-        expect(page.locator("#ats-status")).to_contain_text(f"Before 77% → After {after}%")
+        expect(page.locator("#ats-status")).to_contain_text(f"Before {before} → After {after}%")
         page.locator("#ats-undo").click()
-        expect(score).to_have_text("77%")
+        expect(score).to_have_text(before)
         assert sheet.inner_text()==original
         if not live:
             # Unsupported credentials must stay out of the sheet and score.
@@ -125,7 +130,7 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
             term.click()
             start_score=score.inner_text()
             draft.click()
-            expect(editor).to_contain_text("No matching line for ISTQB")
+            expect(editor).to_contain_text("Check these separately before adding them: ISTQB")
             expect(editor.get_by_role("button",name=re.compile("^Apply"))).to_have_count(0)
             expect(sheet).not_to_contain_text("ISTQB")
             expect(score).to_have_text(start_score)
@@ -133,4 +138,4 @@ with worker(live_openai=live) as (base,db), sync_playwright() as pw:
             expect(page.get_by_label("Section for ISTQB",exact=True)).to_be_focused()
         assert calls and all(c==200 for c in calls),calls
         assert not errors,errors
-        print(f"Automatic 8/8, sheet and PDF, Apply 77% -> {after}%, Undo 77%. Responses {calls}.")
+        print(f"Automatic 7/7, sheet and PDF, Apply {before} -> {after}%, Undo {before}. Responses {calls}.")

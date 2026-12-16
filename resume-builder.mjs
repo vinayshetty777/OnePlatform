@@ -12,8 +12,8 @@ import {downloadDocumentPdf,requireProExport} from "/cv-assets/document-download
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
   SECTION_TYPES, RESUME_TEMPLATES, RESUME_FONTS, COMPETENCY_FORMATS, emptyResume, migrateResume, newItem, newSection, sectionHeadingKey, importLines, detectDomain, documentJobTitle,
-  renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, rankKeywordLines, decodeCvEntities,
-  CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, keywordCoverage, originalCase, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, restoreSelectedAtsTerms, placeAutomaticKeywords, assignedKeywordLines, expandAtsTerm, planAtsTarget, atsTargetDistance, rememberAtsWording, atsMissingEvidence, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
+  renderResumeHtml, resumeChecks, resumeText, localSummary, improveBullet, plainResumeForDownload, buildResume, rankKeywordLines, keywordRetryCandidates, decodeCvEntities,
+  CAP_LEVELS, detailResume, compactResume, recordLengthChanges, restoreLengthChanges, FORMAT_TEMPLATES, parseCv, keywordCoverage, originalCase, atsReport, displayedAtsReport, isAgentTuned, markAgentTuned, atsFixes, restoreSelectedAtsTerms, proposeAtsSkills, proposableAtsTerm, atsPhraseLabels, assignedKeywordLines, expandAtsTerm, planAtsTarget, atsTargetDistance, rememberAtsWording, atsMissingEvidence, atsManualSuggestions, retargetResume, bulletsMissingNumbers, addResult, resumeDocx,
 } from "/cv-assets/studio-core.js";
 import {showPortraitThumbnail,editorNavigation,applicationProject,fromJobSearch,loadDocument, createSaver, makeReorderable, moveInList, fitToPages, applyPrintSize, extractCvDocument} from "/cv-assets/studio-ui.js";
 
@@ -1282,7 +1282,7 @@ function renderAtsKeywords(report,job){
   const mode=h("span");
   const placementOptions=h("details",{id:"ats-placement-options"},
     h("summary",{},count,mode),
-    h("p",{class:"hint"},"Automatic uses matching lines first. You can choose a section for each keyword."),
+    h("p",{class:"hint"},"Automatic rewrites matching lines and proposes the other skills for your review. Choose a section to place a term yourself."),
     placements);
   function updatePlacement(){
     const manual=[...selected.values()].filter(Boolean).length;
@@ -1382,7 +1382,7 @@ async function openAtsKeywords(placements,job,report){
   editor.replaceChildren(card);
   const stillCurrent=()=>card.isConnected && project===activeProject && job===jobText() &&
     cv===sourceCv() && snapshot===revision();
-  const language=resume.language || resume.sourceLanguage;
+  const language=resume.language || resume.sourceLanguage || detectLanguage(resumeText(resume)) || "en";
   const label=term=>originalCase(term,job);
   const stale=()=>{
     discardKeywordDraft();
@@ -1409,11 +1409,8 @@ async function openAtsKeywords(placements,job,report){
     return true;
   }
 
-  function showPreview(){
+  function showPreview(matched=next,proposed=[]){
     // Show exact placements and keep anything we cannot substantiate out of the draft.
-    const found=covered(next);
-    const proposed=placeAutomaticKeywords(next,job,automatic.filter(term=>!found.has(term)));
-    next=proposed.doc;
     const before=measuredMatch(resume).score;
     const placed=covered(next);
     const unresolved=selected.filter(term=>!placed.has(term));
@@ -1426,14 +1423,15 @@ async function openAtsKeywords(placements,job,report){
       row?.scrollIntoView({block:"nearest"});
     };
     const pending=unresolved.length ? h("p",{class:"hint"},
-      "No matching line for "+unresolved.map(label).join(", ")+". Only add these if accurate. ",
+      placed.size ? "Added "+selected.filter(term=>placed.has(term)).map(label).join(", ")+". " : "",
+      "Check these separately before adding them: "+unresolved.map(label).join(", ")+". ",
       button("Review placement",adjust,"ats-link")) : "";
     if(!placed.size){
-      status.textContent="Your résumé is unchanged.";
+      status.textContent="Choose a section for skills you’ve used.";
       content.replaceChildren(pending);
       return;
     }
-    const preview={doc:next,stillCurrent};
+    const preview={doc:next,stillCurrent,proposed};
     keywordPreview=preview;
     renderPreview();
     preview.report=displayedAtsReport(next,job,{sourceCv:cv,measuredPages:preview.fit.pages});
@@ -1452,17 +1450,25 @@ async function openAtsKeywords(placements,job,report){
       $("ats-status").scrollIntoView({block:"nearest"});
     };
     status.replaceChildren(h("strong",{},before+"% → "+score+"%"),h("span",{},included.length+" of "+selected.length+" selected keywords"+reviewMode(reviewer)));
-    const review=proposed.skills.length ? h("p",{class:"hint"},"Check these skills before applying — "+proposed.skills.join(", ")+".") : "";
+    const review=proposed.length ? h("p",{class:"hint"},
+      h("strong",{},"Confirm these skills before applying. "),
+      proposed.map(label).join(", ")+". These are suggestions from the posting. Deselect any you haven’t used.")
+      : h("p",{class:"hint"},"Apply only if these edits accurately describe your work and skills.");
     const actions=h("div",{class:"toolbar"},
-      button(cards.length===1?"Apply rewrite":"Apply rewrites",apply,"primary"),
+      button(proposed.length?"Confirm and apply all":cards.length===1?"Apply rewrite":"Apply rewrites",apply,"primary"),
+      ...(proposed.length && covered(matched).size ? [button("Use CV matches only",()=>{
+        if(!stillCurrent())return stale();
+        next=matched;
+        showPreview();
+      },"ats-link")] : []),
       button("Discard draft",discardKeywordDraft),
       button("Preview pages",openPagePreview,"ats-link"));
-    const interests=proposed.interests.length ? h("p",{class:"hint"},"Listed as interests only — "+proposed.interests.join(", ")+".") : "";
-    content.replaceChildren(pending,review,interests,actions,...cards);
+    content.replaceChildren(pending,review,actions,...cards);
     const bar=$("keyword-preview-bar");
     bar.hidden=false;
     bar.replaceChildren(h("strong",{},"Keyword draft · "+score+"%"),
-      button("Apply draft",apply,"primary"),button("Discard",discardKeywordDraft));
+      proposed.length ? button("Review skills",()=>review.scrollIntoView({block:"center"}),"primary") :
+        button("Apply draft",apply,"primary"),button("Discard",discardKeywordDraft));
     renderChecks();
     renderMatch();
     renderAts();
@@ -1516,7 +1522,35 @@ async function openAtsKeywords(placements,job,report){
       }
     }
   }
-  showPreview();
+  // One short second look for missed terms with concrete lexical evidence.
+  // Share the original deadline, never repeat a failed or unavailable request.
+  if(automatic.length && reviewer.stats.reviewed && !reviewer.stats.local){
+    const done=covered(next);
+    const retry=keywordRetryCandidates(rowsFor(""),automatic.filter(term=>!done.has(term)),language);
+    if(retry.keywords.length){
+      const edits=await atsKeywordRewrites(retry.rows,job,retry.keywords,language,reviewer.request,postingKeywords);
+      if(!stillCurrent())return stale();
+      for(const edit of edits)includeEdit(edit,retry.rows[edit.id],retry.keywords);
+    }
+  }
+  // Do not silently drop selected skills just because there was no existing
+  // sentence for them. The original, backed revision remains available.
+  const matched=next, found=covered(next);
+  const outstanding=automatic.filter(term=>!found.has(term) && proposableAtsTerm(term));
+  for(let offset=0;offset<outstanding.length;offset+=40){
+    const keywords=outstanding.slice(offset,offset+40);
+    status.textContent="Organising the remaining skills for review…";
+    const response=await reviewer.request({kind:"ats_review",skillPhrases:true,job:sectionJobContext(job),
+      language,score:report.score,target:atsTarget(),keywords:atsPhraseLabels(keywords,job),units:[]});
+    if(!stillCurrent())return stale();
+    const proposal=proposeAtsSkills(next,job,keywords,response.groups);
+    const measured=measuredMatch(proposal.doc);
+    if(!measured.keywords.some(k=>k.inResume && !selected.includes(k.term) && report.missing.some(m=>m.term===k.term)))
+      next=proposal.doc;
+    else next=proposeAtsSkills(next,job,keywords).doc;
+  }
+  const placed=covered(next);
+  showPreview(matched,outstanding.filter(term=>placed.has(term)));
 }
 
 // Show the fields users will actually read in the current revision, including individual project and job entries.
@@ -2059,8 +2093,9 @@ async function downloadPdf(doc,button){
     if(onSheet)renderPreview();
     // A previous free preview can be downloaded while a different project
     // is open. Fit that document independently, leaving the editor intact.
+    const reviewOnly=onSheet && keywordPreview?.proposed?.length;
     const markup=onSheet?$("sheet").innerHTML:measureDoc(doc,{forDownload:true}).markup;
-    await downloadDocumentPdf(markup,doc.settings.paper,(doc.personal.name || "Résumé")+" - Resume");
+    await downloadDocumentPdf(markup,doc.settings.paper,(doc.personal.name || "Résumé")+(reviewOnly?" - Skills review draft":" - Resume"));
     $("notice").textContent="PDF ready.";
   }catch(error){$("notice").textContent="PDF download failed. "+error.message;}
   finally{button.disabled=false;}

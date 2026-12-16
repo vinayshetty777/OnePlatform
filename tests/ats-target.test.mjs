@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseCv,markAgentTuned,isAgentTuned,displayedAtsReport,planAtsTarget,resumeText,renderResumeHtml,migrateResume,atsMissingEvidence,postingTitle} from "../studio-core.mjs";
 import {createAtsReviewer,atsKeywordRewrite,atsKeywordRewrites,atsTargetRewrites,validAtsReview} from "../section-agent.mjs";
-import {atsFixes,placeAutomaticKeywords,assignedKeywordLines,restoreSelectedAtsTerms,expandAtsTerm,jobKeywords} from "../studio-core.mjs";
+import {atsFixes,proposeAtsSkills,keywordRetryCandidates,assignedKeywordLines,restoreSelectedAtsTerms,expandAtsTerm,jobKeywords} from "../studio-core.mjs";
 
 test("matches abbreviations inside the evidenced block and restores declared domain skills",()=>{
   const cv="Casey Example\nData Analyst\nSummary\nBuilt SAP Global Trade Services reports.\nSkills\nDistribution, SQL";
@@ -375,6 +375,30 @@ test("local keyword placement works inside existing lines, respects scope, and k
   assert.deepEqual(assignedKeywordLines([],["terraform"],job,"en"),[]);
 });
 
+test("assigned keywords describe work, preserve the source and reject learning-goal drafts",async()=>{
+  const job="Data Analyst\nRequirements: Tableau, Marketing, Terraform.";
+  const row={type:"summary",source:"Analyst supporting finance teams",field:"summary",heading:"Summary",context:""};
+  const draft=(source,terms,lang="en")=>assignedKeywordLines([{...row,source}],terms,job,lang)[0].text;
+  assert.equal(draft(row.source,["tableau","marketing"]),row.source+". Experience in Marketing. Worked with Tableau.");
+  assert.equal(draft("",["tableau","terraform"]),"Worked with Tableau and Terraform.");
+  assert.equal(draft("Datenanalyst.",["tableau"],"de"),"Datenanalyst. Erfahrung mit Tableau.");
+  const source="Built dashboards for 12 teams.";
+  const unit={...row,source,type:"experience",field:"bullets",heading:"Experience"};
+  for(const ending of ["willing to learn Tableau","interested in Tableau","eager to explore Tableau"]){
+    const text=source.slice(0,-1)+", "+ending+".";
+    const ai=async()=>({evidenceReviewed:true,edits:[{id:0,text,quote:source}]});
+    assert.deepEqual(await atsKeywordRewrites([unit],job,["tableau"],"en",ai,[],{assigned:true}),[]);
+  }
+  assert.equal(assignedKeywordLines([unit],["tableau"],job,"en")[0].text,"Built dashboards with Tableau for 12 teams.");
+});
+
+test("restoring selected terms never restores a learning goal as work",()=>{
+  const source=sourceCv.replace("Built and tested data pipelines for daily reporting.","Willing to learn Tableau for business reporting.");
+  const doc=fixture();
+  const posting="Data Analyst\nRequirements: Tableau and SQL.";
+  assert.doesNotMatch(resumeText(restoreSelectedAtsTerms(doc,posting,source,["tableau"])),/willing to learn/i);
+});
+
 test("a posting alone cannot add an audience, even with an affirmative model verdict",async()=>{
   const source="Checked data quality and documented errors.";
   const units=[{type:"experience",field:"bullets",heading:"Experience",source,context:"Analyst"}];
@@ -385,25 +409,30 @@ test("a posting alone cannot add an audience, even with an affirmative model ver
   assert.deepEqual(await atsKeywordRewrites(units,job,["sales"],"en",propose,[],{assigned:true}),[edit]);
 });
 
-test("Automatic places only selected terms, keeping tools out of job history and avoiding compound duplicates",()=>{
+test("Automatic never converts a selected tool or industry into invented experience",()=>{
   const job="Cloud Engineer\nRequirements: Terraform (Infrastructure as Code), Python, Looker, Marketing, AWS, ISTQB.";
-  const doc=parseCv("Taylor Example\nCloud Engineer\nSummary\nBuilt pipelines.\nExperience\nEngineer, Employer\n2021 - 2024\n• Built release tooling.\nSkills\nSQL, Python");
-  const original=structuredClone(doc);
-  const selected=["terraform","infrastructure as code","looker","marketing","istqb"];
-  const {doc:draft,skills,interests}=placeAutomaticKeywords(doc,job,selected);
+  const doc=fixture(), original=structuredClone(doc);
+  const draft=restoreSelectedAtsTerms(doc,job,resumeText(doc),["terraform","infrastructure as code","looker","marketing","istqb"]);
   assert.deepEqual(doc,original);
-  assert.deepEqual(skills,["Terraform","Infrastructure as Code","Looker"]);
-  assert.deepEqual(interests,["Marketing"]);
-  assert.doesNotMatch(resumeText(draft),/ISTQB/);
-  assert.equal(draft.summary,original.summary);
-  assert.deepEqual(draft.sections.filter(s=>s.type==="experience"),doc.sections.filter(s=>s.type==="experience"));
-  assert.match(draft.sections.find(s=>s.type==="skills").text,/Terraform \(Infrastructure as Code\)/);
-  assert.doesNotMatch(resumeText(draft),/AWS/);
-  const report=displayedAtsReport(draft,job);
-  assert.ok(!report.keywords.some(k=>k.term==="terraform infrastructure as code"));
-  assert.ok(selected.slice(0,-1).every(term=>report.keywords.some(k=>k.term===term && k.inResume)));
-  assert.ok(report.missing.some(k=>k.term==="istqb"));
-  assert.equal(resumeText(placeAutomaticKeywords(draft,job,selected).doc),resumeText(draft));
+  assert.deepEqual(draft,original);
+  const skills={type:"skills",source:"Python, SQL, "};
+  assert.equal(assignedKeywordLines([skills],["terraform"],job,"en")[0].text,"Python, SQL, Terraform");
+});
+
+test("saved split role headers merge only on identical role and dates",()=>{
+  const doc=fixture();
+  doc.personal.headline="Test Engineer (f/m/d)";
+  const items=doc.sections.find(s=>s.type==="experience").items;
+  items.splice(0,items.length,{bullets:"Acme, Madrid – Test and QA Engineer – May 2020 - Jun 2021"},
+    {title:"ACME TEST & QA ENGINEER",company:"Customer services platform",start:"May 2020",end:"Jun 2021",bullets:"Built test scripts."});
+  const result=migrateResume(doc), roles=result.sections.find(s=>s.type==="experience").items;
+  assert.equal(result.personal.headline,"Test Engineer");
+  assert.equal(roles.length,1);
+  assert.equal(roles[0].location,"Madrid");
+  assert.equal(roles[0].company,"Acme");
+  assert.match(roles[0].bullets,/Customer services platform\nBuilt test scripts/);
+  items[1].end="Jun 2022";
+  assert.equal(migrateResume(doc).sections.find(s=>s.type==="experience").items.length,2);
 });
 
 test("German posting clauses yield skills, never broken hyphenations or verb fragments",()=>{
@@ -413,24 +442,146 @@ test("German posting clauses yield skills, never broken hyphenations or verb fra
   assert.ok(!terms.some(s=>/[-–]$|implementierst|verstehst|idealerweise|tests sicher|legal voran/i.test(s)));
 });
 
-test("selected translations attach once to equivalent evidence, never to a generic summary or unrelated credentials",()=>{
+test("translated evidence counts once without adding bilingual glosses or untranslated fragments",()=>{
   const doc=fixture();
+  doc.sourceLanguage="en";
   doc.summary="Data engineer with business intelligence experience.";
   const role=doc.sections.find(s=>s.type==="experience").items[0];
-  role.bullets="Checked data quality for 10,000 rows.\nPrepared business intelligence reports.";
-  doc.sections.push({type:"projects",visible:true,id:"p",title:"Projects",items:[{name:"Warehouse",bullets:"",description:"Used data modelling to support daily reporting."}]});
-  const posting="Data Engineer\nDein Profil\nDatenqualität, BI, Datenmodellierung, Informatik, Deutsch-, ISTQB.";
-  const original=structuredClone(doc);
-  const selected=["datenqualität","datenmodellierung","bi","informatik","istqb"];
-  const restored=restoreSelectedAtsTerms(doc,posting,"",selected);
-  const next=placeAutomaticKeywords(restored,posting,selected).doc;
-  assert.deepEqual(doc,original);
-  assert.equal(next.summary,doc.summary);
-  assert.match(next.sections.find(s=>s.type==="experience").items[0].bullets,/data quality \(Datenqualität\) for 10,000 rows.\nPrepared business intelligence \(BI\) reports/);
-  assert.match(next.sections.find(s=>s.id==="p").items[0].description,/data modelling \(Datenmodellierung\)/);
-  assert.doesNotMatch(resumeText(next),/Informatik|ISTQB|Deutsch-/);
-  assert.ok(displayedAtsReport(next,posting).score>displayedAtsReport(doc,posting).score);
-  assert.deepEqual(placeAutomaticKeywords(next,posting,selected).doc,next);
-  role.bullets="No experience in data quality.";
-  assert.deepEqual(placeAutomaticKeywords(doc,posting,["datenqualität"]).doc,doc);
+  role.bullets="Checked data quality for 10,000 rows.\nUsed data modelling for daily reporting.";
+  const posting="Data Engineer\nDein Profil\nDatenqualität, BI, Datenmodellierung, Informatik, ISTQB.\nDu weißt genau, wie Daten für Analytics strukturiert, modelliert und geprüft werden.\nNice-to-have, aber kein Muss:\nTransaktionsdaten und Datenmodelle.";
+  const report=displayedAtsReport(doc,posting);
+  for(const name of ["data quality","data modeling"])assert.ok(report.keywords.some(k=>k.term===name && k.inResume),name);
+  assert.ok(report.keywords.some(k=>k.term==="transaction data" && k.optional));
+  assert.ok(!report.keywords.some(k=>/weißt|strukturiert|modelliert|nice-to-have/.test(k.term)));
+  const next=restoreSelectedAtsTerms(doc,posting,"",["data quality","data modeling","bi","computer science","istqb"]);
+  assert.doesNotMatch(resumeText(next),/Datenqualität|Datenmodellierung|Informatik|ISTQB/);
+  assert.match(resumeText(next),/business intelligence \(BI\)/);
+  assert.equal(jobKeywords("Required skills: Data quality, Datenqualität.",doc).filter(k=>k.term==="data quality").length,1);
+  assert.ok(jobKeywords("Required skills: Data quality, SQL.",{language:"de"}).some(k=>k.term==="datenqualität"));
+});
+
+test("a focused second pass only considers plausible multi-word matches",()=>{
+  const rows=["Checked orders and transactions.","Modelled price changes.","Built a cloud service.","No experience with campaign tools."].map(source=>({source}));
+  const retry=keywordRetryCandidates(rows,["transaction records","data models","google cloud","campaign tools","terraform"],"en");
+  assert.deepEqual(retry.keywords,["transaction records","data models"]);
+  assert.deepEqual(retry.rows,rows.slice(0,2));
+});
+
+test("a documented automated workflow needs no awkward noun insertion",()=>{
+  const doc=fixture();
+  doc.language="en";
+  doc.summary="Automated weekly checks for payroll reports.";
+  const job="QA Analyst\nRequirements: Automatisierung, Datenanalyse, SQL.";
+  const report=displayedAtsReport(doc,job);
+  assert.ok(report.keywords.some(k=>k.term==="automation" && k.inResume));
+  assert.ok(report.missing.some(k=>k.term==="data analysis"));
+});
+
+test("reject a redundant verb followed by the same noun in an ATS draft",async()=>{
+  const source="Designed layouts for event flyers.";
+  const unit={type:"projects",field:"bullets",heading:"Projects",source,context:"Design"};
+  const request=async()=>({evidenceReviewed:true,edits:[{id:0,quote:source,text:"Designed flyer designs for events."}]});
+  assert.deepEqual(await atsKeywordRewrites([unit],"Design work: flyer designs",["flyer designs"],"en",request),[]);
+});
+
+test("automatic rejects foreign glosses and specific products inferred from generic nouns",async()=>{
+  for(const [term,source,text] of [
+    ["modelliert","Modelled customer behaviour in SQL.","Modelled (modelliert) customer behaviour in SQL."],
+    ["google cloud","Built cloud reporting pipelines.","Built Google Cloud reporting pipelines."]]){
+    const unit={type:"experience",field:"bullets",heading:"Experience",source,context:"Engineer"};
+    const propose=async()=>({evidenceReviewed:true,edits:[{id:0,quote:source,text}]});
+    assert.deepEqual(await atsKeywordRewrites([unit],"Developer\nRequired skills: "+term+".",[term],"en",propose),[]);
+  }
+});
+
+test("the skill phrase request is independent of evidence-bearing line edits",()=>{
+  const input={skillPhrases:true,job:"Software Developer",keywords:["Java","Scala"],language:"en",score:60,target:90,units:[]};
+  assert.ok(validAtsReview(input));
+  for(const change of [{keywords:[]},{keywords:["  "]},{keywords:Array(41).fill("a")},{skillPhrases:undefined},
+    {focusKeyword:"Java"},{units:[{}]},{assigned:true}]){
+    assert.equal(validAtsReview({...input,...change}),false);
+  }
+});
+
+test("group only proposed terms, localize the connections and preserve original entries",()=>{
+  const doc=fixture(),original=structuredClone(doc);
+  doc.language="en";
+  const terms=["logistics","retail","power bi","data visualization"];
+  const job="Logistics, Retail, Power BI, Data visualization";
+  const groups=[{section:"summary",pattern:"[0] and [1]"},{section:"skills",pattern:"[3] with [2]"}];
+  const {doc:preview,used}=proposeAtsSkills(doc,job,terms,groups);
+  assert.equal(used,4);
+  assert.match(preview.summary,/Experience in logistics and retail\./);
+  assert.match(preview.sections.find(s=>s.type==="skills").text,/Data visualization with Power BI/);
+  assert.deepEqual(doc.sections,original.sections);
+  assert.deepEqual(doc.summary,original.summary);
+  assert.deepEqual(preview.sections.filter(s=>s.type!=="skills"),original.sections.filter(s=>s.type!=="skills"));
+  assert.deepEqual(proposeAtsSkills(preview,job,terms,groups).doc,preview);
+});
+
+test("a draft can connect a deliverable to an industry without attaching it to a prior employer",()=>{
+  const doc=fixture();
+  doc.language="en";
+  doc.summary="Researcher. Based in Helsinki.";
+  const result=proposeAtsSkills(doc,"Retail and customer survey",["customer survey","retail"],
+    [{section:"summary",pattern:"Worked on a [0] for [1]"}]);
+  assert.equal(result.doc.summary,"Researcher. Worked on a customer survey for retail. Based in Helsinki.");
+  assert.deepEqual(result.doc.sections,doc.sections);
+});
+
+test("dropped, duplicated or invented phrase tokens never leak into a proposal",()=>{
+  const doc=fixture();
+  doc.sections=doc.sections.filter(s=>s.type!=="skills");
+  doc.language="de";
+  const job="Tableau, Excel, Google Cloud, Jira, Looker, ISTQB";
+  const groups=[{section:"skills",pattern:"[0] und [1]"},{section:"skills",pattern:"[2] und [2]"},
+    {section:"skills",pattern:"[1] und [3]"},{section:"skills",pattern:"[2] and [3]"},
+    {section:"skills",pattern:"[2] led a team at Acme [3]"},{section:"skills",pattern:"[3] [99]"}];
+  const {doc:next,used}=proposeAtsSkills(doc,job,["tableau","excel","google cloud","jira","jira","istqb"],groups);
+  const skills=next.sections.find(s=>s.type==="skills").text;
+  assert.equal(used,2);
+  assert.equal(skills,"Tableau und Excel, Google Cloud, Jira");
+  assert.doesNotMatch(skills,/ISTQB|Looker|Acme|undefined|,,/);
+  assert.equal(proposeAtsSkills(doc,job,["jira"],null).doc.sections.find(s=>s.type==="skills").text,"Jira");
+});
+
+test("draft all five analytics terms once in the document language, or just a single selection",()=>{
+  const job="Web Analyst\nDein Profil\nKenntnisse in Google Analytics 4, GA4, Analytisches Denkvermögen, Data Analytics, BI.";
+  for(const lang of ["en","de"]){
+    const doc=parseCv("Sam Example\nWeb Analyst\nSummary\nPrepared weekly reports for retail teams.");
+    doc.language=lang;
+    const selected=displayedAtsReport(doc,job).missing.map(k=>k.term);
+    assert.equal(selected.length,5);
+    const draft=proposeAtsSkills(doc,job,selected).doc;
+    const text=resumeText(draft);
+    assert.equal(text.match(/GA4/g)?.length,1);
+    assert.ok(text.includes(lang==="en"?"Data Analytics and BI with Google Analytics 4 (GA4)":"Data Analytics und BI mit Google Analytics 4 (GA4)"));
+    assert.ok(text.includes(lang==="en"?"analytical thinking":"Analytisches Denkvermögen"));
+    assert.equal(displayedAtsReport(draft,job).missing.length,0);
+    assert.deepEqual(proposeAtsSkills(draft,job,selected).doc,draft);
+    for(const term of selected){
+      const one=proposeAtsSkills(doc,job,[term]).doc;
+      assert.deepEqual(displayedAtsReport(one,job).keywords.filter(k=>k.inResume).map(k=>k.term),[term]);
+    }
+  }
+});
+
+test("GA4 expands in either direction when the source already names the product",()=>{
+  const job="Web Analyst\nRequirements: Google Analytics 4 (GA4), SQL.";
+  for(const existing of ["GA4","Google Analytics 4"]){
+    const doc=parseCv("Sam Example\nWeb Analyst\nSkills\nSQL, "+existing);
+    const selected=displayedAtsReport(doc,job).missing.map(k=>k.term);
+    assert.equal(selected.length,1);
+    const draft=restoreSelectedAtsTerms(doc,job,"",selected);
+    assert.match(resumeText(draft),/Google Analytics 4 \(GA4\)/);
+  }
+});
+
+test("keep soft skills separate and link related tools even when the phrase agent splits them",()=>{
+  const doc=fixture();
+  doc.language="en";
+  const terms=["analytical thinking","google analytics 4","ga4","data analytics","bi"];
+  const groups=[{section:"skills",pattern:"[1] with [0]"},{section:"skills",pattern:"[2] and [3]"}];
+  const draft=proposeAtsSkills(doc,"Google Analytics 4, GA4, Data Analytics, BI",terms,groups).doc;
+  assert.match(resumeText(draft),/Data Analytics and BI with Google Analytics 4 \(GA4\), analytical thinking/);
 });

@@ -3,7 +3,7 @@ import {documentLanguage,languageAttributes} from "./document-language.mjs";
 import {groupedEntries,experienceSubheading,skillColumns} from "./cv-entry-groups.mjs";
 // Shared model, templates, rendering and checks for the Resume Builder and Cover Letter editor.
 // Loaded in the browser as /cv-assets/studio-core.js.
-import {generatedText,cleanResumeProse} from "./generated-text.mjs";
+import {generatedText,cleanResumeProse,atsLearningGoal} from "./generated-text.mjs";
 
 export const SECTION_TYPES = {
   experience: {label: "Experience", mode: "items", fields: [
@@ -303,6 +303,25 @@ export function previousApplicationTargets(doc) {
   return [...new Set([...names,...experienceCompanies(doc)].filter(name=>normalisedHeader(name).length>=2))];
 }
 
+// An older import could split a role into an empty item containing just
+// the heading and a populated item with the same title and date range.
+function mergeSplitRoleHeaders(items){
+  const key=s=>String(s||"").toLowerCase().replace(/&/gu," and ").replace(/[^\p{L}\d]/gu,"");
+  for(let i=items.length-2;i>=0;i--){
+    const orphan=items[i], role=items[i+1];
+    if(orphan.title || orphan.company || orphan.start || orphan.end || orphan.location ||
+      !role.title || !role.start || !role.end || !role.bullets)continue;
+    const match=/^([^,\n]+),\s*([^,\n]+?)\s+[-–—]\s+(.+?)\s+[-–—]\s+(.+?)\s+[-–—]\s+(.+)$/u.exec(orphan.bullets);
+    if(!match)continue;
+    const [,company,location,title,start,end]=match;
+    if(key(company+title)!==key(role.title) || key(start)!==key(role.start) || key(end)!==key(role.end) ||
+      (role.location && key(location)!==key(role.location)))continue;
+    if(role.company && key(role.company)!==key(company))role.bullets=role.company+"\n"+role.bullets;
+    Object.assign(role,{company,location,title});
+    items.splice(i,1);
+  }
+}
+
 export function migrateResume(input) {
   const base = emptyResume();
   if (!input || typeof input !== "object" || !Array.isArray(input.sections)) throw new Error("This file is not a résumé export.");
@@ -313,12 +332,14 @@ export function migrateResume(input) {
       section.title = sectionHeading(s.type, section.title) || SECTION_TYPES[s.type].label;
       if (SECTION_TYPES[s.type].mode === "items") {
         section.items = (Array.isArray(s.items) ? s.items : []).map(item => ({...newItem(s.type), ...item}));
+        if(s.type==="experience")mergeSplitRoleHeaders(section.items);
       } else {
         section.text = typeof s.text === "string" ? s.text : "";
       }
       return section;
     });
   const personal={...base.personal,...(input.personal || {})};
+  personal.headline=cleanCoverTitle(personal.headline);
   const companies=experienceCompanies({sections});
   personal.location=cvContactLocation(personal.location,companies);
   if(hiringProse.test(personal.headline || "") || /https?:\/\/|\*{2}/i.test(personal.headline || ""))
@@ -1632,6 +1653,7 @@ function unwrapRows(rows, type) {
 }
 
 const negatedSkill=/\b(?:no experience|never used|not familiar|without experience|have not|would like to|interested in learning|keine erfahrung|nicht verwendet)\b/i;
+const unsuitableAtsEvidence=line=>negatedSkill.test(line) || atsLearningGoal(line);
 export function importLines(text){
   return cvRows(cleanCvText(text).replace(/^Link target: (https?:\/\/[^\s]+)[ \t]*$/gim,"")).map(row=>row.line);
 }
@@ -2628,6 +2650,7 @@ const atsAbbreviations = [
     ["EH&S",/\b(?:environmental?|environmental protection),? health (?:and|&) safety\b/i],
     ["GTS",/\bSAP Global Trade Services\b/i],["ETL",/\bextract,? transform,? (?:and|&) load\b/i],
     ["CRM",/\bcustomer relationship management\b/i],["BI",/\bbusiness intelligence\b/i],
+    ["GA4",/\bGoogle Analytics 4\b/i],
     ["CI/CD",/\bcontinuous integration (?:and|&) continuous (?:delivery|deployment)\b/i],
   ["IaC",/\binfrastructure as code\b/i],["GCP",/\bGoogle Cloud Platform\b/i],["AWS",/\bAmazon Web Services\b/i],
   ["QA",/\bquality assurance\b/i],["UAT",/\buser acceptance testing\b/i],
@@ -2635,6 +2658,7 @@ const atsAbbreviations = [
 // Expand a technical abbreviation in place only when the posting asks for its
 // long form. Keep the original token and require the technology on that line.
 const atsLongForms = [
+  ["google analytics 4",/\bGA4\b/i,"Google Analytics 4"],
   ["google cloud",/\bGCP\b/,"Google Cloud Platform"],
   ["amazon web services",/\bAWS\b/,"Amazon Web Services"],
   ["infrastructure as code",/\bIaC\b/,"Infrastructure as Code"],
@@ -2667,7 +2691,22 @@ const atsGeneric = new Set([...genericJobWords, "ability", "skills", "knowledge"
 const atsNorm = text => normalizeForMatch(text).replace(/[\/‐‑–—-]+/g, " ").replace(/\.(?= )/g, " ").replace(/ +/g, " ");
 
 export function jobKeywords(description, resume = null) {
-  return prepareJobKeywords(description,resume?.postingCompany || undefined,resume?.postingLocation || undefined);
+  const keywords=prepareJobKeywords(description,resume?.postingCompany || undefined,resume?.postingLocation || undefined);
+  const lang=baseLanguage(resume?.language || resume?.sourceLanguage || "");
+  if(lang!=="en" && lang!=="de")return keywords;
+  // Translate concepts once, before both scoring and rewriting. Keep the
+  // original posting excerpt for context and count equivalent terms once.
+  const localized=new Map();
+  for(const entry of keywords){
+    const group=skillTranslations.get(entry.term.toLowerCase());
+    const term=group ? (lang==="de" ? group[0].toLowerCase() : group[1]) : entry.term;
+    const previous=localized.get(term);
+    if(previous){
+      previous.weight=Math.min(3,previous.weight+entry.weight);
+      previous.optional &&= entry.optional;
+    }else localized.set(term,{...entry,term,...(group && {equivalents:group})});
+  }
+  return [...localized.values()];
 }
 
 const requirementHeading = /^(?:(?:(?:your|our|key|minimum|required|preferred|technical)\s+)?(?:skills|requirements|qualifications|responsibilities|duties)|what (?:you.ll do|you bring|we need)|dein(?:e)? (?:profil|aufgaben|qualifikationen)|ihr(?:e)? (?:profil|aufgaben|qualifikationen)|(?:das|was) (?:du mitbringst|du bewegst|dich auszeichnet)|anforderungen|voraussetzungen|(?:technische )?kenntnisse|aufgaben|technologien|tech stack|tools)$/i;
@@ -2712,7 +2751,7 @@ function postingRequirements(description,company,language,location) {
       nextMetadata=!rest;
       continue;
     }
-    const preferred=preferredHeading.test(label);
+    const preferred=preferredHeading.test(label.split(/[,–—]/u)[0].trim());
     const heading=preferred || requirementHeading.test(label) || additionalHeading.test(label);
     if(nonRequirementHeading.test(label) || ignoreHeading.test(label)){scope="ignore";nextMetadata=false;continue;}
     if(heading){scope=preferred?"preferred":"requirements";nextMetadata=false;}
@@ -2773,6 +2812,11 @@ function listedSkills({text,list},language,stops,metadata) {
     if(/[-‑–]$/u.test(name) || /^(?:sind|ist|werden|kannst|sollst|wir|unser\w*)\s/u.test(name) ||
       (/^[\p{Ll}]{4,}st\s/u.test(name) && (baseLanguage(language)==="de" || /\b(?:du|sie|und|oder|idealerweise)\b/iu.test(text))) ||
       /\s(?:sicher|voran|mitbringen|gewünscht|erforderlich|wünschenswert)$/iu.test(name))continue;
+    if(preferredHeading.test(name))continue;
+    // Commas in German prose often separate predicates, not a skills list.
+    if((baseLanguage(language)==="de" || /\b(?:du|deine|kenntnisse|sowie)\b/iu.test(text)) &&
+      (/^\p{Ll}{3,}(?:st|ßt|iert|ig|lich|end)(?:\s|$)/u.test(name) ||
+       /\s\p{Ll}{3,}(?:iert|ierst|est|ßt)$/u.test(name)))continue;
     if(!name || jobPerks.test(name) || name.length>60 || !/^[\p{L}\p{N}.+#&][\p{L}\p{M}\p{N} .+#&\/\-‑–]*$/u.test(name))continue;
     if(/^(?:C|R|Go)$/.test(name)){result.push(name.toLowerCase());continue;}
     const words=keywordTokens(name,language);
@@ -2789,7 +2833,7 @@ function postingVocabulary(){
   // Reuse the same profession-specific phrases as the job finder. Initialise
   // lazily because the role families are declared further down in this module.
   if(!keywordVocabulary){
-    const labels=[...ATS_PHRASES,...atsAbbreviations.map(([term])=>term.toLowerCase()),
+    const labels=[...ATS_PHRASES,...skillTranslations.keys(),"advanced analytics","google tag manager",...atsAbbreviations.map(([term])=>term.toLowerCase()),
       ...occupationalTerms,...searchTools.map(t=>t.toLowerCase()),...jobSkillFamilies.flatMap(f=>f.terms.map(term=>term.toLowerCase())),
       ...("c++|c#|.net|asp.net|node.js|vue.js|react.js|github actions|gitlab ci|sap s/4hana|servicenow|snowflake|google analytics 4|data validation|sales dashboards|accessibility|istqb|wcag|bitv|barrierefreiheit|jira|zendesk|openshift|cima|acca|aca|communication skills|analytical skills|backend development|spring boot|unit tests|code reviews|code quality|agile|rust|grpc|sap fi/co|bw/4hana|fiori|nosql|sap s/4hana|s3|aws lambda|pl/sql|tcp/ip|financial modelling|front desk|risk assessment|defect tracking|business analysis|incident management|risk management|testmanagement|confluence|bigquery|django|fastapi|campaign performance|customer relationship management|search engine marketing|budgeting|financial analysis|communication|stakeholder engagement|sales forecasting|stakeholder communication|account management|incident response|network security|cloud security|azure devops|google cloud platform|aws glue|react native|patient safety|customer support").split("|")];
     keywordVocabulary=new Map();
@@ -2930,7 +2974,7 @@ export function keywordCoverage(text, description, {resume = null} = {}) {
   const normalized=atsNorm(text);
   const matched = keywords.filter(k => {
     const term=atsNorm(k.term);
-    return matchesNormalized(normalized,term) || relatedQualification(normalized,term);
+    return matchesNormalized(normalized,term) || matchesConcept(normalized,k) || relatedQualification(normalized,term);
   });
   const total = keywords.reduce((sum, k) => sum + k.weight, 0);
   return {percent: Math.round(matched.reduce((sum, k) => sum + k.weight, 0) / total * 100),
@@ -2985,10 +3029,10 @@ export function atsReport(resume, description = "", {sourceCv = "", measuredPage
   const keywords = hasJob ? (keywordsFor ? keywordsFor(resume) : jobKeywords(job, resume)).map(k => {
     const term=atsNorm(k.term);
     const activity=atsTestingActivities.find(entry=>entry.term===k.term);
-    const exact=matchesNormalized(resumeTerms,term) || Boolean(activity && atsActivityInEvidence(resumeLines,activity));
+    const exact=matchesNormalized(resumeTerms,term) || matchesConcept(resumeTerms,k) || Boolean(activity && atsActivityInEvidence(resumeLines,activity));
     const related=exact ? "" : relatedQualification(resumeTerms,term);
     const expansion=atsAbbreviations.find(([abbr])=>atsNorm(abbr)===term)?.[1];
-    const inSource=Boolean(sourceCv) && (matchesNormalized(sourceTerms,term) ||
+    const inSource=Boolean(sourceCv) && (matchesNormalized(sourceTerms,term) || matchesConcept(sourceTerms,k) ||
       Boolean(expansion?.test(sourceCv)) || (atsLongForms.some(([name])=>name===k.term) &&
         sourceLines.some(line=>expandAtsTerm(line,k.term)!==line)) || Boolean(activity && atsActivityInEvidence(sourceLines,activity)));
     return {...k,inResume:exact || Boolean(related),related,inSource};
@@ -3075,8 +3119,8 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
   const fixes = [];
   const sourceLines=(source?.sections||[]).filter(s=>["experience","projects","skills","education"].includes(s.type))
     .flatMap(s=>s.items?s.items.flatMap(i=>[i.bullets,i.description,i.link,i.details]):[s.text]).filter(Boolean)
-    .flatMap(value=>value.split("\n")).filter(line=>!negatedSkill.test(line));
-  const declaredSkills=new Set(sourceCv?skillList(source).filter(s=>!negatedSkill.test(s)).map(atsNorm):[]);
+    .flatMap(value=>value.split("\n")).filter(line=>!unsuitableAtsEvidence(line));
+  const declaredSkills=new Set(sourceCv?skillList(source).filter(s=>!unsuitableAtsEvidence(s)).map(atsNorm):[]);
   const evidence = report.missing.filter(k => k.inSource &&
     (declaredSkills.has(atsNorm(k.term)) || !includeAll && looksLikeTool(k.term, sourceCv)) &&
     sourceLines.some(line=>atsHas(line,k.term)));
@@ -3126,7 +3170,7 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
         next.sections.push(skills);
       }
       skills.visible = true;
-      skills.text = [skills.text.trim(), terms.join(", ")].filter(Boolean).join(skills.text.includes("\n") ? "\n" : ", ");
+      skills.text = [skills.text.trim().replace(/[\s,،;·|]+$/u,""), terms.join(", ")].filter(Boolean).join(skills.text.includes("\n") ? "\n" : ", ");
       if(includeAll)return next;
       const line=sourceLines.find(line=>terms.some(term=>atsHas(line,term)) && line.split(/\s+/).length>=5 &&
         line.split(/\s+/).length<=32 && !/[,|].*[,|]/.test(line));
@@ -3140,7 +3184,7 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
       const nameKey=item=>atsNorm(item.name).trim();
       const names=new Set(resume.sections.filter(s=>s.type==="certifications").flatMap(s=>s.items.map(nameKey)));
       for(const certificate of imported){
-        if(!certificate.name || names.has(nameKey(certificate)) || negatedSkill.test(certificate.name) ||
+        if(!certificate.name || names.has(nameKey(certificate)) || unsuitableAtsEvidence(certificate.name) ||
           !report.missing.some(term=>atsHas(certificate.name,term.term)))continue;
         fixes.push({id:"restore-certification-"+nameKey(certificate),label:"Restore "+certificate.name+" from your CV",apply(doc){
           const next=cloneResume(doc);
@@ -3155,7 +3199,7 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
       }
     }
     const summaryLines=String(source.summary||"").split(/\n+|(?<=[.!?])\s+(?=[A-ZÄÖÜ])/u)
-      .map(line=>line.trim()).filter(line=>line.length>=15 && line.length<=300 && !negatedSkill.test(line));
+      .map(line=>line.trim()).filter(line=>line.length>=15 && line.length<=300 && !unsuitableAtsEvidence(line));
     for(const [index,line] of summaryLines.entries()){
       const terms=report.missing.filter(k=>atsHas(line,k.term));
       if(!terms.length)continue;
@@ -3196,7 +3240,7 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
           const match = matches.length === 1 ? matches[0] : null;
           if (!match) continue;
           if(section.type==="projects" && !item.description?.trim() && match.description &&
-             !negatedSkill.test(match.description) && missing.some(term=>keywordMatches(match.description,term))){
+             !unsuitableAtsEvidence(match.description) && missing.some(term=>keywordMatches(match.description,term))){
             item.description=match.description;
             added++;
           }
@@ -3205,7 +3249,7 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
           const originals = groups((match.bullets || "").split("\n").filter(Boolean));
           const restored = groups(current).flatMap(group => {
             const sameGroup = originals.filter(g=>g.heading===group.heading);
-            const extra = sameGroup.length===1 ? sameGroup[0].lines.filter(line=>!current.includes(line) && !negatedSkill.test(line) &&
+            const extra = sameGroup.length===1 ? sameGroup[0].lines.filter(line=>!current.includes(line) && !unsuitableAtsEvidence(line) &&
               (missing.some(term=>keywordMatches(line,term)) ||
                 !keyword && (report.quantified*3<report.bullets || report.bullets<3) &&
                 /\d[\d.,]*\s*(?:%|hours?\b|stunden\b|minutes?\b|users?\b)/i.test(line))).slice(0,2) : [];
@@ -3273,6 +3317,27 @@ export function atsFixes(resume, description, {sourceCv = "", allowHeadline = tr
 
 // Compare with the local requirement, not the whole skills list. A phrase
 // such as "Tool (purpose)" is a stronger signal than a shared generic word.
+// Narrow a missed multi-word request to the lines with a distinctive
+// matching word. A ranking hint only, never permission to add a claim.
+export function keywordRetryCandidates(rows,terms,language){
+  const roots=value=>keywordTokens(value,language)
+    .filter(w=>w.length>=5 && !/^(?:cloud|studio|analytics|management|software|engineering|platform|system|systems)$/iu.test(w))
+    .map(w=>w.replace(/(?:l?ing|l?ed|s)$/u,"")).filter(w=>w.length>=5);
+  const shortlist=rows.filter(row=>row.source.length<=550 && !unsafeKeywordLine(row.source))
+    .map(row=>({row,words:new Set(roots(row.source))}));
+  const candidates=new Set(),keywords=[];
+  for(const term of terms){
+    if(keywords.length===6)break;
+    if(keywordTokens(term,language).length<2)continue;
+    const anchors=roots(term);
+    const matches=shortlist.filter(({words})=>anchors.some(word=>words.has(word)));
+    if(!matches.length)continue;
+    keywords.push(term);
+    for(const {row} of matches.slice(0,2))candidates.add(row);
+  }
+  return {keywords,rows:[...candidates]};
+}
+
 export function rankKeywordLines(rows,term,job,language){
   const lang=baseLanguage(language) || "en";
   const clauses=job.split(/[\n;,،]|(?<=[.!?])\s+/u).filter(line=>atsHas(line,term));
@@ -3280,14 +3345,40 @@ export function rankKeywordLines(rows,term,job,language){
   const context=new Set(keywordTokens(clauses.join(" "),lang).filter(w=>!stop.has(w) && !stopWords.has(w)));
   const qualifiers=clauses.flatMap(line=>[...line.matchAll(/\(([^()]{2,80})\)/gu)].map(match=>match[1]));
   const domain=detectDomain(term).id;
+  const stems=keywordTokens(term,lang).filter(w=>w.length>=5);
   return rows.map(row=>{
     const line=row.source;
     const overlap=new Set(keywordTokens(line,lang).filter(w=>context.has(w))).size;
     const sameDomain=domain!=="general" && detectDomain(line).id===domain;
     const relates=qualifiers.some(phrase=>atsHas(line,phrase) || expandAtsTerm(line,phrase)!==line);
-    const rank=overlap+Number(sameDomain)*4+Number(relates)*10+(expandAtsTerm(line,term)!==line?100:0);
+    const sourceTokens=keywordTokens(line,lang);
+    const affinity=stems.some(stem=>sourceTokens.some(w=>w.startsWith(stem.slice(0,5))));
+    const rank=overlap+Number(affinity)*6+Number(sameDomain)*4+Number(relates)*10+(expandAtsTerm(line,term)!==line?100:0);
     return {row,rank};
   }).sort((a,b)=>b.rank-a.rank);
+}
+
+// Only a candidate-selected keyword draft can propose new work areas.
+const workArea=/^(?:marketing|sales|vertrieb|finance|healthcare|logistics|e-commerce|retail|fintech|operations)$/iu;
+function workPhrase(labels,lang,area){
+  const list=new Intl.ListFormat(lang).format(labels);
+  const phrases={
+    en:area?"Experience in ":"Worked with ",de:area?"Erfahrung im Bereich ":"Erfahrung mit ",
+    fr:area?"Expérience en ":"Expérience avec ",es:"Experiencia en ",
+    nl:area?"Ervaring in ":"Ervaring met ",it:"Esperienza con ",pt:"Experiência com ",
+    pl:"Doświadczenie w pracy z ",ar:"خبرة في "
+  };
+  if(lang==="hi")return list+" में काम करने का अनुभव।";
+  if(lang==="ja")return list+"の実務経験。";
+  if(lang==="zh")return "具备"+list+"相关工作经验。";
+  return phrases[lang] ? phrases[lang]+list+"." : list;
+}
+function appendWork(text,labels,lang){
+  const areas=labels.filter(label=>workArea.test(label));
+  const tools=labels.filter(label=>!workArea.test(label));
+  const prefix=text.trim().replace(/([^.!?。।])$/u,"$1.");
+  return [prefix,areas.length && workPhrase(areas,lang,true),tools.length && workPhrase(tools,lang,false)]
+    .filter(Boolean).join(" ");
 }
 
 // A section choice supplies only the named terms. When the agent is unavailable,
@@ -3310,17 +3401,16 @@ export function assignedKeywordLines(rows,terms,job,language){
     if(!additions.length)return {row,text};
     if(row.type==="skills"){
       const sep=text.includes("|")?" | ":text.includes("·")?" · ":lang==="ar"?"، ":", ";
-      return {row,text:[text,...additions].filter(Boolean).join(sep)};
+      return {row,text:[text.replace(/[\s,،;·|]+$/u,""),...additions].filter(Boolean).join(sep)};
     }
+    if(!text || row.type==="summary" || unsuitableAtsEvidence(text))
+      return {row,text:appendWork(text,additions,lang)};
     const list=new Intl.ListFormat(lang).format(additions);
-    const focus={en:"Focus on",de:"Schwerpunkt",fr:"Domaine de travail",es:"Enfoque en",nl:"Focus op",
-      it:"Attività in",pt:"Foco em",pl:"Obszar pracy",hi:"मुख्य क्षेत्र",ar:"مجال التركيز",ja:"対象分野",zh:"工作领域"};
-    if(!text)return {row,text:(focus[lang]?focus[lang]+" ":"")+list};
     const tool={de:"mit",fr:"avec",es:"con",it:"con",nl:"met",pt:"com",pl:"z użyciem",ar:"باستخدام"};
     if(lang==="en"){
       // Insert ahead of an outcome or purpose rather than qualifying the result.
       const area=additions.every(t=>DOMAIN_RULES.some(rule=>rule.label.toLowerCase()===t.toLowerCase() ||
-        rule.id===t.toLowerCase()) || /^(?:sales|vertrieb|finance|marketing|operations|data quality|datenqualität)$/iu.test(t));
+        rule.id===t.toLowerCase()) || workArea.test(t) || /^(?:data quality|datenqualität)$/iu.test(t));
       const split=text.search(/,\s+(?:resulting|raising|reducing|increasing|saving|improving|cutting)\b|\s+(?:to\s+(?=[a-z])|across\s+\d|for\s+\d)|[.!?](?=\s|$)/u);
       const head=split<0?text:text.slice(0,split), tail=split<0?"":text.slice(split);
       const connector=area?", with a focus on ":/\bwith\b/i.test(head)?" using ":" with ";
@@ -3336,18 +3426,13 @@ export function assignedKeywordLines(rows,terms,job,language){
   });
 }
 
-// Called only for a user's explicit keyword selection, never by Optimize.
-// Unmatched tools are proposed for confirmation in Skills. Never fill the
-// summary with posting text or assert a qualification based on a click.
-const skillFamilies=[
-  /^(?:google cloud(?: platform)?|amazon web services|microsoft azure|azure|gcp|aws|cloud computing|infrastructure as code|iac|terraform|ansible|docker|kubernetes|linux|jenkins|git(?:lab|hub)?|ci\/cd)$/iu,
-  /^(?:tableau|looker(?: studio)?|power bi|qlik(?: sense)?|excel|google analytics|google sheets|metabase|grafana|spss|pandas)$/iu,
-  /^(?:sql|sql server|postgresql|mysql|oracle|mongodb|redis|snowflake|databricks|bigquery|spark|dbt|airflow|kafka|apache (?:spark|kafka|airflow)|microsoft fabric|etl|elt)$/iu,
-  /^(?:python|java(?:script)?|typescript|react|angular|vue|node\.?js|html|css|php|ruby|swift|kotlin|rust|c\+\+|c#|\.net|selenium|playwright|postman|jira|figma|sap|salesforce)$/iu
-];
 // Explicit, reversible translations only. A related tool, general domain
 // or similar-sounding word is not proof of an activity or qualification.
 const bilingualSkills=[
+  ["Analytisches Denkvermögen","analytical thinking"],
+  ["Datenmodelle","data models"],["Transaktionsdaten","transaction data"],["Datenplattform","data platform"],
+  ["Automatisierung","automation","Automatisierungen"],["Datenprodukt","data product"],["Datenverarbeitung","data processing"],
+  ["Berichterstattung","reporting"],["Anforderungsanalyse","requirements analysis"],["Testautomatisierung","test automation"],
   ["Datenqualität","data quality"],["Datenmodellierung","data modeling","data modelling"],
   ["Datenanalyse","data analysis"],["Datenintegration","data integration"],["Datenbanken","databases"],
   ["Datenvisualisierung","data visualization","data visualisation"],["Datenpipelines","data pipelines"],
@@ -3356,85 +3441,135 @@ const bilingualSkills=[
   ["Kundenservice","customer service"],["Buchhaltung","bookkeeping"],["Vertrieb","sales"],
   ["Qualitätssicherung","quality assurance"],["Softwareentwicklung","software development"]
 ];
-const unsafeKeywordLine=line=>negatedSkill.test(line) || /https?:\/\/|@|\b(?:never|without|neither|not|no|kein\w*|ohne|nicht|planned|learning to)\b/i.test(line);
-
-function placeEquivalent(doc,term,label){
-  const equivalents=bilingualSkills.find(group=>group.some(t=>t.toLowerCase()===term.toLowerCase()));
-  if(!equivalents)return false;
-  const anchor=new RegExp("(?<![\\p{L}\\p{N}])(?:"+equivalents.map(escapeRe).join("|")+")(?![\\p{L}\\p{N}])","iu");
-  // Prefer specific evidence. Keep the original phrasing and never edit
-  // employer names, job titles, qualifications or contact details.
-  const fields={experience:["bullets"],projects:["description","bullets"],achievements:["text"],education:["details"],skills:["text"]};
-  for(const [type,keys] of Object.entries(fields)){
-    for(const section of doc.sections.filter(s=>s.visible && s.type===type)){
-      for(const item of section.items || [section]){
-        for(const key of keys){
-          const lines=(item[key] || "").split(/\r?\n/);
-          const index=lines.findIndex(line=>!unsafeKeywordLine(line) && anchor.test(line));
-          if(index<0)continue;
-          lines[index]=lines[index].replace(anchor,match=>match+" ("+label+")");
-          item[key]=lines.join("\n");
-          return true;
-        }
-      }
-    }
-  }
-  return false;
+const skillTranslations=new Map(bilingualSkills.flatMap(group=>group.map(label=>[label.toLowerCase(),group])));
+function matchesConcept(haystack,entry){
+  if(!entry.equivalents)return false;
+  // "Automated checks" is already direct evidence of automation. Forcing
+  // a noun into the same line would make the sentence less natural.
+  if(entry.equivalents.includes("automation") &&
+      /\b(?:automated|automating|automatisiert(?:e[nrsm]?)?)\s+\p{L}/iu.test(haystack))return true;
+  return entry.equivalents.some(label=>matchesNormalized(haystack,atsNorm(label)));
 }
-const interestHeadings={en:"Areas of interest",de:"Interessengebiete",fr:"Centres d’intérêt",es:"Áreas de interés",
-  nl:"Interessegebieden",it:"Aree di interesse",pt:"Áreas de interesse",pl:"Obszary zainteresowań",
-  ar:"مجالات الاهتمام",hi:"रुचि के क्षेत्र",ja:"関心分野",zh:"感兴趣的领域"};
-export function placeAutomaticKeywords(doc,job,terms){
+const unsafeKeywordLine=line=>unsuitableAtsEvidence(line) || /https?:\/\/|@|\b(?:never|without|neither|not|no|kein\w*|ohne|nicht|planned|learning to)\b/i.test(line);
+
+// Selecting terms permits a proposal. Nothing here assigns a tool to a
+// particular employer, awards a credential, or changes the stored document.
+export function proposableAtsTerm(term){
+  return typeof term==="string" && term.trim().length>0 && term.length<=100 &&
+    !unsafeKeywordLine(term) && !/[<>\r\n]/u.test(term) &&
+    !/\b(?:certifi\p{L}*|accredited|licensed|licence|degree|diploma|zertifikat\p{L}*|abschluss|istqb|cpa|pmp|cfa|acca|cima|phd)\b/iu.test(term);
+}
+
+// Keep the full name and acronym together for both the AI and the local
+// draft. The scorer still checks every selected term against the result.
+export function atsPhraseLabels(selected,job){
+  const terms=[...new Set(selected.map(term=>term.toLowerCase()))];
+  const pairs=new Map(),skip=new Set();
+  for(const [abbr,pattern] of atsAbbreviations){
+    const short=abbr.toLowerCase();
+    if(!terms.includes(short))continue;
+    const full=terms.find(t=>t!==short && pattern.test(t));
+    if(!full)continue;
+    pairs.set(full,originalCase(full,job)+" ("+abbr+")");
+    skip.add(short);
+  }
+  return terms.filter(term=>!skip.has(term)).map(term=>pairs.get(term)||originalCase(term,job));
+}
+
+const practiceTools=[
+    [/^(?:data analytics|data analysis|datenanalyse|bi|business intelligence|reporting|data visualization|datenvisualisierung|web analytics)$/iu,
+     /^(?:google analytics(?: 4)?(?: \(ga4\))?|ga4|tableau|power bi|looker(?: studio)?|qlik(?: sense)?)$/iu],
+    [/^(?:infrastructure as code|iac)$/iu,/^(?:terraform|ansible|pulumi)$/iu],
+    [/^(?:test automation|testautomatisierung|web application testing)$/iu,/^(?:selenium|playwright|cypress)$/iu]
+  ];
+const personalStrength=/^(?:analytical (?:thinking|skills)|analytisches denkvermögen|critical thinking|teamwork|communication skills|problem.solving|attention to detail|teamfähigkeit)$/iu;
+
+// For an unavailable or incomplete phrase response, still express the
+// relationship between a selected practice and its tools when unambiguous.
+function fallbackSkillPhrases(names,lang){
+  const connector={en:"with",de:"mit",fr:"avec",es:"con",it:"con",nl:"met",pt:"com"}[lang];
+  if(!connector)return names;
+  const left=new Set(names),phrases=[];
+  for(const [method,tool] of practiceTools){
+    const methods=[...left].filter(n=>method.test(n)),tools=[...left].filter(n=>tool.test(n));
+    if(!methods.length || !tools.length)continue;
+    const list=new Intl.ListFormat(lang);
+    phrases.push(list.format(methods)+" "+connector+" "+list.format(tools));
+    for(const n of [...methods,...tools])left.delete(n);
+  }
+  return [...phrases,...left];
+}
+
+export function proposeAtsSkills(doc,job,selected,groups=[]){
   const next=cloneResume(doc);
-  const lang=baseLanguage(doc.language || doc.sourceLanguage) || "en";
-  const skills=[], interests=[], groups=new Map();
-  const body=resumeText(next);
-  for(const term of new Set(terms)){
-    if(!term.trim() || atsHas(body,term))continue;
-    const label=originalCase(term,job);
-    // Professional disciplines need a corresponding role in the candidate's
-    // history. A headline may have been copied from the target posting.
-    const discipline=term.match(/^(.+) engineering$/iu)?.[1];
-    const roleMatch=discipline && next.sections.some(s=>s.visible && s.type==="experience" &&
-      s.items.some(item=>atsHas(item.title,discipline+" engineer")));
-    const family=roleMatch?"discipline":skillFamilies.findIndex(pattern=>pattern.test(term));
-    if(placeEquivalent(next,term,label))continue;
-    if(family===-1){
-      if(/^(?:marketing|sales|vertrieb|finance|healthcare|logistics|e-commerce|retail|fintech)$/iu.test(term))interests.push(label);
-      continue;
-    }
-    skills.push(label);
-    if(!groups.has(family))groups.set(family,[]);
-    groups.get(family).push(label);
+  const lang=baseLanguage(doc.language || doc.sourceLanguage || detectLanguage(resumeText(doc))) || "en";
+  const text=resumeText(doc);
+  const names=atsPhraseLabels(selected.filter(t=>proposableAtsTerm(t) && !atsHas(text,t)),job);
+  const used=new Set(),skills=[],areas=[];
+  let workSentence="";
+  const joiners={
+    en:"in on for with and using through across via of the as a an to including",
+    de:"mit und für in im auf über durch von der dem den als zur zum sowie",
+    es:"y e con para en de del el la mediante",fr:"et avec pour sur en de des du la le via",
+    nl:"en met in voor van via op",it:"e con in per di su tramite",pt:"e com em para de do da",
+    pl:"i z w na dla oraz",ar:"و في عبر على مع باستخدام",hi:"और व में के लिए साथ का से"
+  };
+  const allowed=new Set((joiners[lang] || "").split(" "));
+  const stops=stopWordsFor(lang);
+  // A model can return isolated nouns or attach a strength to an unrelated tool.
+  // Leave incomplete groups together for the language-specific formatter.
+  const linkable=practiceTools.filter(([practice,tool])=>names.some(n=>practice.test(n)) && names.some(n=>tool.test(n)));
+  for(const group of Array.isArray(groups)?groups:[]){
+    const pattern=group?.pattern;
+    if(typeof pattern!=="string" || pattern.length>150 || !["summary","skills"].includes(group.section))continue;
+    const ids=[...pattern.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1]));
+    if(!ids.length || ids.length>5 || new Set(ids).size!==ids.length || ids.some(id=>!names[id] || used.has(id)))continue;
+    const members=ids.map(id=>names[id]);
+    if(members.length>1 && members.some(n=>personalStrength.test(n)))continue;
+    if(linkable.some(([practice,tool])=>{
+      const first=members.findIndex(n=>practice.test(n));
+      const last=members.findIndex(n=>tool.test(n));
+      return (first>=0 || last>=0) && (first<0 || last<first);
+    }))continue;
+    const action=lang==="en" && group.section==="summary" && /^Worked on /u.test(pattern);
+    const rest=(action?pattern.slice(10):pattern).replace(/\[\d+\]/g," ");
+    if(/^[ ,]*$/.test(pattern) || /,\s*,/u.test(pattern) || !/\[\d+\]$/u.test(pattern))continue;
+    if(!/^[\p{L}\p{M} ,、،&()\-]*$/u.test(rest) ||
+      (rest.toLowerCase().match(/[\p{L}\p{M}]+/gu)||[]).some(w=>joiners[lang]?!allowed.has(w):!stops.has(w)))continue;
+    const phrase=pattern.replace(/\[(\d+)\]/g,(_,id)=>{
+      const name=names[Number(id)];
+      return lang==="en" && workArea.test(name)?name.toLowerCase():name;
+    }).trim();
+    if(ids.some(id=>!atsHas(phrase,names[id])) || /[,،]\s*[,،]/u.test(phrase))continue;
+    // Domains fit the profile. A disconnected product list does not.
+    const domain=ids.some(id=>workArea.test(names[id]));
+    if(action){
+      if(workSentence || !domain)continue;
+      workSentence=phrase+".";
+    }else (domain && group.section==="summary" ? areas : skills).push(phrase);
+    ids.forEach(id=>used.add(id));
+  }
+  const leftovers=names.filter((_,id)=>!used.has(id));
+  areas.push(...leftovers.filter(name=>workArea.test(name)));
+  skills.push(...fallbackSkillPhrases(leftovers.filter(name=>!workArea.test(name)),lang));
+  if(areas.length || workSentence){
+    const sentence=[workSentence,areas.length && workPhrase(areas,lang,true)].filter(Boolean).join(" ");
+    const profile=(next.summary || "").trim();
+    const boundary=profile.search(/\s+[•▪●]\s+|(?<=[.!?。])\s+(?=(?:based in|available|languages?|fluent in)\b)/iu);
+    if(boundary>0)next.summary=profile.slice(0,boundary)+(/^\s*[•▪●]/u.test(profile.slice(boundary))?" • ":" ")+sentence+profile.slice(boundary);
+    else next.summary=[profile.replace(/([^.!?。।])$/u,"$1."),sentence].filter(Boolean).join(" ");
   }
   if(skills.length){
-    let block=next.sections.find(s=>s.visible && (s.type==="skills" || s.type==="custom" && /skill/i.test(s.title)));
+    let block=next.sections.find(s=>s.visible && (s.type==="skills" || s.type==="custom" && /skills?/iu.test(s.title)));
     if(!block){
       block=newSection("skills",localizedSection("skills",lang));
       next.sections.push(block);
     }
-    const lines=block.text.split(/\r?\n/);
-    for(const [family,labels] of groups){
-      const index=family==="discipline" ? -1 : lines.findIndex(line=>line.split(/[,;:|·،]/u).some(t=>skillFamilies[family].test(t.trim())));
-      const line=index<0?"":lines[index];
-      const sep=line.includes("|")?" | ":line.includes("·")?" · ":lang==="ar"?"، ":", ";
-      // Keep related terms together when the posting supplies their relationship.
-      const joined=labels.map(label=>escapeRe(label)).join("|");
-      const pair=job.match(new RegExp("("+joined+")\\s*\\(("+joined+")\\)","iu"));
-      const entries=pair && pair[1].toLowerCase()!==pair[2].toLowerCase()
-        ? [pair[0],...labels.filter(label=>![pair[1],pair[2]].some(v=>v.toLowerCase()===label.toLowerCase()))] : labels;
-      if(index<0)lines.push(entries.join(sep));
-      else lines[index]=[line.trimEnd(),...entries].join(sep);
-    }
-    block.text=lines.filter(Boolean).join("\n");
+    const separator=lang==="ar"?"، ":["zh","ja"].includes(lang)?"、 ":", ";
+    const lines=block.text.trim().split(/\r?\n/).map(line=>line.replace(/[\s,،;·|]+$/u,"")).filter(Boolean);
+    block.text=[...lines,skills.join(separator)].join("\n");
   }
-  if(interests.length){
-    const title=interestHeadings[lang] || interestHeadings.en;
-    let section=next.sections.find(s=>s.visible && s.type==="custom" && s.title===title);
-    if(!section){section=newSection("custom",title);next.sections.push(section);}
-    section.text=[section.text,...interests].filter(Boolean).join(lang==="ar"?"، ":", ");
-  }
-  return {doc:next,skills,interests};
+  return {doc:next,used:used.size};
 }
 
 // Keyword drafts may recover evidence from the source CV, but never change
