@@ -94,7 +94,7 @@ export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,
     }).join("")}</div>`;
   }
   return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all Pro tools</h2>
-    <p>Enhance CV, Cover Letter, Write a résumé from scratch, Job Search and Interview prep are included. ${pricingNote(listing)}</p></div>
+    <p>Get AI Job Search, Enhance CV, Résumé Builder, Cover Letter, Interview Prep and document downloads. Pay once, with no automatic renewal. ${pricingNote(listing)}</p></div>
     ${selector}</div>${cards}</section>`;
 }
 

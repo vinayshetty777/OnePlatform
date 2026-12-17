@@ -10,7 +10,10 @@ with worker(india_upi=True, christmas=True) as (base, db), sync_playwright() as 
         page = ctx.new_page()
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.goto(base)
+        page.goto(base+"/?utm_source=instagram&utm_medium=paid_social#plans")
+        cta = page.locator("#plans a.cta")
+        expect(cta).to_have_attribute("href", "/register?next=%2Fats-checker")
+        expect(cta).to_be_in_viewport()
         def verify():
             cards = page.locator(".guide-plan")
             expect(cards).to_have_count(4)
@@ -19,7 +22,7 @@ with worker(india_upi=True, christmas=True) as (base, db), sync_playwright() as 
             expect(cards.first.locator(".guide-total")).to_contain_text("€2.99")
             expect(page.locator("body")).to_contain_text("26 December 2026, Berlin time")
             expect(page.locator("body")).not_to_contain_text("Savings are compared with buying")
-            for n,(reference,rate,total) in enumerate([("24.99","16.99","16.99"),("21.99","14.99","44.97"),("19.00","13.00","78.00")],1):
+            for n,(reference,rate,total) in enumerate([("24.99","14.99","14.99"),("21.99","11.99","35.97"),("19.00","9.99","59.94")],1):
                 card = cards.nth(n)
                 expect(card.locator(".guide-reference")).to_contain_text("From 27 Dec")
                 expect(card.locator("s")).to_have_text("€"+reference)
@@ -38,7 +41,7 @@ with worker(india_upi=True, christmas=True) as (base, db), sync_playwright() as 
         page.goto(base+"/plans")
         verify()
         expect(page.locator("#promo-info")).to_be_visible()
-        for i,amount in enumerate([1699,4497,7800],1):
+        for i,amount in enumerate([1499,3597,5994],1):
             with page.expect_request("**/api/checkout") as req, page.expect_navigation(url="**/plans?cancelled=1&fixture=default"):
                 page.locator("#offers article").nth(i).get_by_role("button").click()
             assert req.value.post_data_json["expectedAmount"] == amount

@@ -29,7 +29,7 @@ export function marketForCountry(country,scope){
 // Midnight in Berlin on 27 December is 23:00 UTC on 26 December.
 const christmasStart=Date.parse("2026-12-16T00:00:00+01:00");
 const christmasEnd=Date.parse("2026-12-27T00:00:00+01:00");
-const christmasRates={1:1699,3:1499,6:1300};
+const christmasRates={1:1499,3:1199,6:999};
 const decemberRates={1:2499,3:2199,6:1900};
 export function euroSchedule(env,now=Date.now()){
   if(env.EUR_CHRISTMAS_2026!=="1" || now<christmasStart)return null;

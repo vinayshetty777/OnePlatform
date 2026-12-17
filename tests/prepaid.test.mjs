@@ -1633,7 +1633,10 @@ test("Christmas prices and the 27 December changeover use Berlin time for EUR sa
     clock("2026-12-15T23:00:00Z");
     assert.equal((await pay(old[1])).status,409);
     const sale=await plans();
-    assert.deepEqual(sale.map(p=>p.amount),[299,1699,4497,7800]);
+    assert.deepEqual(sale.map(p=>p.amount),[299,1499,3597,5994]);
+    for(const [i,amount] of [1699,4497,7800].entries()){
+      assert.equal((await pay({...sale[i+1],amount})).status,409,"Reject stale Christmas prices");
+    }
     assert.deepEqual(sale.slice(1).map(p=>p.standardAmount),[2499,6597,11400]);
     assert.ok(!sale[0].christmas && sale.slice(1).every(p=>p.christmas));
     clock("2026-12-26T22:59:59.999Z");
@@ -1660,7 +1663,7 @@ test("Christmas prices and the 27 December changeover use Berlin time for EUR sa
     }
     assert.equal((await pay(standard[1],attempt)).status,409);
     assert.equal(stripe.mock.callCount(),calls);
-    assert.equal(db.prepare("SELECT amount FROM prepaid_orders WHERE id=?").get(attempt).amount,1699);
+    assert.equal(db.prepare("SELECT amount FROM prepaid_orders WHERE id=?").get(attempt).amount,1499);
     for(const plan of standard)await check(plan);
     db.close();
   }
