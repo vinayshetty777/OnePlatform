@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseCv, searchProfileFromCv, jobMatchLevel, listingAtsMatch, displayedAtsReport} from "../studio-core.mjs";
+import {parseCv, searchProfileFromCv, jobMatchLevel, listingComparison, listingAtsMatch, displayedAtsReport} from "../studio-core.mjs";
 import {jobSourceRun} from "../job-sources.mjs";
 
 const cv=[
@@ -175,4 +175,19 @@ test("skill-backed suggestions work without an explicit job title and avoid gues
   assert.deepEqual(skills("Python, Docker, SQL, Excel").titles,[]);
   const software=searchProfileFromCv(aiCv.replaceAll("AI Engineer","Software Engineer"));
   assert.ok(software.relatedTitles["Software Engineer"].includes("Machine Learning Engineer"));
+});
+
+test("job comparisons explain provider skills, keep editor scores and avoid guessing on stubs",()=>{
+  const doc=parseCv(cv),job={title:"Data Engineer",skills:["Tableau","TABLEAU","Java","SQL"],description:"Python"};
+  assert.equal(listingComparison(job,null),null);
+  const partial=listingComparison(job,doc);
+  assert.equal(partial.score,null);
+  assert.ok(partial.matched.includes("Tableau") && partial.matched.includes("SQL"));
+  assert.ok(partial.missing.includes("Java"));
+  job.description="Maintain reporting pipelines and improve data quality with finance teams.";
+  const match=listingComparison(job,doc,["SQL","Python"]);
+  assert.equal(match.score,listingAtsMatch({...job,skills:[]},doc).score);
+  assert.equal(match.matched.filter(x=>x.toLowerCase()==="tableau").length,1);
+  assert.ok(match.matched.includes("SQL") && !match.matched.includes("Java"));
+  assert.ok(match.missing.includes("Java"));
 });

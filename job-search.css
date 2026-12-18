@@ -150,3 +150,9 @@ body{margin:0;background:#f8f8f8;color:#171717;font:15px/1.5 Inter,Arial,sans-se
 .free-banner a.primary{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:13px 20px;min-height:44px;background:#171717;color:#fff;border-radius:28px;font-weight:600}
 .free-banner[hidden],body[data-free-search] .search-panel[hidden]{display:none!important}
 @media(max-width:600px){.free-banner{padding:16px}.free-banner a.primary{width:100%}}
+
+.finder #job-search[hidden],.finder #cv-titles[hidden]{display:none!important}
+.finder .job .matched{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0;font-size:.88rem}
+.finder .job .matched strong{margin-right:4px}
+.finder .job .matched span{padding:4px 10px;border-radius:20px;background:#f2f2f3;max-width:100%}
+.finder .job .score-description textarea{display:block;width:100%;min-height:110px;margin:12px 0;resize:vertical}

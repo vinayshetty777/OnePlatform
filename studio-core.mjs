@@ -5020,15 +5020,30 @@ export function listingAtsMatch(job,doc,skills=[]) {
   const report=displayedAtsReport({...doc,postingCompany:job.company || "",postingLocation:job.location || ""},
     description,{targetTitle:job.title || "",sourceCv:doc.sourceCv || ""});
   const terms=items=>items.slice(0,12).map(k=>originalCase(k.term,description));
-  const hay=" "+skillKey([job.title,requirementsText(description,job.company,job.location)].join(" "))+" ";
+  const supplied=Array.isArray(job.skills)?job.skills.filter(s=>typeof s==="string" && s.trim() && s.length<=90):[];
+  const hay=" "+skillKey([job.title,requirementsText(description,job.company,job.location),...supplied].join(" "))+" ";
   const exact=skills.filter(skill=>{
     const term=skillKey(skill);
     return term.length>=2 && hay.includes(" "+term+" ");
   });
   const hits=new Map();
-  for(const term of [...exact,...terms(report.keywords.filter(k=>k.inResume))]){
+  // Board tags can give a more precise explanation. Keep the numerical score
+  // on the same posting text as the résumé editor.
+  const evidence=supplied.length ? listingSkillEvidence({...job,skills:supplied},doc) : {matched:[],missing:[]};
+  for(const term of [...exact,...evidence.matched,...terms(report.keywords.filter(k=>k.inResume))]){
     if(!hits.has(skillKey(term)))hits.set(skillKey(term),term);
   }
   return {score:report.score,exactSkills:exact.length,matched:[...hits.values()].slice(0,12),
-    missing:terms(report.missing).filter(term=>!hits.has(skillKey(term)))};
+    missing:[...new Map([...evidence.missing,...terms(report.missing)].map(t=>[skillKey(t),t])).values()]
+      .filter(term=>!hits.has(skillKey(term))).slice(0,12)};
+}
+
+// Short board previews can expose real requirements even before the full
+// description arrives. Explain those terms without inventing an ATS score.
+export function listingComparison(job,doc,skills=[]) {
+  if(!doc)return null;
+  const full=listingAtsMatch(job,doc,skills);
+  if(full)return full;
+  const {matched,missing}=listingSkillEvidence(job,doc);
+  return {score:null,exactSkills:0,matched:matched.slice(0,12),missing:missing.slice(0,12)};
 }

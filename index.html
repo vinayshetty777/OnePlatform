@@ -34,6 +34,7 @@ __PLATFORM_MENU__
         <textarea id="cv-text" placeholder="Paste your summary, skills and experience" rows="5"></textarea>
         <button type="button" class="primary" id="use-text">Use this résumé</button>
       </div>
+      <p class="hint" id="return-note" hidden>This tab keeps your résumé and search for up to six hours. Remove the résumé to clear it.</p>
       <div id="cv-message" role="status"></div>
       <div id="cv-profile" hidden>
         <div id="cv-progress" hidden>
@@ -116,15 +117,16 @@ __PLATFORM_MENU__
 </main>
 <script type="module">
 import {listingActivity} from "/cv-assets/prep-library.js";
-import {withinJobSearchWindow,listingSkillEvidence,migrateResume,resumeText,parseCv,decodeCvEntities,searchProfileFromCv,listingAtsMatch,jobMatchLevel} from "/cv-assets/studio-core.js";
+import {withinJobSearchWindow,listingSkillEvidence,migrateResume,resumeText,parseCv,decodeCvEntities,searchProfileFromCv,listingComparison,jobMatchLevel} from "/cv-assets/studio-core.js";
 import {POSTING_LIMIT} from "/cv-assets/posting-context.mjs";
 import {readLocal,extractCvDocument} from "/cv-assets/studio-ui.js";
 import {attachCityPicker,resumeSearchPlace} from "/cv-assets/city-picker.js";
+import {gzipSync,gunzipSync,strFromU8,strToU8} from "/cv-assets/zip.js";
 const $ = id => document.getElementById(id);
 const freeSearch=document.body.dataset.freeSearch==="1";
 let freeUsed=false;
 let country = location.pathname.slice(1);
-let preferredCountry=country;
+let preferredCountry=country,accountCountry=country;
 // Germany, the US and India have their own sources and region-aware matching; every other country (/gb, /ca, …) uses
 // the worldwide sources with a region and a city field.
 let isWorld = !["germany", "us", "india"].includes(country);
@@ -316,10 +318,10 @@ function detailQuery(job){
   if(job.source==="Fantastic.jobs")return;
   if(job.detailId && job.provider==="bundesagentur")
     return new URLSearchParams({source:job.provider,id:job.detailId});
-  if(!job.description && /^https:\/\/(?:boards\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.(?:eu\.)?lever\.co)\//i.test(job.url || "")){
+  if(!job.fullText && (job.description || "").trim().length<40 && /^https:\/\/(?:boards\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.(?:eu\.)?lever\.co)\//i.test(job.url || "")){
     return new URLSearchParams({source:"employer",url:job.url.split(/[?#]/)[0]});
   }
-  if(!job.description && /^https:\/\/jobs\.smartrecruiters\.com\//i.test(job.url || "")){
+  if(!job.fullText && (job.description || "").trim().length<40 && /^https:\/\/jobs\.smartrecruiters\.com\//i.test(job.url || "")){
     const path=job.url.match(/^https:\/\/jobs\.smartrecruiters\.com\/([\w-]+)\/([\w-]+)/i);
     if(path)return new URLSearchParams({source:"smartrecruiters",board:path[1],id:path[2]});
   }
@@ -330,7 +332,7 @@ function enrich(job){
   if(details.has(key))return details.get(key);
   const generation=detailsGeneration;
   const pending=api("/api/job-detail?"+query).then(data=>{
-    if(generation!==detailsGeneration || !data.description?.trim())return;
+    if(generation!==detailsGeneration || job.fullText || !data.description?.trim() || data.description.trim().length<=(job.description || "").trim().length)return;
     job.description=data.description;job.descriptionTruncated=data.descriptionTruncated;
     job.fullText=true;cards.delete(job);
     scoreJobs([job]);queuePaint();
@@ -366,38 +368,37 @@ function scoreKey(job){
   // Sorting may compare each long description dozens of times. Reuse its key
   // until the full posting replaces a brief board listing.
   let record=scoreKeys.get(job);
-  if(!record || record.description!==job.description){
-    record={description:job.description,key:JSON.stringify([job.url,job.title,job.company,job.location,job.description])};
+  if(!record || record.description!==job.description || record.skills!==job.skills || record.fullText!==job.fullText || record.detailId!==job.detailId){
+    record={description:job.description,skills:job.skills,fullText:job.fullText,detailId:job.detailId,
+      key:JSON.stringify([job.url,job.title,job.company,job.location,job.description,job.skills,job.detailId,job.fullText])};
     scoreKeys.set(job,record);
   }
   return record.key;
 }
-const fitOf=job=>comparisonResume ? scoreCache.get(scoreKey(job))?.score ?? null : null;
-const exactSkillsOf=job=>comparisonResume ? scoreCache.get(scoreKey(job))?.exactSkills || 0 : 0;
+const comparing=()=>Boolean(comparisonResume);
+const fitOf=job=>comparing() ? scoreCache.get(scoreKey(job))?.score ?? null : null;
+const exactSkillsOf=job=>comparing() ? scoreCache.get(scoreKey(job))?.exactSkills || 0 : 0;
 function resetScores(){
   ++rankGeneration;hasScore=false;
   clearTimeout(rankTimer);clearTimeout(renderTimer);renderTimer=null;
   ranker?.terminate();ranker=null;rankBusy=false;
   scoreCache=new Map();rankQueue=[];activeBatch=[];pendingScores=new Set();
 }
-function scoreJobs(listings){
+function scoreJobs(listings,{fetchDetails=true}={}){
   if(!comparisonResume)return;
-  fillDetails(listings);
+  if(fetchDetails)fillDetails(listings);
   for(const job of listings){
     const key=scoreKey(job);
-    if(!job.description || job.description.length<40 || (!freeSearch && job.detailId && !job.fullText)){
-      scoreCache.set(key,null);continue;
-    }
+    if(scoreCache.has(key) || pendingScores.has(key))continue;
     // Compute the first real score with the already loaded evaluator instead of
     // waiting for an additional worker module download on a cold search.
     if(!hasScore){
       try{
-        const match=listingAtsMatch(job,comparisonResume,profile.skills);
+        const match=listingComparison(job,comparisonResume,profile.skills);
         scoreCache.set(key,match);hasScore=Boolean(match);
       }catch{scoreCache.set(key,null);}
       continue;
     }
-    if(scoreCache.has(key) || pendingScores.has(key))continue;
     pendingScores.add(key);rankQueue.push({key,job});
   }
   rankNext();
@@ -434,11 +435,11 @@ function rankNext(){
   activeBatch=rankQueue.splice(0,ranker && scoreCache.size ? 12 : 1);
   if(ranker){
     rankTimer=setTimeout(fallback,4500);
-    ranker.postMessage({rows:activeBatch.map(({job:{title,company,location,description}},id)=>({title,company,location,description,id}))});
+    ranker.postMessage({rows:activeBatch.map(({job:{title,company,location,description,skills,detailId,fullText}},id)=>({title,company,location,description,skills,detailId,fullText,id}))});
   }else setTimeout(()=>{
     if(generation!==rankGeneration)return;
     let match=null;
-    try{match=listingAtsMatch(activeBatch[0].job,comparisonResume,profile.skills);}catch{}
+    try{match=listingComparison(activeBatch[0].job,comparisonResume,profile.skills);}catch{}
     finish([{id:0,match}]);
   },0);
 }
@@ -464,6 +465,8 @@ function queueCvSearch(){
 function setProfile(doc,raw,label,{keepQuery=false}={}){
   const next=doc ? searchProfileFromCv(raw || resumeText(doc),doc) : null;
   const place=resumeSearchPlace(next?.location,preferredCountry);
+  if(freeUsed)keepQuery=true;
+  forgetSearch();
   comparisonResume=doc;profile=next;searchCv=raw;
   // A replacement is a new search, even if a title was typed manually or
   // restored from a shared URL. Sorting existing results is a separate action.
@@ -478,7 +481,7 @@ function setProfile(doc,raw,label,{keepQuery=false}={}){
       "Review the details above and select Search jobs." : "Choose a role and location to see openings here.";
   }
   $("cv-name").textContent=label || "Match my résumé";
-  $("cv-profile").hidden=$("remove-cv").hidden=!doc;
+  $("return-note").hidden=$("cv-profile").hidden=$("remove-cv").hidden=!doc;
   $("use-saved").hidden=!savedResume || savedResume===doc;
   $("upload-cv").textContent=doc?"Replace":"Upload résumé";
   $("cv-titles").replaceChildren();
@@ -511,7 +514,7 @@ function setProfile(doc,raw,label,{keepQuery=false}={}){
     $("paste-panel").hidden=true;$("paste-cv").setAttribute("aria-expanded","false");
   }
   $("cv-text").value="";
-  if(keepQuery && jobs.length){scoreJobs(jobs);setFilterChoices();saveFiltersToUrl();}
+  if(keepQuery && jobs.length){scoreJobs(jobs);setFilterChoices();if(!freeSearch)saveFiltersToUrl();}
   render();
   if(!keepQuery && doc)queueCvSearch();
 }
@@ -591,8 +594,8 @@ function skillComparison(job){
   details.append(node("summary","Compare skills with my résumé"),body);
   details.ontoggle=async()=>{
     if(!details.open)return;
-    if(!comparisonResume && !savedResume){body.textContent="Upload a résumé to compare skills with this posting.";return;}
-    const {matched,missing}=scoreCache.get(scoreKey(job)) || listingSkillEvidence(job,comparisonResume || savedResume);
+    if(!comparing() && !savedResume){body.textContent="Upload a résumé to compare skills with this posting.";return;}
+    const {matched,missing}=scoreCache.get(scoreKey(job)) || (comparisonResume || savedResume ? listingSkillEvidence(job,comparisonResume || savedResume) : {matched:[],missing:[]});
     body.replaceChildren();
     if(matched.length)body.append(node("p","In your résumé: "+matched.join(", ")));
     if(missing.length)body.append(node("p","Mentioned in the posting, not found in your résumé: "+missing.join(", ")));
@@ -612,7 +615,7 @@ function filteredJobs() {
 const filterIds = [...Object.keys(facets),"posted","salary","include","exclude","hide-companies","sort"];
 function clearFilters() {
   for (const id of filterIds) $(id).value = id === "sort" ? "relevance" : "";
-  $("sort").value=profile?"fit":"relevance";
+  $("sort").value=comparing()?"fit":"relevance";
   $("entry-scope").value="";
   $("related").checked = Boolean(profile);
   $("with-salary").checked = false;
@@ -708,7 +711,7 @@ function render() {
   $("saved").textContent = showingSaved ? "Back to results" : "Saved listings";
   $("result-tools").hidden=showingSaved || !jobs.length;
   $("filters").hidden = !filtersOpen || showingSaved || !jobs.length;
-  $("rank-status").hidden=showingSaved || !comparisonResume || !jobs.length;
+  $("rank-status").hidden=showingSaved || !comparing() || !jobs.length;
   const scoring=pendingScores.size || detailBusy;
   $("rank-more").hidden=$("rank-status").hidden || Boolean(scoring) ||
     !jobs.some(job=>!job.fullText && detailQuery(job) && !details.has(listingKey(job)));
@@ -737,7 +740,7 @@ function render() {
       loading?"Searching in "+place+"…":$("status").textContent || "No matches in "+place+".";
     if($("cv-progress-text").textContent!==label)$("cv-progress-text").textContent=label;
     $("view-matches").hidden=!count;
-    $("whole-country").hidden=loading || !searchedLocation || count>=5 || Boolean(jobs.length && !count);
+    $("whole-country").hidden=freeUsed || loading || !searchedLocation || count>=5 || Boolean(jobs.length && !count);
     $("whole-country").textContent="Search all of "+labels[country];
   }
   showActivity(available);
@@ -745,9 +748,11 @@ function render() {
   $("show-more").textContent="Show "+Math.min(30,available.length-visibleLimit)+" more results";
   const displayed=available.slice(0,visibleLimit).map(job => {
     const old=cards.get(job);
+    const match=comparing() && !showingSaved ? scoreCache.get(scoreKey(job)) : undefined;
     const fit=fitOf(job),saved=applications.get(listingKey(job));
-    if(old && old.fit===fit && old.saved===saved && old.account===accountKey && old.revision===cvRevision && old.view===showingSaved)return old.card;
+    if(old && old.match===match && old.fit===fit && old.saved===saved && old.account===accountKey && old.revision===cvRevision && old.view===showingSaved)return old.card;
     const card = node("article", "", "job"), top = node("div", "", "job-top");
+    card.dataset.jobKey=listingKey(job);
     top.append(node("h3",job.title));
     if(job.eligibility)top.append(node("span",job.eligibility,"muted"));
     const credit=listingCredit(job);
@@ -765,7 +770,7 @@ function render() {
       const badge=node("div","","fit");
       badge.append(node("strong",fit+"%"),node("small","ATS match"));
       card.classList.add("ranked");card.append(badge);
-    }else if(comparisonResume && !showingSaved && scoreCache.has(scoreKey(job))){
+    }else if(match!==undefined){
       tags.push("Limited posting details");
     }
     if (tags.length) {
@@ -775,9 +780,34 @@ function render() {
     }
     const pay = job.salary || (job.salaryMin ? "From " + ({EUR:"€",USD:"$",INR:"₹",GBP:"£"}[job.salaryCurrency] || "") + job.salaryMin.toLocaleString() + " a year" : "");
     if (pay || job.experience) card.append(node("p",[pay,job.experience].filter(Boolean).join(" · "),"muted"));
-    const match=scoreCache.get(scoreKey(job));
-    if(match?.matched.length)card.append(node("p","Matched · "+match.matched.slice(0,6).join(", "),"matched"));
-    else if (Array.isArray(job.skills) && job.skills.length) card.append(node("p",job.skills.slice(0,8).join(", "),"muted"));
+    if(match!==undefined){
+      const row=node("div","","matched");
+      row.append(node("strong","Matching keywords"));
+      if(match?.matched.length){
+        for(const term of match.matched)row.append(node("span",term));
+      }else row.append(node("small",fit===null?"No matching keywords in the available details.":"No matching keywords detected."));
+      card.append(row);
+      if(fit===null && comparisonResume){
+        const more=node("details","","score-description");
+        const text=node("textarea");
+        text.setAttribute("aria-label","Job description for "+job.title);
+        text.placeholder="Paste the full job description";
+        text.maxLength=24000;
+        const check=button("Check ATS match",()=>{
+          const description=text.value.trim();
+          if(description.length<40){
+            text.setCustomValidity("Paste at least 40 characters from the job description.");
+            text.reportValidity();return;
+          }
+          job.description=description;job.fullText=true;job.descriptionTruncated=false;
+          cards.delete(job);
+          scoreJobs([job]);render();
+        });
+        text.oninput=()=>text.setCustomValidity("");
+        more.append(node("summary","Paste the job description for an ATS score"),text,check);
+        card.append(more);
+      }else if(fit===null)card.append(node("p","More posting details are needed for an ATS score.","muted"));
+    }else if(!comparing() && Array.isArray(job.skills) && job.skills.length)card.append(node("p",job.skills.slice(0,8).join(", "),"muted"));
     card.append(skillComparison(job));
     const actions = node("div", "", "buttons");
     if(!freeSearch)actions.append(prepLink(job));
@@ -858,7 +888,7 @@ function render() {
       }
     }
     card.append(actions);
-    cards.set(job,{card,fit,saved,account:accountKey,revision:cvRevision,view:showingSaved});
+    cards.set(job,{card,fit,match,saved,account:accountKey,revision:cvRevision,view:showingSaved});
     if(old)for(const detail of old.card.querySelectorAll("details[open]")){
       const replacement=[...card.querySelectorAll("details")].find(d=>d.firstChild.textContent===detail.firstChild.textContent);
       if(replacement)replacement.open=true;
@@ -885,7 +915,7 @@ for (const id of [...Object.keys(facets),"posted","salary","related","with-salar
 let filterTimer;
 for (const id of ["include","exclude","hide-companies"]) $(id).addEventListener("input",() => { clearTimeout(filterTimer); filterTimer = setTimeout(refilter, 200); });
 $("sort").addEventListener("change",()=>{
-  if($("sort").value==="fit" && !comparisonResume){
+  if($("sort").value==="fit" && !comparing()){
     if(savedResume)useSavedResume(true);
     else{$("sort").value="relevance";$("cv-message").textContent="Choose a résumé to sort jobs by ATS match.";$("upload-cv").focus();}
   }
@@ -918,13 +948,131 @@ function showApplications(view){
 $("saved").onclick=()=>showApplications(showingSaved?"":applicationView);
 $("draft-applications").onclick=()=>showApplications("in-progress");
 $("submitted-applications").onclick=()=>showApplications("submitted");
-window.addEventListener("pageshow",event=>{if(event.persisted && accountKey){if(freeSearch)location.reload();else loadApplications();}});
+window.addEventListener("pageshow",async event=>{
+  if(!event.persisted || !accountKey)return;
+  try{
+    const account=await api("/api/account");
+    if(account.storageKey!==accountKey)return location.replace("/jobs");
+    if(freeSearch || (searchedAt && Date.now()-searchedAt>=searchLifetime))return location.reload();
+    refreshCutoff();loadApplications();
+  }catch{location.reload();}
+});
 let variantRole=$("role").value, variantSelection=current.has("variants")?current.get("variants").split("|").filter(Boolean):undefined;
 const widerMatches=new Map();
+// A single, account-scoped search survives navigation in this tab only.
+// Never put CV text or skill signals in a URL or persistent local storage.
+const returnKey=()=>"ats:job-return:"+accountKey;
+const searchLifetime=6*60*60*1000;
+let searchedAt=0,displayedVariants=[];
+function forgetSearch(){
+  if(accountKey)try{sessionStorage.removeItem(returnKey());}catch{}
+}
+function rememberSearch(){
+  if(!accountKey || $("signout")?.disabled || !jobs.length || !searchedAt)return;
+  if(Date.now()-searchedAt>=searchLifetime){forgetSearch();return;}
+  const values=Object.fromEntries(["role","location","region","area","entry-scope","days",...filterIds].map(id=>[id,$(id).value]));
+  const checked=["remote-wide","related","with-salary"].filter(id=>$(id).checked);
+  const anchor=showingSaved?null:[...$("results").children].find(card=>card.getBoundingClientRect().bottom>80);
+  const data={at:searchedAt,free:freeSearch,path:location.pathname+location.search,country,preferredCountry,
+    values,checked,filtersOpen,visibleLimit,scroll:showingSaved?0:window.scrollY,anchor:anchor?.dataset.jobKey,offset:anchor?.getBoundingClientRect().top,
+    placeChoice:$("job-search").elements.namedItem("placeChoice")?.value,
+    query:lastQuery?.toString(),nextPage,sourceTotals,searchedRole,searchedLocation,variantRole,variantSelection,displayedVariants,
+    jobs,wider:[...widerMatches.values()],cvSearchActive,cv:searchCv,doc:searchCv?null:comparisonResume,label:$("cv-name").textContent,
+    scores:jobs.map(job=>scoreCache.get(scoreKey(job))),details:[...details.keys()]};
+  try{
+    // Compress long descriptions before storing. Discard optional widening
+    // suggestions first if a large search runs into the tab's storage quota.
+    const save=()=>sessionStorage.setItem(returnKey(),strFromU8(gzipSync(strToU8(JSON.stringify(data)),{level:1}),true));
+    try{save();}catch{
+      data.wider=[];data.scores=[];
+      save();
+    }
+  }catch{forgetSearch();}
+}
+window.addEventListener("pagehide",rememberSearch);
+function readSearch(){
+  if(!accountKey || showingSaved)return;
+  try{
+    const raw=sessionStorage.getItem(returnKey());
+    if(!raw)return;
+    const state=JSON.parse(strFromU8(gunzipSync(strToU8(raw,true))));
+    if(state.free!==freeSearch || !state.at || Date.now()-state.at>=searchLifetime || !state.jobs?.length){
+      forgetSearch();return;
+    }
+    // A shared search URL or an explicitly different market takes precedence.
+    if(!freeSearch && state.path!==location.pathname+location.search &&
+       (location.search || (country!==state.country && country!==accountCountry)))return;
+    return state;
+  }catch{forgetSearch();}
+}
+function restoreSearch(state){
+  if(!state)return false;
+  const doc=state.cv?parseCv(state.cv):state.doc;
+  if(!freeSearch){
+    startFreshSearch({country:state.country});
+    preferredCountry=state.preferredCountry;
+    const url=new URL(state.path,location.origin);
+    url.searchParams.delete("view");
+    history.replaceState(null,"",url);
+    lastQuery=new URLSearchParams(state.query);
+    nextPage=state.nextPage;
+    sourceTotals=state.sourceTotals;
+    variantRole=state.variantRole;
+    variantSelection=state.variantSelection;
+    renderVariants(state.displayedVariants);
+    for(const job of state.wider)widerMatches.set(listingKey(job),job);
+    searchedRole=state.searchedRole;searchedLocation=state.searchedLocation;
+  }
+  if(doc)setProfile(doc,state.cv,state.label,{keepQuery:true});
+  searchedAt=state.at;
+  cvSearchActive=state.cvSearchActive;
+  jobs=state.jobs;
+  for(const key of state.details)details.set(key,Promise.resolve());
+  detailCount=details.size;
+  jobs.forEach((job,i)=>{
+    const match=state.scores[i];
+    if(match){scoreCache.set(scoreKey(job),match);hasScore=true;}
+  });
+  setFilterChoices();
+  for(const [id,value] of Object.entries(state.values))$(id).value=value;
+  for(const id of ["remote-wide","related","with-salary"])$(id).checked=state.checked.includes(id);
+  cityPicker.setCountry(country,state.placeChoice || "restore");
+  syncSearchArea();indicateRole();
+  visibleLimit=state.visibleLimit;filtersOpen=state.filtersOpen;
+  $("toggle-filters").setAttribute("aria-expanded",String(filtersOpen));
+  scoreJobs(jobs,{fetchDetails:false});
+  setFilterChoices();
+  if(!freeSearch){
+    $("status").textContent="Restored your search from "+new Date(state.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+". Select Search jobs for fresh listings.";
+    $("coverage").textContent="";
+    offerWiderWindow();
+  }
+  render();
+  requestAnimationFrame(()=>{
+    const anchor=[...$("results").children].find(card=>card.dataset.jobKey===state.anchor);
+    const top=anchor && state.scroll>0 ? window.scrollY+anchor.getBoundingClientRect().top-state.offset : state.scroll;
+    window.scrollTo({top,behavior:"instant"});
+  });
+  return true;
+}
+function renderVariants(titles){
+  displayedVariants=titles || [];
+  $("variants").replaceChildren(...displayedVariants.map(title=>{
+    const chip=node("button",title+" ×","secondary");chip.type="button";chip.setAttribute("aria-label","Remove "+title);
+    chip.onclick=()=>{variantSelection=displayedVariants.filter(term=>term!==title);submitSearch(null,lastQuery.has("auto"));};
+    return chip;
+  }));
+}
+
 $("job-search").onsubmit=ev=>submitSearch(ev);
-function showFreeMatches(saved){
+function showFreeMatches(saved,state){
   freeUsed=true;
-  document.querySelector(".search-panel").hidden=true;
+  const panel=document.querySelector(".search-panel");
+  panel.hidden=!saved?.jobs?.length;
+  panel.inert=false;
+  $("job-search").hidden=true;
+  $("cv-titles").hidden=true;
+  $("search-disclosure").firstChild.textContent="Compare a résumé with these jobs in this tab. Changing it won’t use another search. ";
   $("free-upgrade").hidden=false;
   $("free-note").hidden=true;
   $("retry-search").hidden=true;
@@ -936,10 +1084,17 @@ function showFreeMatches(saved){
     $("days").value=String(saved.days || "");
     $("entry-scope").value=saved.level || "";
     $("related").checked=true;
-    jobs=saved.jobs.filter(job=>withinJobSearchWindow(job,saved.days));
-    scoreJobs(jobs);
-    setFilterChoices();
-  }
+    const rows=saved.jobs.filter(job=>withinJobSearchWindow(job,saved.days));
+    const same=state && rows.length>0 && rows.length===state.jobs.length && rows.every((job,i)=>listingKey(job)===listingKey(state.jobs[i]));
+    if(!same || !restoreSearch(state)){
+      forgetSearch();
+      searchedAt=Date.now();
+      jobs=rows;
+      scoreJobs(jobs);
+      setFilterChoices();
+    }
+  }else forgetSearch();
+  panel.hidden=!jobs.length;
   $("status").textContent=jobs.length?
     "Your free search is complete. You can reopen these matches for six hours." :
     "Your free search is complete. These matches are no longer available.";
@@ -947,7 +1102,7 @@ function showFreeMatches(saved){
 }
 async function loadFreeAccess(){
   const result=await api("/api/jobs/free");
-  if(result.used)showFreeMatches(result.saved);
+  if(result.used)showFreeMatches(result.saved,readSearch());
   else{
     $("free-note").hidden=false;
     $("search").disabled=false;
@@ -1049,6 +1204,7 @@ async function submitSearch(ev,auto=false){
     widerMatches.clear();
   }
   showingSaved=false;searchedRole=role;searchedLocation=searchLocation;
+  searchedAt=Date.now();
   lastQuery=params;
   cvSearchActive=Boolean(profile);
   const pending=readResults(++searchVersion,false);
@@ -1068,6 +1224,7 @@ function cancelSearch(){
   $("job-search").removeAttribute("aria-busy");
 }
 function clearResults(){
+  forgetSearch();searchedAt=0;displayedVariants=[];
   jobs=[];searchedRole="";searchedLocation="";visibleLimit=30;sourceTotals={};
   detailsGeneration++;details=new Map();detailBusy=0;detailQueue=[];detailCount=0;detailLimit=12;
   widerMatches.clear();
@@ -1075,6 +1232,22 @@ function clearResults(){
   $("retry-search").hidden=true;
   $("widen").hidden=true;$("widen").onclick=null;$("widen").textContent="";
   resetScores();
+}
+function offerWiderWindow(){
+  const days=Number(lastQuery.get("days")),target=days<30?30:0;
+  const candidates=[...new Map([...jobs,...widerMatches.values()].map(job=>[listingKey(job),job])).values()].filter(job=>withinJobSearchWindow(job,target));
+  const count=filteredJobs().length;
+  const available=candidates.filter(job=>passes(job,"date")).length;
+  $("widen").hidden=!(days && count<5 && available>count);
+  $("widen").textContent=(count || "No")+(count===1?" job":" jobs")+" in the last "+(days===1?"24 hours":days+" days")+". "+available+(target?" in the last 30 days":" at any time")+". Show them";
+  $("widen").onclick=()=>{
+    jobs=candidates;lastQuery.set("days",String(target || ""));$("days").value=String(target || "");$("posted").value="";
+    const page=new URL(location.href);
+    page.searchParams.set("days",$("days").value);page.searchParams.delete("f_posted");page.searchParams.delete("recent");
+    history.replaceState(null,"",page);
+    $("status").textContent="";$("coverage").textContent="";
+    nextPage=null;scoreJobs(jobs);setFilterChoices();render();offerWiderWindow();
+  };
 }
 async function readResults(version,more,requestedMore=false){
   const params=new URLSearchParams(lastQuery);
@@ -1108,7 +1281,7 @@ async function readResults(version,more,requestedMore=false){
         if(!withinJobSearchWindow(row,Number(params.get("days"))))continue;
         const key=listingKey(row);
         if(early.has(key))continue;
-        if(row.detailId && row.provider==="bundesagentur")row.description="";
+        if(row.detailId && row.provider==="bundesagentur" && !row.fullText)row.description="";
         early.set(key,row);newRows.push(row);
       }
       jobs=[...early.values()];
@@ -1132,20 +1305,19 @@ async function readResults(version,more,requestedMore=false){
       if(already.has(key))continue;
       already.add(key);
       const existing=early.get(key);
-      if(job.detailId && job.provider==="bundesagentur")job.description="";
+      if(job.detailId && job.provider==="bundesagentur" && !job.fullText)job.description="";
       if(retained)extra.push(job);
-      else if(existing && (existing.fullText || detailQuery(existing)))extra.push(existing);
+      else if(existing && (existing.fullText || (detailQuery(existing) && !job.fullText && (job.description || "").length<40))){
+        if(job.skills?.length && !existing.skills?.length)existing.skills=job.skills;
+        extra.push(existing);
+      }
       else extra.push(existing && scoreKey(existing)===scoreKey(job) ? Object.assign(existing,job) : job);
     }
     jobs=previous.concat(extra);
     scoreJobs(extra);
     variantRole=lastQuery.get("role");
     variantSelection=params.has("variants")?data.variants:undefined;
-    $("variants").replaceChildren(...(data.variants || []).map(title=>{
-      const chip=node("button",title+" ×","secondary");chip.type="button";chip.setAttribute("aria-label","Remove "+title);
-      chip.onclick=()=>{variantSelection=data.variants.filter(term=>term!==title);submitSearch(null,params.has("auto"));};
-      return chip;
-    }));
+    renderVariants(data.variants);
     for(const job of data.widerJobs || [])widerMatches.set(listingKey(job),job);
     nextPage=data.next || null;
     // Only the level-filter refresh needs to know which feeds participated.
@@ -1168,22 +1340,6 @@ async function readResults(version,more,requestedMore=false){
       !jobs.length && data.failed ? "No matches in the listings checked. Some listings are temporarily unavailable." : summary;
     $("retry-search").hidden=Boolean(jobs.length || (!data.failed && !limited));
     $("coverage").textContent=jobs.length ? jobs.length+(jobs.length===1?" relevant job":" relevant jobs") : "";
-    function offerWiderWindow(){
-      const days=Number(lastQuery.get("days")),target=days<30?30:0;
-      const candidates=[...new Map([...jobs,...widerMatches.values()].map(job=>[listingKey(job),job])).values()].filter(job=>withinJobSearchWindow(job,target));
-      const count=filteredJobs().length;
-      const available=candidates.filter(job=>passes(job,"date")).length;
-      $("widen").hidden=!(days && count<5 && available>count);
-      $("widen").textContent=(count || "No")+(count===1?" job":" jobs")+" in the last "+(days===1?"24 hours":days+" days")+". "+available+(target?" in the last 30 days":" at any time")+". Show them";
-      $("widen").onclick=()=>{
-        jobs=candidates;lastQuery.set("days",String(target || ""));$("days").value=String(target || "");$("posted").value="";
-        const page=new URL(location.href);
-        page.searchParams.set("days",$("days").value);page.searchParams.delete("f_posted");page.searchParams.delete("recent");
-        history.replaceState(null,"",page);
-        $("status").textContent="";$("coverage").textContent="";
-        nextPage=null;scoreJobs(jobs);setFilterChoices();render();offerWiderWindow();
-      };
-    }
     offerWiderWindow();
     render();
     // A strict city, date and experience query often has its first match on page two.
@@ -1282,7 +1438,7 @@ if(freeSearch){
   $("search-disclosure").firstChild.textContent="Your résumé fills in the form. Select Search jobs to share search terms and filters with job providers. ";
 }
 api("/api/account").then(async account => {
-  accountKey=account.storageKey;
+  accountKey=account.storageKey;accountCountry=account.country;
   if(freeSearch){
     loadingApplications=false;
     $("account").textContent=account.displayName;
@@ -1297,14 +1453,24 @@ api("/api/account").then(async account => {
   automaticSearch=account.privacy?.automaticSearch!==false;
   $("use-search-cv").hidden=!account.privacy?.hasSavedSearch;
   if(!automaticSearch)$("search-disclosure").firstChild.textContent="Review your filters first. Search jobs sends search terms and filters to job providers. ";
+  let restored=false;
+  if(!searchVersion && !cvRevision){
+    try{restored=restoreSearch(readSearch());}
+    catch{forgetSearch();$("status").textContent="Select Search jobs to refresh the listings.";}
+  }
   loadSavedResume().catch(()=>{});
   accountStorageKey = "desk-applications:" + account.storageKey;
   loadApplications();
   $("account").textContent = account.displayName;
   render();
+  if(!restored && !searchVersion && !cvRevision && $("role").value && !showingSaved && current.get("role")){
+    const navigation=performance.getEntriesByType("navigation")[0]?.type;
+    if(navigation==="back_forward" || navigation==="reload")$("status").textContent="Select Search jobs to refresh the listings.";
+    else $("job-search").requestSubmit();
+  }
 }).catch(e => { applicationError=e.message; loadingApplications=false; render(); });
 render();
-if (!freeSearch && $("role").value && !showingSaved) $("job-search").requestSubmit();
+
 </script>
 </body>
 </html>

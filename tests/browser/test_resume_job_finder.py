@@ -54,7 +54,7 @@ with worker(free_job_sources=live) as (base,db), sync_playwright() as pw:
                 west.update(provider="fantasticBoards",publisher="LinkedIn",source="Fantastic.jobs")
                 east.update(provider="jsearch",publisher="Local Jobs",source="JSearch")
             route.fulfill(json={"jobs":[west,
-                east,row("Data Engineer","North","Brief listing")],
+                east,dict(row("Data Engineer","North","Brief listing"),skills=["Tableau","Cypress"])],
                 "providers":["Example Jobs"],"checked":1})
         if not live:
             page.route("**/api/jobs?*",respond)
@@ -145,6 +145,13 @@ with worker(free_job_sources=live) as (base,db), sync_playwright() as pw:
             scores=[int(text.strip("%")) for text in page.locator(".fit strong").all_inner_texts()]
             assert scores[0]>scores[1]
             print("Ranked ATS matches", scores,flush=True)
+            north=page.locator("#results .job").filter(has_text="North")
+            expect(north.locator(".matched")).to_contain_text("Tableau")
+            expect(north.locator(".matched")).not_to_contain_text("Cypress")
+            north.locator(".score-description summary").click()
+            north.locator(".score-description textarea").fill(WEAK)
+            north.get_by_role("button",name="Check ATS match").click()
+            expect(north.locator(".fit")).to_be_visible()
             page.screenshot(path=output/"finder-results.png",full_page=True)
             page.locator("#entry-scope").select_option("Senior")
             expect(page.locator("#results .job")).to_have_count(1)
@@ -158,20 +165,34 @@ with worker(free_job_sources=live) as (base,db), sync_playwright() as pw:
             expect(page.locator("#build-job")).to_have_value(GOOD,timeout=30000)
             expect(page.locator("#cv-text")).to_have_value(CV)
             project=page.locator("#project-name").input_value()
+            count=len(queries)
+            page.locator('.op-header a[href="/jobs"]').first.click()
+            expect(page.locator("#results .job")).to_have_count(3)
+            expect(page.locator("#results .fit")).to_have_count(3)
+            expect(page.locator("#location")).to_have_value("Berlin")
+            expect(page.locator("#days")).to_have_value("7")
+            expect(page.locator("#cv-skills")).to_contain_text("Python")
+            expect(page.locator("#results .job").first.locator(".matched")).to_contain_text("Python")
+            assert len(queries)==count,queries
+            print("Enhance CV → AI Job Search retained three matches with zero new searches",flush=True)
+            expect(page.locator("#role")).to_have_value("Data Engineer")
+            page.locator("#results .job").first.get_by_role("button",name="Edit cover letter").click()
+            expect(page.locator("#job")).to_have_value(GOOD,timeout=30000)
+            expect(page.locator("#cv-text")).to_have_value(CV)
+            assert parse_qs(urlsplit(page.url).query)["project"]==[project]
+            count=len(queries)
+            page.go_back()
+            expect(page.locator("#results .job")).to_have_count(3)
+            expect(page.locator("#cv-skills")).to_contain_text("Python")
+            expect(page.locator("#location")).to_have_value("Berlin")
+            assert len(queries)==count
+            print("PDF, DOCX, TXT, paste, level, narrow layouts, Back and both project handoffs passed.",flush=True)
             page.goto(base+"/germany")
             page.locator("#paste-cv").click()
             page.locator("#cv-text").fill(CV)
             page.locator("#use-text").click()
             expect(page.locator("#role")).to_have_value("Data Engineer")
-            page.locator("#search").click()
-            expect(page.locator("#results .job").first).to_contain_text("East")
-            page.locator("#results .job").first.get_by_role("button",name="Edit cover letter").click()
-            expect(page.locator("#job")).to_have_value(GOOD,timeout=30000)
-            expect(page.locator("#cv-text")).to_have_value(CV)
-            assert parse_qs(urlsplit(page.url).query)["project"]==[project]
-            print("PDF, DOCX, TXT, paste, level, narrow layouts and both project handoffs passed.",flush=True)
-            page.goto(base+"/germany")
-            upload()
+            expect(page.locator("#location")).to_have_value("")
             details=[]
             def detail(route):
                 details.append(route.request.url)
@@ -192,7 +213,17 @@ with worker(free_job_sources=live) as (base,db), sync_playwright() as pw:
             expect(page.locator("#results .fit")).to_have_count(13,timeout=5000)
             assert len(details)==13 and "source=employer" in details[-1]
             expect(page.locator("#rank-more")).to_be_hidden()
+            page.locator("#results .job").nth(9).scroll_into_view_if_needed()
+            top=page.evaluate("window.scrollY")
+            page.reload()
+            expect(page.locator("#results .fit")).to_have_count(13)
+            page.wait_for_function("topY=>Math.abs(window.scrollY-topY)<80",arg=top,timeout=5000)
+            assert len(details)==13
             page.locator("#remove-cv").click()
             expect(page.locator("#results .fit")).to_have_count(0)
-            print("Lazy posting details, score updates and résumé removal passed.",flush=True)
+            page.reload()
+            expect(page.locator("#account")).to_have_text("cvfinder")
+            expect(page.locator("#results .fit")).to_have_count(0)
+            expect(page.locator("#cv-profile")).to_be_hidden()
+            print("Lazy posting details, scroll position, score updates and résumé removal passed.",flush=True)
         assert not agents and not errors,(agents,errors)

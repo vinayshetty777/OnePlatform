@@ -4101,7 +4101,7 @@ async function freeSearchDetail(job){
   const params=new URLSearchParams();
   if(job.detailId && job.provider==="bundesagentur"){
     params.set("source","bundesagentur");params.set("id",job.detailId);
-  }else if(!job.description && job.url){
+  }else if((job.description || "").trim().length<40 && job.url){
     const smart=job.url.match(/^https:\/\/jobs\.smartrecruiters\.com\/([\w-]+)\/([\w-]+)/i);
     if(smart){
       params.set("source","smartrecruiters");params.set("board",smart[1]);params.set("id",smart[2]);
@@ -4113,7 +4113,7 @@ async function freeSearchDetail(job){
     const response=await jobDetail({searchParams:params});
     if(response.ok){
       const detail=await response.json();
-      if(detail.description)Object.assign(job,detail,{fullText:true});
+      if(detail.description?.trim().length>(job.description || "").trim().length)Object.assign(job,detail,{fullText:true});
     }
   }catch{ /* The direct job link stays usable if the employer feed is offline. */ }
 }

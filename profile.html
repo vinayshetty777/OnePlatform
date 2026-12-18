@@ -782,6 +782,7 @@ if (window.ResizeObserver && document.querySelector(".op-header")) new ResizeObs
     try{
       const response=await fetch("/api/profile/privacy-settings",{method:"POST",headers:{"X-Workspace-Account":choices.storageKey,"Content-Type":"application/json","X-Data-Role-Desk":"session"},body:JSON.stringify({clearSavedSearch:true})});
       if(!response.ok || (await response.json()).hasSavedSearch)throw Error();
+      try{sessionStorage.removeItem("ats:job-return:"+choices.storageKey);}catch{}
       choices.hasSavedSearch=false;
       $("legacy-search").hidden=true;
       status.textContent="Saved search CV and filters removed.";

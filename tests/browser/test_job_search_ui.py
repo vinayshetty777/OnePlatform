@@ -29,7 +29,7 @@ with worker() as (base, db), sync_playwright() as pw:
         title = query["role"][0]
         offset = 3 if query.get("after") else 0
         now = datetime.now(timezone.utc)
-        jobs = [{"title": f"{title} {i}", "company": f"Firma {i}", "location": "Berlin", "provider": "JSearch",
+        jobs = [{"title": f"{title} {i}", "company": f"Firma {i}", "skills":["Jira","SQL","Cypress"], "location": "Berlin", "provider": "JSearch",
                  "description": "Automate software tests using Selenium, Postman and Jira. Write Python test scripts and SQL queries for the QA team.",
                  "url": f"https://example.invalid/{i}", "posted": (now - timedelta(hours=i)).isoformat(),
                  "workMode": "Hybrid" if i % 2 == 0 else "On-site", "seniority": "Senior"}
@@ -64,6 +64,10 @@ with worker() as (base, db), sync_playwright() as pw:
     assert len(manual) == 1, f"double click sent {len(manual)} searches"
     assert manual[0]["role"] == [title]
     expect(cards.first.locator(".fit")).to_contain_text("ATS match", timeout=15000)
+    expect(cards.locator(".fit")).to_have_count(3)
+    for card in cards.all():
+        expect(card.locator(".matched")).to_contain_text("Jira")
+        expect(card.locator(".matched")).not_to_contain_text("Cypress")
     assert manual[0]["location"] == ["Berlin"] and manual[0]["days"] == ["7"]
     assert manual[0]["level"] == ["Senior"] and manual[0]["remote"] == ["1"]
     assert all("sam@example.invalid" not in str(q) for q in calls)
@@ -76,6 +80,15 @@ with worker() as (base, db), sync_playwright() as pw:
     page.get_by_role("button", name="Filters", exact=True).click()
     page.locator("#workMode").select_option("Hybrid")
     expect(cards).to_have_count(2)
+    total=len(calls)
+    page.reload()
+    expect(page.locator("#cv-name")).to_have_text("cv.txt")
+    expect(page.locator("#workMode")).to_have_value("Hybrid")
+    expect(page.locator("#sort")).to_have_value("newest")
+    expect(page.locator("#entry-scope")).to_have_value("Senior")
+    expect(page.locator("#remote-wide")).to_be_checked()
+    expect(cards.locator(".fit")).to_have_count(2)
+    assert len(calls)==total
     page.locator("#workMode").select_option("")
     expect(cards).to_have_count(3)
     page.locator("#load-more").click()
@@ -101,7 +114,13 @@ with worker() as (base, db), sync_playwright() as pw:
     page.locator("#role").fill("Product Manager")
     page.get_by_role("button", name="Search jobs").click()
     expect(cards.first).to_contain_text("Product Manager")
+    expect(cards.locator(".fit, .matched")).to_have_count(0)
     assert calls[-1]["role"] == ["Product Manager"] and "signals" not in calls[-1]
+    total=len(calls)
+    page.goto(base+"/jobs")
+    expect(cards.first).to_contain_text("Product Manager")
+    expect(cards.locator(".fit, .matched")).to_have_count(0)
+    assert len(calls)==total
     # A partial response should offer a usable retry and keep the requested market.
     country_calls = []
     def retry_search(route):
@@ -123,6 +142,11 @@ with worker() as (base, db), sync_playwright() as pw:
     expect(cards.first).to_contain_text("Warszawa")
     expect(page.locator("#retry-search")).to_be_hidden()
     assert len(country_calls)==2 and all(q["country"]==["pl"] and q["location"]==["Warsaw"] for q in country_calls),country_calls
+    page.goto(base+"/jobs")
+    expect(cards.first).to_contain_text("Warszawa")
+    expect(page.locator("#country-pick")).to_have_value("pl")
+    expect(page.locator("#location")).to_have_value("Warsaw")
+    assert len(country_calls)==2
     def limited(route):
         route.fulfill(json={"jobs":[],"checked":5,"sourceMetrics":{"jsearch":{"skipped":"monthly budget reached"}}})
     page.route("**/api/jobs?*", limited)
