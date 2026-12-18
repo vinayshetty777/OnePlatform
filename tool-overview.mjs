@@ -47,7 +47,7 @@ const tools={
   },
   "/jobs":{
     name:"Job Search",tone:"plum",headline:"Find jobs that match your résumé.",
-    description:"Search by role or add a résumé to start with your job title and skills. Filter by country, city, experience level and posting date. With a résumé, you can sort jobs by ATS match.",
+    description:"Search by role or add a résumé to start with your job title and skills. Filter by country, city, experience level and posting date. With a résumé, you can sort jobs by ATS match. Register for one free search with up to five results. Additional searches and more results require Pro.",
     takeaway:{
       heading:"How should you use a job match score?",
       explanation:"The score estimates how closely your résumé matches the listing. For example, a product analyst opening might mention SQL and dashboards but also require experience designing experiments. Read the requirements before you choose a job. Open the listing to bring the posting into your résumé or cover letter.",
@@ -141,6 +141,7 @@ export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,
       <div id="preview-viewport" tabindex="0" role="region" aria-label="PDF page"></div>
     </article></section>
     <script type="module" src="/cv-assets/preview-build.js"></script>`:
+    path==="/jobs" && !signedIn?'<a class="guide-preview-link" href="/register?next=%2Fjobs">Try AI Job Search free</a>':
     path==="/enhance-cv"?'<a class="guide-preview-link" href="/register?next=%2Fenhance-cv">Create an account to preview one tailored résumé</a>':"";
   const heroHeading=freePreview?"h2":"h1";
   const hero=`<div class="guide-hero"><div class="guide-intro"><p class="guide-name">${tool.name}</p>

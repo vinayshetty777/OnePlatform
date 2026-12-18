@@ -30,6 +30,7 @@ const env = {
   ATS_TENANT_CREDENTIALS:localAtsTokens,
   EUR_CHRISTMAS_2026:process.env.EUR_CHRISTMAS_2026 ?? "1",
   INDIA_PAYMENTS_PAUSED:process.env.INDIA_PAYMENTS_PAUSED ?? "1",
+  FREE_JOB_SEARCH:process.env.FREE_JOB_SEARCH ?? "1",
   JOB_SOURCES_LOCAL_EXPANSION:"1",
   // Local pay-as-you-go defaults. Explicit environment ceilings below still win.
   ...(process.env.JSEARCH_API_KEY && {GOOGLE_JOBS_PROVIDER:"jsearch",JSEARCH_AUTO:"1",JSEARCH_MAX_PAGES:"1",

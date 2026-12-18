@@ -239,14 +239,15 @@ async function loadPreview(){
     const response=await fetch("/api/resume-preview",{cache:"no-store",signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error();
     const data=await response.json();
-    const fromCheck=new URLSearchParams(location.search).get("from")==="ats";
+    const source=new URLSearchParams(location.search).get("from");
+    const fromCheck=source==="ats" || source==="jobs";
     const account=fromCheck && await document.querySelector(".op-header")?.accountReady;
     const checked=fromCheck && takeAtsInput(account?.storageKey);
     if(data.preview)return show(data.preview,true);
     if(checked){
       input.required=false;
       reading=Promise.resolve({text:checked.text});
-      showCvUpload(input,checked.name || "Checked résumé","Ready from ATS Check");
+      showCvUpload(input,checked.name || "Checked résumé",source==="jobs"?"Ready from AI Job Search":"Ready from ATS Check");
       job.value=checked.job;
       if(checked.url && checked.job){
         link.value=checked.url;imported={url:checked.url};

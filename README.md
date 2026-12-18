@@ -500,7 +500,7 @@ An original Chrome/Edge extension (Manifest V3) that fills job application forms
 
 Job Search stores one CV and its editable roles, skills and filters in the account. The same account can still search by title. The CV is included in account export and deletion. Providers receive role and location queries. The optional profile refinement uses the FAST model and accepts only titles supported by the CV.
 
-Apply migration `0032_cv_job_search.sql` before a future release. It adds account-scoped pagination state that expires after 30 minutes. `CV_SEARCH_FREE_TEASER=1` shows free accounts up to three complete matches from free sources. `CV_SEARCH_AI_REFINE=1` enables optional title extraction with `AI_MODEL_CV_SEARCH_PROFILE` (defaults to GPT-6 Luna). Both flags default to off. The email preference is reserved for a future delivery workflow.
+Apply migrations through 0038_free_job_searches.sql before enabling FREE_JOB_SEARCH=1. Each registered account can run one successful AI Job Search. The server uses the ordinary job providers, caches and spend limits, returning at most five matches. Empty searches and failed requests release the allowance. An in-flight request holds it for up to two minutes. The account can reopen its matches for six hours. Scheduled cleanup clears expired listings and account deletion removes the use record. Additional searches, pagination and tracking require Pro. Keep the legacy CV_SEARCH_FREE_TEASER disabled. CV_SEARCH_AI_REFINE enables optional Pro title extraction.
 
 ## Public search and branding
 

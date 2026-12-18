@@ -13,6 +13,7 @@ __PLATFORM_MENU__
     <div><h1>AI Job <em>Search</em></h1><p>Search by role or use your résumé to see your best matches first.</p></div>
     <button id="saved" type="button" class="secondary">Saved listings</button>
   </header>
+  <aside id="free-note" class="free-banner" hidden><div><strong>One free job search</strong><p>Get up to five matches. Review your filters before searching. No matches? Try again for free.</p></div></aside>
   <section class="search-panel" aria-label="Job search">
     <div class="cv-picker" id="cv-box">
       <div class="cv-line">
@@ -107,6 +108,7 @@ __PLATFORM_MENU__
   </div>
   <div id="results"></div>
   <button id="show-more" type="button" class="secondary" hidden>Show more results</button>
+  <aside id="free-upgrade" class="free-banner" hidden><div><strong>Find more openings</strong><p>Pro unlocks more results, new searches and application tools.</p></div><a class="primary" href="/plans">Load more with Pro →</a></aside>
   <button id="load-more" type="button" class="secondary" hidden>Load more matching jobs</button>
   <aside id="listing-trends" hidden><h3 id="activity-title">Role activity</h3><p id="activity-detail"></p><div id="activity-roles"></div></aside>
 </section>
@@ -119,6 +121,8 @@ import {POSTING_LIMIT} from "/cv-assets/posting-context.mjs";
 import {readLocal,extractCvDocument} from "/cv-assets/studio-ui.js";
 import {attachCityPicker,resumeSearchPlace} from "/cv-assets/city-picker.js";
 const $ = id => document.getElementById(id);
+const freeSearch=document.body.dataset.freeSearch==="1";
+let freeUsed=false;
 let country = location.pathname.slice(1);
 let preferredCountry=country;
 // Germany, the US and India have their own sources and region-aware matching; every other country (/gb, /ca, …) uses
@@ -134,7 +138,7 @@ const labels = {germany:"Germany", us:"United States", india:"India"};
 const examples = {germany:"e.g. Berlin or Bavaria", us:"e.g. Seattle or California", india:"e.g. Bengaluru or Karnataka"};
 const current = new URLSearchParams(location.search);
 let applicationView=current.get("view")==="in-progress"?"in-progress":"submitted";
-showingSaved=["submitted","in-progress"].includes(current.get("view"));
+showingSaved=!freeSearch && ["submitted","in-progress"].includes(current.get("view"));
 $("role").value = current.get("role")?.slice(0,100) || "";
 $("location").value = current.get("location")?.slice(0,100) || "";
 const cityPicker=attachCityPicker($("location"));
@@ -209,7 +213,7 @@ function searchError(status,kind="service"){
 }
 async function api(url, data,stream) {
   const headers={"X-Data-Role-Desk":"session"};
-  if(accountKey && (url.startsWith("/api/jobs?") || url.startsWith("/api/application") || url.startsWith("/api/studio/")))headers["X-Workspace-Account"]=accountKey;
+  if(accountKey && (url.startsWith("/api/jobs?") || url==="/api/jobs/free" || url.startsWith("/api/application") || url.startsWith("/api/studio/")))headers["X-Workspace-Account"]=accountKey;
   if(stream)headers.Accept="application/x-ndjson";
   const send=document.querySelector(".op-header")?.workspaceFetch || fetch;
   const res = await send(url, data === undefined ? {headers,signal:stream?.signal} : {method:"POST", headers:{...headers,"Content-Type":"application/json"}, body:JSON.stringify(data)});
@@ -308,6 +312,7 @@ function passes(job, skip = "") {
 let comparisonResume=null,savedResume=null,searchCv="",profile=null,cvRevision=0;
 let details=new Map(),detailQueue=[],detailCount=0,detailLimit=12,detailBusy=0,detailsGeneration=0;
 function detailQuery(job){
+  if(freeSearch)return;
   if(job.source==="Fantastic.jobs")return;
   if(job.detailId && job.provider==="bundesagentur")
     return new URLSearchParams({source:job.provider,id:job.detailId});
@@ -380,7 +385,7 @@ function scoreJobs(listings){
   fillDetails(listings);
   for(const job of listings){
     const key=scoreKey(job);
-    if(!job.description || job.description.length<40 || (job.detailId && !job.fullText)){
+    if(!job.description || job.description.length<40 || (!freeSearch && job.detailId && !job.fullText)){
       scoreCache.set(key,null);continue;
     }
     // Compute the first real score with the already loaded evaluator instead of
@@ -452,7 +457,7 @@ let automaticSearch=false;
 function queueCvSearch(){
   clearTimeout(cvTimer);
   if(!profile?.autoTitles.includes($("role").value))return;
-  if(!automaticSearch){$("status").textContent="Review the filters and select Search jobs.";return;}
+  if(freeSearch || !automaticSearch){$("status").textContent="Review the filters and select Search jobs.";return;}
   $("status").textContent="Finding jobs for your résumé…";
   cvTimer=setTimeout(()=>submitSearch(null,true),350);
 }
@@ -775,7 +780,7 @@ function render() {
     else if (Array.isArray(job.skills) && job.skills.length) card.append(node("p",job.skills.slice(0,8).join(", "),"muted"));
     card.append(skillComparison(job));
     const actions = node("div", "", "buttons");
-    actions.append(prepLink(job));
+    if(!freeSearch)actions.append(prepLink(job));
     if(job.url){
       const link = node("a","Open job posting","action");
       link.href = job.url; link.target = "_blank"; link.rel = "noopener noreferrer"; actions.append(link);
@@ -803,7 +808,18 @@ function render() {
       if(job.descriptionTruncated)excerpt.append(node("p","Showing the first 24,000 characters. Open the employer posting for the rest.","muted"));
       card.append(excerpt);
     }
-    if (job.url || job.description?.trim()) {
+    if(freeSearch && searchCv && job.description?.trim()){
+      const preview=node("a","View résumé preview","action");
+      preview.href="/enhance-cv?from=jobs";
+      preview.onclick=()=>{
+        try{
+          sessionStorage.setItem("ats-enhance:"+accountKey,JSON.stringify({text:searchCv,name:$("cv-name").textContent,
+            job:[job.title,job.company,job.description].filter(Boolean).join("\n").slice(0,POSTING_LIMIT),url:job.url,expires:Date.now()+1800000}));
+        }catch{ /* The preview page also accepts a manual upload. */ }
+      };
+      actions.append(preview);
+    }
+    if (!freeSearch && (job.url || job.description?.trim())) {
       const key=listingKey(job);
       async function openEditor(path,editing){
         if(!job.description)await enrich(job);
@@ -902,12 +918,88 @@ function showApplications(view){
 $("saved").onclick=()=>showApplications(showingSaved?"":applicationView);
 $("draft-applications").onclick=()=>showApplications("in-progress");
 $("submitted-applications").onclick=()=>showApplications("submitted");
-window.addEventListener("pageshow",event=>{if(event.persisted && accountKey)loadApplications();});
+window.addEventListener("pageshow",event=>{if(event.persisted && accountKey){if(freeSearch)location.reload();else loadApplications();}});
 let variantRole=$("role").value, variantSelection=current.has("variants")?current.get("variants").split("|").filter(Boolean):undefined;
 const widerMatches=new Map();
 $("job-search").onsubmit=ev=>submitSearch(ev);
+function showFreeMatches(saved){
+  freeUsed=true;
+  document.querySelector(".search-panel").hidden=true;
+  $("free-upgrade").hidden=false;
+  $("free-note").hidden=true;
+  $("retry-search").hidden=true;
+  clearFilters();
+  if(saved){
+    country=saved.country;
+    searchedRole=saved.role;
+    searchedLocation=[saved.location,saved.region].filter(Boolean).join(", ");
+    $("days").value=String(saved.days || "");
+    $("entry-scope").value=saved.level || "";
+    $("related").checked=true;
+    jobs=saved.jobs.filter(job=>withinJobSearchWindow(job,saved.days));
+    scoreJobs(jobs);
+    setFilterChoices();
+  }
+  $("status").textContent=jobs.length?
+    "Your free search is complete. You can reopen these matches for six hours." :
+    "Your free search is complete. These matches are no longer available.";
+  render();
+}
+async function loadFreeAccess(){
+  const result=await api("/api/jobs/free");
+  if(result.used)showFreeMatches(result.saved);
+  else{
+    $("free-note").hidden=false;
+    $("search").disabled=false;
+    $("status").textContent="Review the job title and filters, then select Search jobs.";
+    document.querySelector(".search-panel").inert=false;
+  }
+}
+async function submitFree(params){
+  if(loading || !accountKey || freeUsed)return;
+  loading=true;
+  const panel=document.querySelector(".search-panel");
+  panel.inert=true;
+  $("search").disabled=true;
+  $("retry-search").hidden=true;
+  $("status").textContent="Finding your matches…";
+  $("retry-search").onclick=()=>submitSearch(null);
+  const controller=requestController=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),60000);
+  try{
+    const query=new URLSearchParams(params);
+    for(const key of [...query.keys()])if(key.startsWith("f_"))query.delete(key);
+    if(query.get("remote")==="1"){
+      const offset=-new Date().getTimezoneOffset();
+      query.set("timezone",(offset<0?"-":"+")+Math.floor(Math.abs(offset)/60)+":"+String(Math.abs(offset)%60).padStart(2,"0"));
+    }
+    const response=await fetch("/api/jobs/free",{method:"POST",headers:{"X-Workspace-Account":accountKey,"Content-Type":"application/json"},
+      body:JSON.stringify({query:query.toString()}),signal:controller.signal});
+    const result=await response.json();
+    if(response.status===402 && result.used)return showFreeMatches(result.saved);
+    if(result.redirect){location.assign(result.redirect);return;}
+    if(!response.ok)throw searchError(response.status);
+    if(result.used)return showFreeMatches(result);
+    $("status").textContent=(result.failed && !result.checked?"Job listings are temporarily unavailable.":"No matches. Try another location or a wider date range.")+" Your free search is still available.";
+    $("retry-search").hidden=!result.failed;
+  }catch(error){
+    if([401,403,409].includes(error.status)){
+      $("status").textContent="Your session changed. Reload this page to continue.";
+    }else{
+      $("status").textContent=error.status===429?"A search is already running. Wait a moment and try again.":"We couldn’t load your matches. Retry to check for saved results.";
+      $("retry-search").hidden=false;
+    }
+  }finally{
+    clearTimeout(timeout);
+    loading=false;
+    panel.inert=false;
+    $("search").disabled=freeUsed;
+    render();
+  }
+}
 async function submitSearch(ev,auto=false){
   ev?.preventDefault();
+  if(freeSearch && (loading || auto || !accountKey || freeUsed))return;
   const role = $("role").value.trim();
   if (!role) { $("status").textContent = "Enter a job title to search."; $("role").focus(); return; }
   const city = $("location").value.trim();
@@ -944,8 +1036,9 @@ async function submitSearch(ev,auto=false){
   if(regional){params.delete("f_posted");$("posted").value="";}
   const shared=new URLSearchParams(params);
   shared.delete("relatedTitles");shared.delete("signals");
-  if(!auto)history.replaceState(null,"","/" + country + "?" + shared);
+  if(!auto && !freeSearch)history.replaceState(null,"","/" + country + "?" + shared);
   params.set("country",country);
+  if(freeSearch)return submitFree(params);
   // Retain results during a refresh only for the same search. The f_ fields
   // are display filters. Uploads and country switches reset lastQuery.
   const identity=query=>JSON.stringify([...query].filter(([key])=>!key.startsWith("f_") && key!=="auto"));
@@ -1182,8 +1275,25 @@ async function loadApplications(){
   }catch(error){if(requestId===activityRequest)applicationError="Could not load your applications. "+error.message;}
   finally{if(requestId===activityRequest){loadingApplications=false;render();}}
 }
-api("/api/account").then(account => {
+if(freeSearch){
+  $("saved").hidden=true;
+  $("search").disabled=true;
+  document.querySelector(".search-panel").inert=true;
+  $("search-disclosure").firstChild.textContent="Your résumé fills in the form. Select Search jobs to share search terms and filters with job providers. ";
+}
+api("/api/account").then(async account => {
   accountKey=account.storageKey;
+  if(freeSearch){
+    loadingApplications=false;
+    $("account").textContent=account.displayName;
+    try{await loadFreeAccess();}
+    catch{
+      $("status").textContent="Couldn’t load your free search. Reload to try again.";
+      $("retry-search").hidden=false;
+      $("retry-search").onclick=()=>location.reload();
+    }
+    return;
+  }
   automaticSearch=account.privacy?.automaticSearch!==false;
   $("use-search-cv").hidden=!account.privacy?.hasSavedSearch;
   if(!automaticSearch)$("search-disclosure").firstChild.textContent="Review your filters first. Search jobs sends search terms and filters to job providers. ";
@@ -1194,7 +1304,7 @@ api("/api/account").then(account => {
   render();
 }).catch(e => { applicationError=e.message; loadingApplications=false; render(); });
 render();
-if ($("role").value && !showingSaved) $("job-search").requestSubmit();
+if (!freeSearch && $("role").value && !showingSaved) $("job-search").requestSubmit();
 </script>
 </body>
 </html>

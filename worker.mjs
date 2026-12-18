@@ -407,6 +407,7 @@ async function profileExport(env, user, account) {
     resumePreview:parse(await all("SELECT body FROM resume_previews WHERE account_key=?")),
     privacyPreferences:await privacyChoices(env,key),
     accountLifecycle:await env.DB.prepare("SELECT last_seen,warned FROM account_lifecycle WHERE user_id=?").bind(user.id).first(),
+    freeJobSearch:parse(await all("SELECT used_at,CASE WHEN used_at>unixepoch()-21600 THEN body END AS body FROM free_job_searches WHERE account_key=?")),
     searchPageExpiry:await all("SELECT expires FROM cv_job_search_pages WHERE account_key=? AND expires>unixepoch()"),
     searchUsage:await all("SELECT period,calls FROM job_provider_budget WHERE provider='account:'||?"),
     aiUsage:await all("SELECT day,calls FROM service_usage WHERE service='ai:'||?"),
@@ -477,7 +478,7 @@ async function finishErasure(env,user){
   }
   const owner=await env.DB.prepare("SELECT a.country,c.email FROM accounts a LEFT JOIN account_contacts c ON c.user_id=a.user_id WHERE a.user_id=?").bind(user.id).first();
   const deletionId="deleted-"+crypto.randomUUID();
-  const byKey = ["cv_job_search_pages","privacy_preferences","resume_previews","posting_history","privacy_consents","application_documents","ats_free_checks","prepaid_orders","job_profiles", "studio_documents", "resume_projects", "resume_versions", "application_sends", "auto_apply_settings", "copilot_tokens"];
+  const byKey = ["free_job_searches","cv_job_search_pages","privacy_preferences","resume_previews","posting_history","privacy_consents","application_documents","ats_free_checks","prepaid_orders","job_profiles", "studio_documents", "resume_projects", "resume_versions", "application_sends", "auto_apply_settings", "copilot_tokens"];
   const identityWrites=env.localAuth ? [
     env.DB.prepare("DELETE FROM local_auth_attempts WHERE bucket IN ('signup:'||(SELECT email FROM local_credentials WHERE 'email:'||id=?),'login:'||(SELECT email FROM local_credentials WHERE 'email:'||id=?))").bind(user.id,user.id),
     env.DB.prepare("DELETE FROM local_credentials WHERE 'email:'||id=?").bind(user.id)
@@ -4093,9 +4094,102 @@ async function jobSearchResponse(_req,env,_ctx,url,user) {
 const cvCountry=value=>Object.hasOwn(employerFeeds,value) || Object.hasOwn(worldCountries,value.toUpperCase());
 const cvProfileResponse=search=>search?{profile:search.profile,filters:search.filters,updatedAt:search.updatedAt}:null;
 
+// A free account gets one successful search. Reserve before contacting providers
+// so concurrent tabs cannot each spend a set of calls or reveal different jobs.
+const freeSearchEnabled=env=>env.FREE_JOB_SEARCH==="1";
+async function freeSearchDetail(job){
+  const params=new URLSearchParams();
+  if(job.detailId && job.provider==="bundesagentur"){
+    params.set("source","bundesagentur");params.set("id",job.detailId);
+  }else if(!job.description && job.url){
+    const smart=job.url.match(/^https:\/\/jobs\.smartrecruiters\.com\/([\w-]+)\/([\w-]+)/i);
+    if(smart){
+      params.set("source","smartrecruiters");params.set("board",smart[1]);params.set("id",smart[2]);
+    }else if(/^https:\/\/(?:boards\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.(?:eu\.)?lever\.co)\//i.test(job.url)){
+      params.set("source","employer");params.set("url",job.url.split(/[?#]/)[0]);
+    }else return;
+  }else return;
+  try{
+    const response=await jobDetail({searchParams:params});
+    if(response.ok){
+      const detail=await response.json();
+      if(detail.description)Object.assign(job,detail,{fullText:true});
+    }
+  }catch{ /* The direct job link stays usable if the employer feed is offline. */ }
+}
+
+async function freeJobSearch(req,env,ctx,url,user){
+  if(!freeSearchEnabled(env) || (await planFor(req,env,user)).plan==="pro")
+    return json({error:"Reload job search to check your access."},403);
+  const key=await accountKey(user);
+  if(req.headers.get("X-Workspace-Account")!==key)return json({error:"Reload job search."},409);
+  const status=async()=>{
+    const row=await env.DB.prepare("SELECT used_at,CASE WHEN used_at>unixepoch()-21600 THEN body END AS body FROM free_job_searches WHERE account_key=?").bind(key).first();
+    return {used:!!row?.used_at,...(row?.body && {saved:JSON.parse(row.body)})};
+  };
+  if(req.method==="GET")return json(await status());
+  if(req.method!=="POST" || req.headers.get("Origin")!==url.origin ||
+    !req.headers.get("Content-Type")?.startsWith("application/json"))return json({error:"Invalid search request."},403);
+  const raw=await boundedPostingText(req,8000);
+  let input;
+  try{input=JSON.parse(raw);}catch{}
+  if(typeof input?.query!=="string")return json({error:"Check the search filters."},400);
+  const target=new URL("/api/jobs",url);
+  const allowed=new Set(["role","country","location","placeChoice","region","area","level","days","remote","entry","unknown","timezone","signals","relatedTitles","variants"]);
+  for(const [name,value] of new URLSearchParams(input.query)){
+    if(!allowed.has(name) || target.searchParams.has(name) || value.length>520 ||
+      (["role","location","region","variants","relatedTitles","signals"].includes(name) && containsContact(value)))
+      return json({error:"Check the job title and filters."},400);
+    target.searchParams.set(name,value);
+  }
+  const p=target.searchParams, role=p.get("role")?.trim(),country=p.get("country"),level=p.get("level");
+  if(!role || role.length>100 || !country || !cvCountry(country) ||
+    (level && !["entry","unknown","Mid","Senior","Lead"].includes(level)))return json({error:"Invalid search filters."},400);
+  const token=crypto.randomUUID();
+  const reserved=await env.DB.prepare(
+    "INSERT INTO free_job_searches(account_key,claim,lease_until) VALUES(?,?,unixepoch()+120) "+
+    "ON CONFLICT(account_key) DO UPDATE SET claim=excluded.claim,lease_until=excluded.lease_until "+
+    "WHERE used_at IS NULL AND lease_until<=unixepoch() RETURNING claim").bind(key,token).first();
+  if(!reserved){
+    const previous=await status();
+    return previous.used?json({...previous,error:"Your free search has been used. Get Pro to search again.",url:"/plans"},402):
+      json({error:"A search is already in progress. Please wait."},429);
+  }
+  let committed=false;
+  try{
+    // Use normal provider order, filters, deduplication, caches and spend caps.
+    // Do not forward the unbounded stream, wider matches, diagnostics or cursors.
+    const response=await jobSearchResponse(req,env,ctx,target,user);
+    const page=await response.json();
+    if(!response.ok)return json({error:"Please retry your search."},response.status);
+    if(page.redirect)return json({redirect:page.redirect});
+    const days=searchWindow(p.get("days")??"30"),seen=new Set();
+    const eligible=(page.jobs||[]).filter(job=>{
+      if(!job.url || !StudioCore.withinJobSearchWindow(job,days) || (!p.has("signals") && job.match==="Related role"))return false;
+      const found=StudioCore.jobMatchLevel(job);
+      if(level && (level==="unknown"?found && found!=="Entry":found!==(level==="entry"?"Entry":level)))return false;
+      const id=postingIdentity(job.url)||job.url;
+      if(seen.has(id))return false;
+      seen.add(id);return true;
+    });
+    if(!eligible.length)return json({jobs:[],next:null,used:false,failed:page.failed,checked:page.checked});
+    const skillMatch=StudioCore.cvListingMatcher(role,(p.get("signals")||"").split(","));
+    if(skillMatch)eligible.sort((a,b)=>Number(skillMatch(b.title,b.description))-Number(skillMatch(a.title,a.description)));
+    const jobs=eligible.slice(0,5);
+    await Promise.all(jobs.map(freeSearchDetail));
+    const saved={role,country,location:p.get("location")||"",region:p.get("region")||"",days,level,jobs,next:null};
+    const done=await env.DB.prepare("UPDATE free_job_searches SET used_at=unixepoch(),body=?,claim=NULL,lease_until=0 WHERE account_key=? AND claim=? AND used_at IS NULL RETURNING used_at").bind(JSON.stringify(saved),key,token).first();
+    if(!done)return json({error:"Search expired. Reload to check your matches."},409);
+    committed=true;
+    return json({...saved,used:true});
+  }finally{
+    if(!committed)await env.DB.prepare("DELETE FROM free_job_searches WHERE account_key=? AND claim=? AND used_at IS NULL").bind(key,token).run();
+  }
+}
+
 async function cvSearchApi(req,env,ctx,url,user,account){
   const pro=(await planFor(req,env,user)).plan==="pro";
-  if(!pro && env.CV_SEARCH_FREE_TEASER!=="1")return json({error:"CV search requires Pro.",url:"/plans"},402);
+  if(!pro && (freeSearchEnabled(env) || env.CV_SEARCH_FREE_TEASER!=="1"))return json({error:"CV search requires Pro.",url:"/plans"},402);
   const key=await accountKey(user);
   let search=await savedCvSearch(env.DB,key);
   if(search?.cvText && search.profile?.revision!==4){
@@ -4292,6 +4386,10 @@ export default {
         await env.DB.prepare("DELETE FROM withdrawal_requests WHERE id=?").bind(row.id).run();
       }
     });
+    await task("free_job_search_cleanup_failed",()=>env.DB.batch([
+      env.DB.prepare("UPDATE free_job_searches SET body=NULL WHERE body IS NOT NULL AND used_at<=unixepoch()-21600").bind(),
+      env.DB.prepare("DELETE FROM free_job_searches WHERE used_at IS NULL AND lease_until<=unixepoch()").bind()
+    ]));
     await task("search_cleanup_failed",()=>env.DB.prepare("DELETE FROM cv_job_search_pages WHERE expires<=unixepoch()").bind().run());
     await task("withdrawal_cleanup_failed",()=>env.DB.prepare("DELETE FROM withdrawal_requests WHERE forwarded=1 AND acknowledged=1 AND received<unixepoch()-604800").bind().run());
     await task("service_retention_failed",()=>pruneServiceHistory(env));
@@ -4406,14 +4504,14 @@ export default {
       }
       if(req.method==="GET" && tool){
         const pro=account && (await planFor(req,env,user)).plan==="pro";
-        if((pro || account && env.CV_SEARCH_FREE_TEASER==="1") && path==="/jobs")return navigation(url,next || "/"+account.country+url.search);
+        if((pro || account && (freeSearchEnabled(env) || env.CV_SEARCH_FREE_TEASER==="1")) && path==="/jobs")return navigation(url,next || "/"+account.country+url.search);
         if(pro && countryPage && !worldPage){
           const corrected=correctedSearch(country,url.searchParams);
           if(corrected)return Response.redirect(new URL(corrected,url),302);
         }
-        if(pro || account && countryPage && env.CV_SEARCH_FREE_TEASER==="1"){
+        if(pro || account && countryPage && freeSearchEnabled(env)){
           const workspace=countryPage?PAGE:tool==="/cover-letter"?COVER_LETTER_PAGE:RESUME_BUILDER_PAGE;
-          return html(!pro && countryPage?workspace.replace("<body>",'<body data-cv-teaser="1">'):workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
+          return html(!pro && countryPage?workspace.replace("<body>",'<body data-free-search="1">'):workspace,200,!countryPage,workspace===RESUME_BUILDER_PAGE);
         }
         const design=tool==="/resume-builder"?selectedDesign(url.searchParams.get("template")):undefined;
         const intro=renderOverview(tool,{euroSchedule:Prepaid.euroSchedule(env),scope:env.LAUNCH_COUNTRIES,paidScope:env.PAID_COUNTRIES,indiaPaused:Prepaid.paymentsPaused(env,"IN"),country:account?account.country:previewCountry(req),signedIn:Boolean(account),locale:displayLocale(req),design});
@@ -4513,6 +4611,7 @@ export default {
       if (!account) return json({error:"Create your account before continuing."}, 403);
       const expectedAccount = req.headers.get("X-Workspace-Account");
       if (expectedAccount && expectedAccount !== await accountKey(user)) return json({error:"Your signed-in account changed. Reload this page."},409);
+      if(path==="/api/jobs/free")return await freeJobSearch(req,env,ctx,url,user);
       if(path==="/api/profile/privacy-settings")return await privacySettings(req,env,user);
       if(path==="/api/jobs"){
         for(const [name,value] of url.searchParams){

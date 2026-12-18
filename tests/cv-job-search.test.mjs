@@ -132,7 +132,7 @@ function setup(t){
   db.prepare("INSERT INTO prepaid_orders(id,account_key,market,months,amount,currency,created,paid) VALUES(?,?,'GB',1,1499,'GBP',?,?)")
     .run("test",hash("pro"),Date.now(),Date.now());
   const request=(user,path,body,origin="https://cv-search.example",method=body?"POST":"GET")=>worker.fetch(new Request("https://cv-search.example"+path,{
-    method,headers:{cookie:"__Host-role-desk-session="+hash("session-"+user),origin,"content-type":"application/json","X-Data-Role-Desk":"session"},
+    method,headers:{cookie:"__Host-role-desk-session="+hash("session-"+user),origin,"content-type":"application/json","X-Data-Role-Desk":"session","X-Workspace-Account":hash(user)},
     body:body?JSON.stringify(body):undefined}),env);
   return {db,DB,env,request};
 }
@@ -316,4 +316,56 @@ Built Python models for churn.
 Skills
 Python, SQL`);
   assert.match(profile.titles.join(" "),/Intern/);
+});
+
+test("one registered job search uses normal paid coverage, limits the response and survives races and refresh",async t=>{
+  const {db,env,request}=setup(t);
+  env.FREE_JOB_SEARCH="1";
+  env.GOOGLE_JOBS_ALWAYS="1";
+  const path="/api/jobs/free",origin="https://cv-search.example";
+  let calls=0,paid=0;
+  t.mock.method(globalThis,"fetch",async raw=>{
+    const url=new URL(raw);
+    calls++;
+    if(url.hostname==="www.searchapi.io"){
+      paid++;
+      return Response.json({jobs:Array.from({length:11},(_,n)=>({title:"Data Engineer",company_name:"Test"+n,location:"London, United Kingdom",
+        description:"Build reliable data pipelines using SQL, Spark and Python for reporting.",apply_links:[{link:"https://employer.example/job/"+n}]}))});
+    }
+    return Response.json(url.hostname==="api.lever.co"?[]:url.hostname==="api.smartrecruiters.com"?{content:[],totalFound:0}:{jobs:[]});
+  });
+  const input={query:"country=gb&role=Data+Engineer&location=London&days="};
+  assert.equal((await request("free","/jobs")).status,302);
+  assert.match(await (await request("free","/gb")).text(),/data-free-search="1"/);
+  assert.equal((await request("free","/api/jobs?"+input.query)).status,402);
+  assert.equal((await request("free","/api/jobs/from-cv",{})).status,402);
+  assert.equal((await request("free",path,input,"https://other.invalid")).status,403);
+  for(const query of [input.query+"&after=cursor",input.query+"&more=1","country=gb&role=a@b.com","country=gb&role="])
+    assert.equal((await request("free",path,{query})).status,400);
+  const empty=await request("free",path,{query:"country=gb&role=Nurse&location=London&days="});
+  assert.equal(empty.status,200);
+  assert.deepEqual((await empty.json()).jobs,[]);
+  assert.equal((await (await request("free",path)).json()).used,false);
+  const before=paid;
+  const responses=await Promise.all([request("free",path,input),request("free",path,input)]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,429]);
+  const result=await responses.find(r=>r.ok).json();
+  assert.equal(result.jobs.length,5,JSON.stringify(result).slice(0,200));
+  assert.equal(result.next,null);
+  assert.equal(result.widerJobs,undefined);
+  assert.ok(paid>before);
+  const checkpoint=calls;
+  const replay=await (await request("free",path)).json();
+  assert.deepEqual(replay.saved.jobs,result.jobs);
+  const denied=await request("free",path,{query:"country=us&role=Engineer"});
+  assert.equal(denied.status,402);
+  assert.equal((await denied.json()).url,"/plans");
+  assert.equal(calls,checkpoint);
+  const exported=await (await request("free","/api/profile/export")).json();
+  assert.equal(exported.freeJobSearch[0].body.jobs.length,5);
+  db.exec("UPDATE free_job_searches SET used_at=unixepoch()-21601");
+  assert.deepEqual(await (await request("free",path)).json(),{used:true});
+  assert.equal((await request("free",path,input)).status,402);
+  assert.equal((await request("free","/api/profile/delete",{confirm:"DELETE"})).status,200);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM free_job_searches").get().n,0);
 });

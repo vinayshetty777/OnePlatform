@@ -49,6 +49,7 @@ export function localAccounts() {
   db.exec(readFileSync(new URL("./drizzle/0030_job_discovery.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0034_job_inventory_daily.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0035_work_queue.sql",import.meta.url),"utf8"));
+  db.exec(readFileSync(new URL("./drizzle/0038_free_job_searches.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0032_cv_job_search.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0033_privacy_preferences.sql",import.meta.url),"utf8"));
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");

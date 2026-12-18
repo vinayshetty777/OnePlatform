@@ -144,3 +144,9 @@ body{margin:0;background:#f8f8f8;color:#171717;font:15px/1.5 Inter,Arial,sans-se
 @media(max-width:660px){.finder .buttons .prep-link{margin-left:0}}
 .ranking-tools{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
 .finder #rank-more{padding:4px 9px;min-height:32px;font-size:.81rem}
+
+.free-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border:1px solid #d6d6d6;border-radius:18px;padding:18px 22px;background:#fff;margin:16px 0;color:#171717}
+.free-banner p{margin:4px 0 0;color:#515151;line-height:1.55}
+.free-banner a.primary{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:13px 20px;min-height:44px;background:#171717;color:#fff;border-radius:28px;font-weight:600}
+.free-banner[hidden],body[data-free-search] .search-panel[hidden]{display:none!important}
+@media(max-width:600px){.free-banner{padding:16px}.free-banner a.primary{width:100%}}

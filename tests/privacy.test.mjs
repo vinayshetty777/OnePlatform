@@ -612,7 +612,7 @@ test("new user-linked tables require an export and retention review",()=>{
   const linked=db.prepare("SELECT DISTINCT m.name FROM sqlite_master m,pragma_table_info(m.name) p WHERE m.type='table' AND p.name IN ('user_id','account_key') ORDER BY m.name").all();
   assert.deepEqual(linked.map(row=>row.name),[
     "account_contacts","account_lifecycle","accounts","application_documents","application_sends",
-    "ats_free_checks","auto_apply_settings","copilot_tokens","cv_job_search_pages","email_sessions","job_profiles",
+    "ats_free_checks","auto_apply_settings","copilot_tokens","cv_job_search_pages","email_sessions","free_job_searches","job_profiles",
     "posting_history","prepaid_orders","privacy_activity","privacy_consents","privacy_mail",
     "privacy_preferences","registration_tokens","resume_previews","resume_projects","resume_versions","studio_documents"
   ]);

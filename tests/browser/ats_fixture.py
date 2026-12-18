@@ -200,6 +200,20 @@ def worker(*, free_job_sources=False, live_openai=False, mail_sink=False, captur
           }
           if (!env.MODEL_API_KEY && !env.OPENAI_API_KEY) throw Error("The local OpenAI drafting credential is unavailable.");
         }
+        if(process.env.TEST_ONE_FREE_SEARCH==="1"){
+          Object.assign(env,{FREE_JOB_SEARCH:"1",GOOGLE_JOBS_ALWAYS:"1",GOOGLE_JOBS_PROVIDER:"searchapi",SEARCHAPI_API_KEY:"fixture",
+            SEARCHAPI_MAX_PAGES:"1",ATS_BOARDS_PER_SEARCH:"2",ARBEITNOW_ENABLED:"0",REMOTIVE_ENABLED:"0",BUNDESAGENTUR_ENABLED:"0"});
+          globalThis.fetch=async raw=>{
+            const url=new URL(raw);
+            if(url.hostname==="www.searchapi.io"){
+              const role=/qa engineer/i.test(url.searchParams.get("q"))?"QA Engineer":"Data Engineer";
+              return Response.json({jobs:Array.from({length:10},(_,i)=>({title:role,company_name:"Test"+i,location:"London, United Kingdom",
+                description:"Build reliable data pipelines with Python, Spark and SQL. Validate data and create reports with Airflow and Kafka.",
+                apply_links:[{link:"https://employer.example/"+i}]}))});
+            }
+            return Response.json(url.hostname==="api.lever.co"?[]:url.hostname==="api.smartrecruiters.com"?{content:[],totalFound:0}:{jobs:[]});
+          };
+        }
         const server = createServer(async (req, res) => {
           try {
             const url = new URL(req.url, 'http://' + req.headers.host);
