@@ -78,7 +78,7 @@ async function submit(path,fields,status=200){
 const password="Synthetic-1234";
 async function register(name,ref=""){
   const email=name+"@example.invalid";
-  await submit("/register",{email,password,ref,display_name:"Test account",country:"germany"});
+  await submit("/register",{email,password,ref,display_name:"Test account",country:"germany",signup_channel:ref?"referral":"search"});
   return people.get(email);
 }
 const confirm=user=>submit("/confirm-email",{token_hash:user.id});
@@ -97,7 +97,9 @@ try{
   await migrate(db);
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM accounts").first("n"),0);
   const host=await register("host");
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM signup_channels").first("n"),0);
   await confirm(host);
+  assert.equal(await db.prepare("SELECT channel FROM signup_channels").first("channel"),"search");
   const cookie=await login(host);
   const progress=()=>get("/api/referrals",cookie);
   const {code,link}=await progress();
@@ -121,6 +123,8 @@ try{
     }
   }
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM prepaid_orders").first("n"),0);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM signup_channels").first("n"),10);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM signup_channels WHERE channel='search'").first("n"),1);
   assert.deepEqual(unexpected,[]);
   console.log("Local workerd + D1 passed. Seven verified referrals awarded one Pro month. Self-alias, repeat login and eighth signup gave no extra credit. No payment orders.");
 }finally{await mf.dispose();}

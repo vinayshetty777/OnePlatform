@@ -51,6 +51,7 @@ export function localAccounts() {
   db.exec(readFileSync(new URL("./drizzle/0035_work_queue.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0038_free_job_searches.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0039_referrals.sql",import.meta.url),"utf8"));
+  db.exec(readFileSync(new URL("./drizzle/0040_signup_channels.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0032_cv_job_search.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0033_privacy_preferences.sql",import.meta.url),"utf8"));
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");
@@ -60,6 +61,8 @@ export function localAccounts() {
     expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, signup_id TEXT)`);
   if(!db.prepare("SELECT 1 FROM pragma_table_info('local_pending_signups') WHERE name='signup_id'").get())
     db.exec("ALTER TABLE local_pending_signups ADD COLUMN signup_id TEXT");
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('local_pending_signups') WHERE name='signup_channel'").get())
+    db.exec("ALTER TABLE local_pending_signups ADD COLUMN signup_channel TEXT");
   db.exec("CREATE TABLE IF NOT EXISTS local_auth_attempts (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL)");
   db.exec(`CREATE TABLE IF NOT EXISTS local_password_resets(
     credential_id TEXT PRIMARY KEY REFERENCES local_credentials(id) ON DELETE CASCADE,
@@ -97,7 +100,7 @@ export function localAccounts() {
     localAuth:{
       hasProAccess:userId=>Boolean(granted.get(userId)),
       clearExpiredSignups,
-      async beginRegistration(email,password,name,country,sendCode) {
+      async beginRegistration(email,password,name,country,sendCode,channel="unknown") {
         email=email.trim().toLowerCase();
         if(!allowed("signup",email))return {status:429};
         clearExpiredSignups();
@@ -110,13 +113,13 @@ export function localAccounts() {
         // As with hosted signup, allocate the identity before confirmation and
         // keep it stable across new tickets. Credentials still require a valid code.
         const inserted=db.prepare(`INSERT INTO local_pending_signups
-          (email,ticket_hash,code_hash,salt,digest,name,country,expires,signup_id)
-          SELECT ?,?,?,?,?,?,?,unixepoch()+?,? WHERE NOT EXISTS(SELECT 1 FROM local_credentials WHERE email=?)
+          (email,ticket_hash,code_hash,salt,digest,name,country,expires,signup_id,signup_channel)
+          SELECT ?,?,?,?,?,?,?,unixepoch()+?,?,? WHERE NOT EXISTS(SELECT 1 FROM local_credentials WHERE email=?)
           ON CONFLICT(email) DO UPDATE SET ticket_hash=excluded.ticket_hash,code_hash=excluded.code_hash,
             salt=excluded.salt,digest=excluded.digest,name=excluded.name,country=excluded.country,
-            expires=excluded.expires,attempts=0,signup_id=COALESCE(local_pending_signups.signup_id,excluded.signup_id)
+            expires=excluded.expires,attempts=0,signup_id=COALESCE(local_pending_signups.signup_id,excluded.signup_id),signup_channel=excluded.signup_channel
           RETURNING signup_id`)
-          .get(email,ticketHash,digestText(ticket+code),salt,digest,name,country,signupVerificationMinutes*60,randomUUID(),email);
+          .get(email,ticketHash,digestText(ticket+code),salt,digest,name,country,signupVerificationMinutes*60,randomUUID(),channel,email);
         if(!inserted)return {status:409};
         const delivery=await sendCode(code,ticketHash);
         if(delivery!=="accepted"){
@@ -157,7 +160,7 @@ export function localAccounts() {
             const saved=db.prepare("INSERT INTO local_credentials(email,id,salt,digest,name,country) VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING")
               .run(row.email,id,row.salt,row.digest,row.name,row.country);
             db.prepare("DELETE FROM local_pending_signups WHERE ticket_hash=?").run(ticketHash);
-            if(saved.changes)result={status:200,user:{id,email:row.email,email_confirmed_at:true,user_metadata:{display_name:row.name,country:row.country}}};
+            if(saved.changes)result={status:200,user:{id,email:row.email,email_confirmed_at:true,user_metadata:{display_name:row.name,country:row.country,signup_channel:row.signup_channel}}};
           }else if(row){
             db.prepare("UPDATE local_pending_signups SET attempts=attempts+1 WHERE ticket_hash=?").run(ticketHash);
             if(row.attempts+1>=5)db.prepare("DELETE FROM local_pending_signups WHERE ticket_hash=?").run(ticketHash);

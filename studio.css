@@ -705,6 +705,12 @@ iframe.length-measure{width:216mm;height:300mm;border:0}
 .projects-drawer h2{flex:1;margin:0;font:500 1.65rem Georgia,serif}
 .projects-drawer :is(button,select){min-height:44px}
 .build-next:not([hidden]){margin-top:.65rem}
+@media screen{
+  .studio .resume-referral:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:start;margin-top:16px;padding-top:12px;border-top:1px solid #ddd;color:#505050;font-size:.86rem;line-height:1.55;overflow-wrap:anywhere}
+  .studio .resume-referral a{color:#222;text-decoration:underline;text-underline-offset:3px}
+  .studio .resume-referral button{width:44px;height:44px;padding:0;border:0;background:transparent;color:#505050;font:22px/1 Arial,sans-serif}
+  .studio .resume-referral button:hover{background:#eee;color:#111}
+}
 @media screen and (max-width:900px){
   .studio .preview-pane{scroll-margin-top:var(--op-header-offset,64px)}
 }

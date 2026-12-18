@@ -1,5 +1,5 @@
 import {isAgentTuned,displayedAtsScore,parseCv,postingTitle,atsReport,resumeText,estimatePages,migrateResume} from "/cv-assets/studio-core.js";
-import {connectAtsHandoff} from "/cv-assets/ats-handoff.js";
+import {connectAtsHandoff,reportAtsCheck} from "/cv-assets/ats-handoff.js";
 import {readFile} from "/cv-assets/ats-upload.js";
 import {clearCvUpload,readCvUpload,showCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 
@@ -114,6 +114,7 @@ $("start").addEventListener("submit",async event=>{
   remember();
   $("results").hidden=false;
   $("results").focus();
+  reportAtsCheck(storageKey);
 });
 connectAtsHandoff(storageKey, () => {
   if (!source || !current) return null;

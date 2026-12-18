@@ -7,7 +7,7 @@ import {takeAtsInput} from "/cv-assets/ats-handoff.js";
 import {projectPosting} from "./posting-context.mjs";
 import {enhanceDocument,summaryEvidence,createAtsReviewer,atsTargetRewrites,atsKeywordRewrites,sectionJobContext,sectionUnits,sectionBatches,reviewSectionEdits,rules as sectionRules} from "/cv-assets/section-agent.js";
 import {importReview, reviewChanges, evidenceLines, translateDoc} from "/cv-assets/cv-review.js";
-import {headerLinksEditor} from "/cv-assets/studio-ui.js";
+import {createResumeReferral,headerLinksEditor} from "/cv-assets/studio-ui.js";
 import {downloadDocumentPdf,requireProExport} from "/cv-assets/document-download.mjs";
 import {paginate} from "/cv-assets/cv-pages.js";
 import {
@@ -229,6 +229,7 @@ if(["us","gb","au","nz"].includes(accountCountry)){
   document.querySelector('label[for="cv-file"]').textContent="Upload your "+marketProfile.noun+" (PDF, DOCX or TXT, up to 5 MB)";
 }
 const localKey = storageKey && "studio:resume:" + storageKey;
+const referral=createResumeReferral(storageKey);
 let measured = 1;
 // The sheet, exports and ATS gauge show the same temporary revision. Project
 // storage and the source editor continue to own the last applied document.
@@ -366,6 +367,7 @@ function copyCertificateChoices(from,to){
   }
 }
 function stageCv(source,choice=$("build-layout").value){
+  referral?.remove();
   const template=choice==="auto"?source.template:choice;
   const active=stagedImport || resume;
   const settings=applyStyleChoices({...source.settings,portrait:uploadPortrait ?? source.settings.portrait},active.settings);
@@ -393,6 +395,7 @@ function renderPreview() {
   const sheet = $("sheet");
   const paper = doc.settings.paper === "letter" ? "letter" : "a4";
   if (isBlank(doc)) {
+    referral?.remove();
     sheet.className = "sheet sample-sheet" + (paper === "letter" ? " letter" : "");
     sheet.innerHTML = renderResumeHtml({...exampleResume, template: doc.template, settings: {...doc.settings}});
     measured = 1;
@@ -2514,6 +2517,7 @@ function logBuildTiming(run,phase,failed=0,stageStarted){
 
 let buildRun;
 $("build").onclick = async () => {
+  referral?.remove();
   buildRun={id:crypto.randomUUID(),started:performance.now()};
   const run=buildRun;
   const main=document.querySelector("main.studio");
@@ -2717,6 +2721,7 @@ async function buildFromSource() {
   status.classList.add("build-result");
   status.replaceChildren(...resultRows);
   $("build-next").hidden=false;
+  if(referral && saved.name && !isBlank(resume))$("build-next").after(referral);
   if(!enhanceMode){
     $("build-options").open=false;
     $("build-next").scrollIntoView({block:"nearest"});
@@ -2873,6 +2878,7 @@ function startEditor() {
 startEditor();
 
 function rebuildAll() {
+  referral?.remove();
   clearKeywordPreview();
   stagedImport=null;
   aiProposals=[];
@@ -2924,7 +2930,7 @@ rebuildAll();
 const pendingProjectWrites=new Map();
 if (guideModule) {
   const {createResumeGuide} = await guideModule;
-  guide=createResumeGuide({h,navigation:editorNav,current:()=>resume,templates:RESUME_TEMPLATES,
+  guide=createResumeGuide({h,navigation:editorNav,current:()=>resume,templates:RESUME_TEMPLATES,referral,
     choose:selectLayout,types:SECTION_TYPES,storageKey,hasJob:()=>jobText().length>=40,
     thumbnail:id=>renderResumeHtml({...exampleResume,template:id}),
     add:type=>{$("new-type").value=type;$("add-section").click();}

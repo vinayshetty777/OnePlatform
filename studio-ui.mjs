@@ -3,6 +3,35 @@
 // Served as /cv-assets/studio-ui.js.
 import {cleanCvText,cvLinkLabel,privateCvLink,resumeHeaderLinks,sectionHeadingKey,setResumeHeaderLinks} from "./studio-core.mjs";
 
+// Keep this outside the résumé sheet, live status messages and exported documents.
+export function createResumeReferral(storageKey){
+  if(!storageKey)return null;
+  const key="studio:resume-referral-dismissed:"+storageKey;
+  const panel=document.createElement("aside");
+  panel.className="resume-referral no-print";
+  panel.setAttribute("aria-label","Referral reward");
+  try{panel.hidden=localStorage.getItem(key)==="1";}catch{}
+  const copy=document.createElement("div");
+  copy.textContent="Earn one free month of Pro when 7 new friends sign up with your link and verify their email. Once per account. ";
+  const link=document.createElement("a");
+  link.href="/profile#referrals";
+  link.target="_blank";
+  link.rel="noopener noreferrer";
+  link.textContent="Get my referral link ↗";
+  link.setAttribute("aria-label","Get my referral link (opens in a new tab)");
+  const dismiss=document.createElement("button");
+  dismiss.type="button";
+  dismiss.textContent="×";
+  dismiss.setAttribute("aria-label","Dismiss referral offer");
+  dismiss.onclick=()=>{
+    panel.hidden=true;
+    try{localStorage.setItem(key,"1");}catch{}
+  };
+  copy.append(link);
+  panel.append(copy,dismiss);
+  return panel;
+}
+
 // The editor uses the same canonical ordered list as the sheet and exports.
 export function headerLinksEditor(personal,{h,button,input,onChange}){
   const panel=h("fieldset",{class:"header-links"},h("legend",{},"Header links"));

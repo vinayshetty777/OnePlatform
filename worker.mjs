@@ -1,4 +1,5 @@
 import {boardRows,discoverBoards} from "./job-ats-registry.mjs";
+import {sourceField,sourceName,signupQuery,tagSignupLinks,recordSignup,firstCheck} from "./signup-source.mjs";
 import {additionalConnectors,remoteEligible,xmlJobs} from "./job-source-connectors.mjs";
 import {documentLanguage,languageName,languageAttributes} from "./document-language.mjs";
 import {detectLanguage,styleGuidance} from "./global-language.mjs";
@@ -120,6 +121,11 @@ function safeSearchPath(value, origin) {
   const countryPage = Object.hasOwn(countryCodes,page) || (/^[a-z]{2}$/.test(page) && Object.hasOwn(worldCountries, page.toUpperCase()));
   if (parsed.origin !== origin || (!["/jobs","/plans","/jobs/prep", "/enhance-cv", "/interview-prep", "/auto-apply", "/ats-checker", "/resume-builder", "/cover-letter", "/applications", "/profile", "/home", "/support"].includes(parsed.pathname) && !countryPage)) return "";
   if (value === "/profile#referrals") return value;
+  // Keep attribution tags out of auth redirects and destination cookies.
+  for(const key of [...parsed.searchParams.keys()]){
+    if(/^(utm_.*|via|ref|fbclid|gclid|dclid|gbraid|wbraid|msclkid|ttclid|li_fat_id)$/i.test(key))
+      parsed.searchParams.delete(key);
+  }
   return parsed.pathname + parsed.search;
 }
 
@@ -140,7 +146,7 @@ function welcome(content, status = 200) {
 }
 
 async function accountProfile(req,env,url,user,account) {
-  if (!account) return navigation(url,"/login","/profile");
+  if (!account) return navigation(url,"/login?"+signupQuery(url),"/profile");
   const contact = await env.DB.prepare("SELECT email,phone FROM account_contacts WHERE user_id=?").bind(user.id).first();
   let phone = contact?.phone || "";
   let name = account.display_name, status = 200;
@@ -410,6 +416,7 @@ async function profileExport(env, user, account) {
     privacyPreferences:await privacyChoices(env,key),
     referrals:await Referrals.progress(env,key),
     referralRegistration:await all("SELECT created_at,verified_at FROM referral_signups WHERE account_key=?"),
+    signupSource:await all("SELECT channel,first_check FROM signup_channels WHERE account_key=?"),
     accountLifecycle:await env.DB.prepare("SELECT last_seen,warned FROM account_lifecycle WHERE user_id=?").bind(user.id).first(),
     freeJobSearch:parse(await all("SELECT used_at,CASE WHEN used_at>unixepoch()-21600 THEN body END AS body FROM free_job_searches WHERE account_key=?")),
     searchPageExpiry:await all("SELECT expires FROM cv_job_search_pages WHERE account_key=? AND expires>unixepoch()"),
@@ -2163,6 +2170,7 @@ async function freeScore(req,env,user,url){
     const {id,name,score}=systemReport(system,checks,facts);
     return {id,name,score};
   });
+  await firstCheck(env,await accountKey(user));
   return json({score:report.score,platforms,unlimited:true});
 }
 async function billing(req, env, user, action) {
@@ -4494,7 +4502,7 @@ export default {
         return account ? navigation(url,"/home") : await verifyLocalRegistration(req,env,url,user,ctx);
       }
       if(path==="/plans"){
-        if(!account)return navigation(url,"/login",safeSearchPath(path+url.search,url.origin)||"/plans");
+        if(!account)return navigation(url,"/login?"+signupQuery(url),safeSearchPath(path+url.search,url.origin)||"/plans");
         const design=selectedDesign(url.searchParams.get("template"));
         if(!url.searchParams.get("order") && !url.searchParams.has("extend") && (await planFor(req,env,user)).plan==="pro")
           return navigation(url,design?"/resume-builder?template="+design.id:"/home");
@@ -4606,7 +4614,7 @@ export default {
       // Public: the Copilot extension's privacy policy (linked from the browser stores).
       if (req.method === "GET" && path === "/copilot/privacy") return html(COPILOT_PRIVACY_PAGE);
       if (req.method === "GET" && path === "/ats-checker") {
-        return account ? html((await planFor(req,env,user)).plan==="pro"?ATS_CHECKER_PAGE:FREE_ATS_PAGE) : html(guestAtsPage());
+        return account ? html((await planFor(req,env,user)).plan==="pro"?ATS_CHECKER_PAGE:FREE_ATS_PAGE) : html(tagSignupLinks(guestAtsPage(),url));
       }
       if (req.method === "GET" && path === "/auto-apply") return navigation(url,"/jobs/prep");
       if (req.method === "GET" && path === "/interview-prep") return navigation(url,"/jobs/prep"+url.search);
@@ -4648,6 +4656,13 @@ export default {
       if(path==="/api/applications" && req.method==="GET")return await applicationHistory(env,user);
       if(path==="/application" || path==="/api/application")return await applicationWorkspace(req,env,user,url);
       if(path==="/api/posting-history")return await postingHistory(req,env,user);
+      if(path==="/api/ats-first-completion"){
+        const key=await accountKey(user);
+        if(req.method!=="POST" || req.headers.get("Origin")!==url.origin || expectedAccount!==key)
+          return json({error:"Invalid request."},403);
+        await firstCheck(env,key);
+        return new Response(null,{status:204,headers});
+      }
       if(path==="/api/ats-score")return await freeScore(req,env,user,url);
       if(path==="/api/offers" && req.method==="GET"){
         const key=await accountKey(user), id=url.searchParams.get("order");

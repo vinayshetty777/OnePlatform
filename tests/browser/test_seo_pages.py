@@ -44,9 +44,14 @@ with worker() as (base, _), sync_playwright() as pw:
             assert page.locator(".first-cover img").is_visible()
             assert page.locator(".first-cover img, .static-templates img").evaluate_all(
                 "images=>images.length===4 && images.every(img=>img.alt.includes('résumé template'))")
-        if path == "/guides/ats-resume":
+        checklists = {
+            "/guides/ats-resume": 5,
+            "/guides/nhs-supporting-information": 4,
+            "/guides/usajobs-federal-resume": 5,
+        }
+        if path in checklists:
             checks = page.locator("#worksheet input[type=checkbox]")
-            assert checks.count() == 5
+            assert checks.count() == checklists[path]
             checks.first.check()
             assert checks.first.is_checked()
             page.locator("#worksheet button[type=reset]").click()

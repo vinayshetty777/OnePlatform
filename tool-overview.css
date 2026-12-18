@@ -124,6 +124,12 @@
 #preview-limit a{justify-self:start;color:#171717;font-weight:600;text-underline-offset:3px;padding-block:6px}
 .preview-measure{position:fixed;left:-200vw;top:0;width:216mm;height:300mm;visibility:hidden;pointer-events:none;border:0}
 #free-result{background:#e8e8e8;border:1px solid #ddd;border-radius:16px}
+#free-result .resume-referral:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;padding:10px 12px 10px 16px;background:white;border-radius:0 0 16px 16px;color:#505050;font-size:.9rem;line-height:1.55;overflow-wrap:anywhere}
+#free-result .resume-referral a{color:#222;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+#free-result .resume-referral button{width:44px;height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:#505050;font:22px/1 Arial,sans-serif;cursor:pointer}
+#free-result .resume-referral button:hover{background:#eee;color:#111}
+/* The post-build link replaces the pricing invitation, even after dismissal. */
+.free-preview-layout:has(#free-result .resume-referral) ~ .guide-billing .pricing-referral{display:none}
 .preview-tools,.preview-pages{display:flex;align-items:center;gap:12px}
 .preview-tools{padding:12px;background:white;border-radius:16px 16px 0 0;border-bottom:1px solid #ddd;font-size:.88rem;flex-wrap:wrap}
 .preview-pages{gap:8px;font-variant-numeric:tabular-nums;font-weight:550}

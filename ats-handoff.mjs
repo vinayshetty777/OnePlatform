@@ -1,5 +1,14 @@
 const prefix = "ats-enhance:";
 
+// Only report a fresh, signed-in result. Never send the score, job or résumé.
+let reported=false;
+export function reportAtsCheck(accountKey){
+  if(!accountKey || reported)return;
+  reported=true;
+  fetch("/api/ats-first-completion",{method:"POST",keepalive:true,headers:{"X-Workspace-Account":accountKey}})
+    .then(r=>{if(!r.ok)reported=false;}).catch(()=>{reported=false;});
+}
+
 export function connectAtsHandoff(accountKey, checkedInput) {
   if (!accountKey) return;
   const key = prefix + accountKey;

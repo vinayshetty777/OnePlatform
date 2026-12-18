@@ -330,7 +330,7 @@ function setup(country="germany"){
   db.prepare("INSERT INTO email_sessions VALUES(?,?,unixepoch()+3600)").run(digest(token),user);
   db.prepare("INSERT INTO account_contacts(user_id,email) VALUES(?,?)").run(user,"alex@example.com");
   const env={DB:{prepare:q=>({bind:(...args)=>({all:()=>({results:db.prepare(q).all(...args)}),first:()=>db.prepare(q).get(...args),run:()=>db.prepare(q).run(...args)})}),
-    batch(writes){db.exec("BEGIN");try{for(const w of writes)w.run();db.exec("COMMIT");}catch(e){db.exec("ROLLBACK");throw e;}}},
+    batch(writes){db.exec("BEGIN");try{const results=writes.map(w=>({meta:w.run()}));db.exec("COMMIT");return results;}catch(e){db.exec("ROLLBACK");throw e;}}},
     SUPABASE_URL:"https://identity.example",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_fixture",SUPABASE_ADMIN_KEY:"sb_secret_fixture"};
   const request=(path,method="GET",body,auth=true,extra={})=>worker.fetch(new Request("https://example.com"+path,{method,headers:{cookie:auth?"__Host-role-desk-session="+token:"",origin:"https://example.com","Content-Type":"application/json","X-Data-Role-Desk":"session",...extra},body:JSON.stringify(body)}),env);
   return {db,key,request,env,user,token};
@@ -467,10 +467,13 @@ test("export isolates users and erasure revokes identity and sessions",async t=>
 test("signup waits for confirmation, then sends one welcome and a notice for each subsequent successful sign-in",async t=>{
   const {env,db}=setup(),origin="https://example.com",mails=[];
   env.RESEND_API_KEY="fixture";
-  const identity={id:"bbbbbbbb-bbbb-4444-8888-bbbbbbbbbbbb",email:"verified@example.org",user_metadata:{country:"india",display_name:"Test account"}};
+  const identity={id:"bbbbbbbb-bbbb-4444-8888-bbbbbbbbbbbb",email:"verified@example.org"};
   let confirmed=false;
   env.localAuth={request:async(path,body)=>{
-    if(path.startsWith("signup?"))return {ok:true,status:200,data:{user:identity}};
+    if(path.startsWith("signup?")){
+      identity.user_metadata=body.data;
+      return {ok:true,status:200,data:{user:identity}};
+    }
     if(!confirmed || body.password!=="correct-password-12")return {ok:false,status:401};
     return {ok:true,status:200,data:{user:{...identity,email_confirmed_at:"2026-01-01"}}};
   }};
@@ -489,6 +492,7 @@ test("signup waits for confirmation, then sends one welcome and a notice for eac
   assert.equal(mails.length,0);
   confirmed=true;
   assert.equal((await submit("login")).status,303);
+  assert.equal(db.prepare("SELECT channel FROM signup_channels WHERE user_id=?").get("email:"+identity.id).channel,"unknown");
   assert.equal((await submit("login","wrong-password")).status,401);
   assert.equal((await submit("login")).status,303);
   assert.deepEqual(mails.map(m=>m.subject),["Welcome to One Platform","New sign-in to One Platform"]);
@@ -500,6 +504,52 @@ test("signup waits for confirmation, then sends one welcome and a notice for eac
   }
   assert.ok(mails[1].text.includes("UTC"));
   assert.equal(db.prepare("SELECT COUNT(*) n FROM privacy_mail WHERE state='accepted'").get().n,2);
+});
+
+test("hosted confirmation binds one label and the first signed-in ATS completion to the new account",async t=>{
+  const {db,env}=setup();
+  const id="55555555-5555-4444-8888-222222222222",email="source@example.invalid",origin="https://example.com";
+  const user="email:"+id,key=digest(user);
+  let metadata;
+  env.localAuth={request:async(path,body)=>{
+    if(path.startsWith("signup?")){
+      metadata=body.data;
+      return {ok:true,status:200,data:{user:{id,email,identities:[{}]}}};
+    }
+    assert.equal(path,"verify");
+    return {ok:true,status:200,data:{user:{id,email,email_confirmed_at:"2026-01-01",user_metadata:metadata}}};
+  }};
+  t.mock.method(globalThis,"fetch",async()=>Response.json({id:"simulated"}));
+  async function submit(path,fields){
+    const form=await worker.fetch(new Request(origin+path),env);
+    const cookie=form.headers.get("set-cookie").split(";")[0];
+    return worker.fetch(new Request(origin+path,{method:"POST",headers:{origin,cookie},
+      body:new URLSearchParams({...fields,auth_form:cookie.split("=")[1]})}),env);
+  }
+  const register=await submit("/register",{email,password:"correct-password-12",display_name:"Sample",country:"india",signup_channel:"linkedin"});
+  assert.match(await register.text(),/Check your email/);
+  assert.equal(metadata.signup_channel,"linkedin");
+  const row=()=>db.prepare("SELECT * FROM signup_channels WHERE account_key=?").get(key);
+  assert.equal(row(),undefined);
+  const verify=()=>submit("/confirm-email",{token_hash:"example-proof-".repeat(3)});
+  assert.equal((await verify()).status,200);
+  assert.equal(row().channel,"linkedin");
+  metadata.signup_channel="reddit";
+  assert.equal((await verify()).status,200);
+  assert.equal(row().channel,"linkedin");
+  const token="e".repeat(64),cookie="__Host-role-desk-session="+token;
+  db.prepare("INSERT INTO email_sessions VALUES(?,?,unixepoch()+3600)").run(digest(token),user);
+  const post=(headers={})=>worker.fetch(new Request(origin+"/api/ats-first-completion",{method:"POST",
+    headers:{origin,cookie,"X-Workspace-Account":key,...headers}}),env);
+  assert.equal((await post({cookie:""})).status,401);
+  assert.equal((await post({origin:"https://other.invalid"})).status,403);
+  assert.equal((await post({"X-Workspace-Account":"other"})).status,409);
+  assert.equal(row().first_check,null);
+  assert.equal((await post()).status,204);
+  assert.ok(row().first_check>0);
+  db.exec("UPDATE signup_channels SET first_check=11");
+  assert.equal((await post()).status,204);
+  assert.equal(row().first_check,11);
 });
 
 test("support confirms a verified account request once and accepts guest requests without emailing the submitted address",async t=>{
@@ -581,6 +631,7 @@ test("privacy choices clear only my suggestions and block stale pastes",async()=
 
 test("erasure removes counters and preferences without touching another account",async t=>{
   const {db,key,request}=setup();
+  db.prepare("INSERT INTO signup_channels(user_id,account_key,channel,first_check) SELECT user_id,?,'linkedin',111 FROM accounts LIMIT 1").run(key);
   for(const id of [key,"other"]){
     db.prepare("INSERT INTO privacy_preferences VALUES(?,0,1,1)").run(id);
     db.prepare("INSERT INTO job_provider_budget VALUES(?,'2026-01-01',4)").run("account:"+id);
@@ -589,6 +640,7 @@ test("erasure removes counters and preferences without touching another account"
   db.prepare("INSERT INTO confirmation_resends VALUES(?,1)").run(digest("alex@example.com"));
   const data=await (await request("/api/profile/export")).json();
   assert.equal(data.searchUsage.length,1);assert.equal(data.aiUsage.length,1);
+  assert.deepEqual(data.signupSource,[{channel:"linkedin",first_check:111}]);
   t.mock.method(globalThis,"fetch",async()=>Response.json({}));
   assert.equal((await request("/api/profile/delete","POST",{confirm:"DELETE"})).status,200);
   for(const [table,column,count] of [["privacy_preferences","account_key",1],["service_usage","service",2],["job_provider_budget","provider",1]]){
@@ -596,6 +648,7 @@ test("erasure removes counters and preferences without touching another account"
     assert.equal(rows.length,count);assert.ok(rows.every(r=>r.id.endsWith("other")));
   }
   assert.equal(db.prepare("SELECT count(*) n FROM confirmation_resends").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM signup_channels").get().n,0);
 });
 
 test("a stale profile cannot restore withdrawn sensitive answers",async()=>{
@@ -636,7 +689,7 @@ test("new user-linked tables require an export and retention review",()=>{
     "account_contacts","account_lifecycle","accounts","application_documents","application_sends",
     "ats_free_checks","auto_apply_settings","copilot_tokens","cv_job_search_pages","email_sessions","free_job_searches","job_profiles",
     "posting_history","prepaid_orders","privacy_activity","privacy_consents","privacy_mail",
-    "privacy_preferences","referral_codes","referral_signups","registration_tokens","resume_previews","resume_projects","resume_versions","studio_documents"
+    "privacy_preferences","referral_codes","referral_signups","registration_tokens","resume_previews","resume_projects","resume_versions","signup_channels","studio_documents"
   ]);
 });
 

@@ -175,6 +175,7 @@ for (const [path, file, type] of [
 }
 await writeFile(new URL("dist/server/preview-images.mjs",root),"export const previewImages = " + JSON.stringify(previewImages) + ";\n");
 await writeFile(new URL("dist/server/link-preview.mjs",root),await readFile(new URL("link-preview.mjs",root)));
+await writeFile(new URL("dist/server/signup-source.mjs",root),await readFile(new URL("signup-source.mjs",root)));
 await writeFile(new URL("dist/server/countries.mjs",root),cvAssets["countries.mjs"]);
 await writeFile(new URL("dist/server/posting-context.mjs",root),cvAssets["posting-context.mjs"]);
 await writeFile(new URL("dist/server/generated-text.mjs",root),cvAssets["generated-text.mjs"]);

@@ -104,11 +104,12 @@ async function confirmSignup(req,env,url,ctx) {
   if(env.FINANCE_DB && await env.FINANCE_DB.prepare("SELECT 1 FROM erased_identities WHERE account_key=?").bind(key).first())
     return welcome('<h2>This account is unavailable</h2><p><a href="/support">Contact support</a> for help.</p>',410);
   const meta=identity.user_metadata||{},country=Object.hasOwn(countryNames,meta.country)?meta.country:"germany";
-  await env.DB.batch([
+  const creation=await env.DB.batch([
     PrivacyMail.enqueue(env,{id:welcomeId,key,event:"welcome",email:identity.email,country},"NOT EXISTS(SELECT 1 FROM accounts WHERE user_id=?)",[id]),
     ...await Referrals.verificationWrites(env,{key,email:identity.email,userId:id}),
     env.DB.prepare("INSERT OR IGNORE INTO accounts(user_id,display_name,country) VALUES(?,?,?)").bind(id,String(meta.display_name||"Job seeker").slice(0,80),country),
     env.DB.prepare("INSERT OR IGNORE INTO account_contacts(user_id,email) VALUES(?,?)").bind(id,identity.email)]);
+  await recordSignup(env,id,key,meta,creation?.at(-2));
   const delivery=PrivacyMail.deliver(env,welcomeId).catch(()=>console.error("Welcome email remains queued for delivery"));
   if(ctx?.waitUntil)ctx.waitUntil(delivery);
   else await delivery;
@@ -143,6 +144,8 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
   const disabled = ready ? "" : " disabled";
   const nonce = randomToken();
   const query = next ? "?" + new URLSearchParams({next}) : "";
+  const tags=signupQuery(new URL(req.url));
+  const switchQuery=query+(tags?(query?"&":"?")+tags:"");
   const selectedCountry=fields.get("country") || previewCountry(req) || "";
   const referral=register ? (req.method==="GET" ? new URL(req.url).searchParams : fields).get("ref")?.trim() || "" : "";
   const referralValue=/^[a-z0-9]{1,24}$/i.test(referral) ? referral.toUpperCase() : "";
@@ -170,6 +173,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
       <button type="button" id="reveal-password" aria-controls="password" hidden>Show password</button></div>
       <p id="password-hint" class="hint" aria-live="polite">${register?"Use at least "+EMAIL_PASSWORD_MIN_LENGTH+" characters.":"Enter your account password."}</p>
       ${settings}
+      ${register?sourceField(req,fields):""}
       <div class="actions"><button class="primary" type="submit">${title}</button></div>
       </fieldset>
     </form>
@@ -213,7 +217,7 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
     </script>
     ${register ? "" : '<p><a href="/forgot-password'+escapeHtml(query)+'">Forgot your password?</a></p>'}
     <p><a href="/support">Contact support</a> · <a href="/privacy" lang="de">Datenschutz</a> · <a href="/privacy?lang=en">Privacy notice</a></p>
-    <div class="switch">${register ? "Already have an account?" : "New to One Platform?"} <a href="/${register ? "login" : "register"}${escapeHtml(query)}">${register ? "Log in" : "Create an account"}</a></div>`,status);
+    <div class="switch">${register ? "Already have an account?" : "New to One Platform?"} <a href="/${register ? "login" : "register"}${escapeHtml(switchQuery)}">${register ? "Log in" : "Create an account"}</a></div>`,status);
   page.headers.set("Content-Security-Policy","default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   page.headers.set("Referrer-Policy","same-origin");
   return ready ? attachCookie(page,sessionCookie(FORM_COOKIE,token,1800)) : page;
@@ -471,9 +475,11 @@ async function startEmailSession(env,providerUser,current,ctx) {
     env.DB.prepare("INSERT INTO email_sessions (token_hash,user_id,expires_at) VALUES (?,?,unixepoch()+?)")
       .bind(hash,userId,SESSION_SECONDS),
   ];
+  const accountInsert=writes.length-2;
   if (providerUser.email) writes.push(env.DB.prepare("INSERT INTO account_contacts(user_id,email) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email").bind(userId,providerUser.email));
   if (current.sessionHash) writes.push(env.DB.prepare("DELETE FROM email_sessions WHERE token_hash = ?").bind(current.sessionHash));
-  await env.DB.batch(writes);
+  const creation=await env.DB.batch(writes);
+  await recordSignup(env,userId,key,metadata,creation?.[accountInsert]);
   const delivery=Promise.all([PrivacyMail.deliver(env,welcomeId),PrivacyMail.deliver(env,signinId)])
     .catch(()=>console.error("Account email remains queued for delivery"));
   if(ctx?.waitUntil)ctx.waitUntil(delivery);
@@ -524,8 +530,9 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
       const userId="email:"+id,key=await accountKey({id:userId});
       await Referrals.recordSignup(env,{key,email,code:referral.toUpperCase(),userId});
     }
+    const channel=sourceName(fields.get("signup_channel"));
     if(provider.beginRegistration){
-      const result=await provider.beginRegistration(email,password,name,country,(code,id)=>sendSignupCode(env,email,country,code,id));
+      const result=await provider.beginRegistration(email,password,name,country,(code,id)=>sendSignupCode(env,email,country,code,id),channel);
       if(result.status===429)return emailPage(req,env,mode,next,"Too many requests. Try again shortly.",429,fields);
       if(result.status===409)return passwordRequestPage(req,email,true,next);
       if(result.status!==200)return emailPage(req,env,mode,next,"We couldn’t send your verification email. Please try again.",503,fields);
@@ -537,7 +544,7 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
     // Verify the email first, then require a normal password sign-in.
     const codeChallenge = await pkceChallenge(randomToken());
     const result = await emailAuthRequest(provider,"signup?" + new URLSearchParams({redirect_to:redirect.href}),{
-      email,password,data:{display_name:name,country},code_challenge:codeChallenge,code_challenge_method:"s256",
+      email,password,data:{display_name:name,country,signup_channel:channel},code_challenge:codeChallenge,code_challenge_method:"s256",
     });
     if (result.status === 429) return emailPage(req,env,mode,next,"Too many requests. Try again shortly.",429,fields);
     if (result.status >= 500) return emailPage(req,env,mode,next,"Registration is temporarily unavailable.",503,fields);

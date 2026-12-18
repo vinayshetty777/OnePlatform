@@ -5,13 +5,20 @@ function examples(rows) {
   ).join("")+'</div>';
 }
 
-function campaign({slug, title, description, region, heading, teaser, lead, invite, secondary, sources, sections, cv="resume"}) {
+function checklist(name, items) {
+  return '<form class="worksheet" autocomplete="off" aria-label="'+name+'">'+
+    items.map(item=>'<label><input type="checkbox"><span>'+item+'</span></label>').join("")+
+    '<button type="reset">Clear checklist</button></form>';
+}
+
+function campaign({slug, title, description, region, heading, teaser, lead, invite, secondary, sources, sections, cv="resume", check}) {
+  const comparison = check ?? 'Upload your '+cv+' and paste the full job description or enter a public job link. Run a free ATS check without an account. The score estimates how closely the texts match. It cannot predict an interview.';
   return {
     path:"/guides/"+slug, title:title+" | One Platform", description,
     topic:region, heading, teaser, lead, invite, secondary, sources, modified:"2026-12-18",
     primary:["/ats-checker","Check my "+cv+" free"],
     sections:[...sections,["check","Compare your "+cv+" with the job description",
-      '<p>Upload your '+cv+' and paste the full job description or enter a public job link. Run a free ATS check without an account. The score estimates how closely the texts match. It cannot predict an interview.</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
+      '<p>'+comparison+'</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
   };
 }
 
@@ -90,9 +97,52 @@ export const regionalGuides=[
         <p>Yes. Use the same event and explain the decision you made. A reader should be able to understand the incident from the statement alone.</p>
         <figure><figcaption>Personal statement excerpt · Managing competing bookings</figcaption>
         <p>Two tutors had booked the same room for Thursday evening. I checked the registers and saw that the smaller class would fit in the computer suite. I rang the tutor to check the layout would work, changed the booking and emailed learners a map. Both classes started on time.</p></figure>
-        <p>Check the word limit and any criteria you still need to cover. If the vacancy requests a <a href="/guides/cover-letter">covering letter</a>, follow that brief and explain why you want the role.</p>`],
+        <p>Check the word limit and any criteria you still need to cover. If the vacancy requests a <a href="/guides/cover-letter">covering letter</a>, follow that brief and explain why you want the role. For a hospital application form, see the <a href="/guides/nhs-supporting-information">NHS supporting information example</a>.</p>`],
       ["anonymous","What if the employer asks for an anonymised CV?",`
         <p>Keep a separate copy for that application. The Home Office, for example, asks applicants to remove personal details from the CV and their name from the filename. Check the header, footer and links as well as the first page. Use a neutral filename such as <strong>Programme-Assistant-CV.pdf</strong> if the advert accepts PDFs.</p>`]
+    ]
+  }),
+  campaign({
+    slug:"nhs-supporting-information", region:"United Kingdom", cv:"CV",
+    title:"NHS supporting information example for admin",
+    description:"See how a library assistant answers an NHS admin person specification. Check what a 70% CV match misses and try a printable application checklist.",
+    heading:"NHS supporting information example for an admin job",
+    teaser:"See how a library assistant explains a records mix-up and covers two criteria on an NHS application form.",
+    lead:"For NHS supporting information, start with the person specification attached to the advert. Pick an example for each essential criterion assessed on the form. A 70% CV match can help you spot a missing skill, but only the employer can tell you how it scores your application.",
+    invite:"Read the sample answer",
+    secondary:["/guides/uk-cv","UK CV and personal statement"],
+    sources:[
+      {title:"East Lancashire Hospitals NHS Trust on how managers score applications",url:"https://elht.nhs.uk/working-us/your-application-process"},
+      {title:"The Shrewsbury and Telford Hospital NHS Trust guide to applying through Trac",url:"https://www.jobs.sath.nhs.uk/find-job/applicant-guidance"}
+    ],
+    check:'Use the <a href="/ats-checker">free ATS Checker</a> with your CV and the public job description. Paste the person specification too if it sits in a separate attachment. Pick one missing phrase you can back up with a real incident. Write the example in the requested field on the employer’s form.',
+    sections:[
+      ["example","What can I write without NHS experience?",`
+        <p>Imagine an outpatient department needs an admin assistant. The person specification lists accurate record keeping and clear telephone communication as essential. Experience with a hospital booking system is desirable. Here’s how a library assistant could answer the first two points.</p>
+        <figure><figcaption>Fictional supporting information excerpt · Outpatient administration</figcaption>
+        <p>I’m applying because I enjoy helping people get the right information before they make a journey. At the library, a reader rang to ask why a book she had reserved was still unavailable. Our catalogue showed a copy on the collection shelf.</p>
+        <p>I checked the barcode on the book against the reservation. The titles were identical, but the copy on the shelf was the standard edition. She had requested large print. I corrected the collection record and found a large-print copy at another branch.</p>
+        <p>I explained the difference over the phone and offered to arrange a transfer. She preferred to collect it that afternoon, so I asked the other branch to set it aside and rang her back with the collection details.</p></figure>
+        <p>The applicant describes their own work and the reader’s decision. If your vacancy makes NHS experience essential, check the exact wording before you apply. A library example on its own can’t establish experience in a hospital.</p>`],
+      ["evidence","Which sentences answer the person specification?",`
+        <p>Take the phrase “good attention to detail” out of a draft. Can someone still tell how you caught a mistake? Try the same test for each criterion.</p>
+        ${examples([
+          ["Record keeping","Which two records did you compare?","The barcode and reservation identified the wrong edition. The sentence about correcting the record tells the panel what the applicant did with that information."],
+          ["Telephone communication","What did the caller need to decide?","The reader could wait for a transfer or go to the other branch. Giving her that choice and confirming collection shows how the applicant handled the call."],
+          ["Hospital booking system","What would you leave out?","The library catalogue is the system the applicant used. They can name it and describe what they checked. They should leave out hospital software they have never used."]
+        ])}`],
+      ["score","Is a 70% ATS score good enough for NHS shortlisting?",`
+        <p>A 70% result on a CV checker gives you no NHS pass mark. For example, <a href="#sources">East Lancashire Hospitals NHS Trust</a> describes a manager awarding zero, one or two points per criterion. A bare claim earns less than a specific example. Other employers may assess applications differently.</p>
+        <p>Imagine your CV says “answered telephone enquiries”. A checker might already recognise the phrase. The panel still needs to know what you told the caller and why. That detail can improve your answer even when your <a href="/guides/ats-resume">ATS score</a> stays the same.</p>
+        <p>Check the submission instructions. The Shrewsbury and Telford Hospital NHS Trust, for example, directs candidates to apply through Trac and does not accept CVs. You can still use your CV to recall examples while drafting.</p>`],
+      ["worksheet","Check your supporting information before you submit",`
+        <p>Tick each point here or print the list. If the application has separate questions, check each answer in its own box.</p>
+        ${checklist("NHS supporting information checklist",[
+          "I can point to an answer for each essential criterion the employer assesses on the form.",
+          "I’ve described what I checked, what I did and the result in my own words.",
+          "I’ve left out names and details that could identify patients, customers or colleagues.",
+          "I’ve checked the word limit, answered the specific prompts and completed the other required fields."
+        ])}`]
     ]
   }),
   campaign({
@@ -131,6 +181,54 @@ export const regionalGuides=[
       ["search","Look for the same task under different titles",`
         <p>Try “inventory coordinator”, “operations associate” and “inventory analyst” in <a href="/jobs">AI Job Search</a>. Read the first three responsibilities of each opening. If an analyst job requires SQL you haven’t used, prioritize the roles that match your Excel work.</p>
         <p>Before applying, ask yourself what you compared, how you spotted a problem and who used your findings. If you can explain those steps, you already have the outline of an <a href="/guides/star-interview-answers">interview answer</a>.</p>`]
+    ]
+  }),
+  campaign({
+    slug:"usajobs-federal-resume", region:"United States",
+    title:"Two-page federal resume example for USAJOBS",
+    description:"Tailor your federal resume to a USAJOBS announcement. See how to show specialized experience, include hours per week and decide what to cut for two pages.",
+    heading:"How to tailor a two-page federal resume for USAJOBS",
+    teaser:"See how a grants assistant turns one line about paperwork into evidence of specialized experience and still fits two pages.",
+    lead:"To tailor your resume for USAJOBS, find the specialized experience in the announcement and show where, when and how you did that work. Keep the dates and hours per week for each relevant job. Cut repeated duties first if you need room.",
+    invite:"See the resume example",
+    secondary:["/guides/us-resume","US resume formatting"],
+    sources:[
+      {title:"USAJOBS guide to writing a federal resume",url:"https://usajobshelp.opm.gov/hc/en-us/articles/52839989720851-How-do-I-write-a-resume-for-a-federal-job"},
+      {title:"USAJOBS on eligibility and qualifications",url:"https://usajobshelp.opm.gov/hc/en-us/articles/52854004090643-What-is-the-difference-between-eligibility-and-qualifications"},
+      {title:"USAJOBS guide to required documents and long-form resumes",url:"https://usajobshelp.opm.gov/hc/en-us/articles/52840076907923-What-documents-do-I-need-to-provide-when-I-apply"}
+    ],
+    check:'Upload your resume to the <a href="/ats-checker">free ATS Checker</a> and paste the public announcement, including Qualifications. If “approving payments” appears as a missing skill and you only reviewed claims, leave it out. A match score can help you spot unclear wording. The hiring agency decides whether you qualify.',
+    sections:[
+      ["example","How do I show specialized experience?",`
+        <p>Suppose a program assistant announcement asks for experience checking reimbursement requests against grant terms and resolving discrepancies with applicants. Your current resume says “Handled paperwork for community grants.” A reviewer would have to guess which parts of the process you handled.</p>
+        <figure><figcaption>Fictional federal resume excerpt · Private nonprofit experience</figcaption>
+        <p><strong>Grants Assistant · North Creek Arts Fund · Dayton, OH</strong><br>May 2023 – August 2025 · 30 hours per week</p>
+        <ul><li>Reviewed reimbursement requests from arts groups against each award’s spending limits and eligible purchase dates.</li>
+        <li>Flagged a duplicate equipment charge across two invoices. Called the applicant, obtained a corrected invoice and sent the revised request to the grants manager for approval.</li></ul></figure>
+        <p>The first bullet identifies the rules the assistant applied. The second follows one discrepancy through to a correction. The manager had final approval, so “approved grant payments” would overstate the assistant’s role.</p>`],
+      ["announcement","Which parts of the announcement should I use?",`
+        <p>Before you edit, read <strong>This job is open to</strong>. If the opening is restricted to current federal employees and you have only worked at the nonprofit, check for another hiring path that applies to you. You can have the skills and still fall outside the eligible group.</p>
+        ${examples([
+          ["Qualifications","How much experience does the agency ask for?","Look for the duration, level of responsibility and tasks. If you started reviewing claims in January 2025, add that date to the first bullet. Your May 2023 hire date covers the whole job."],
+          ["Duties","Which work should come first?","For the grants opening, lead with the reimbursement checks. For an outreach job, you might lead with a workshop you ran for applicants and shorten the invoice example."],
+          ["Required documents","Does the resume cover everything?","Check for separate uploads such as a transcript or certification. If the agency asks for proof of a credential, listing it on the resume alone leaves that request unanswered."]
+        ])}`],
+      ["length","What can I cut to fit two pages?",`
+        <p><a href="#sources">USAJOBS limits resumes to two pages</a>. Check the announcement for any separate instructions about a long-form document, such as a research CV. For a standard resume, open the exported file and start with the lines that spill onto page three.</p>
+        <figure><figcaption>Editing exercise · Make room for a relevant example</figcaption><dl>
+        <dt>Three lines you could combine</dt><dd>Answered applicant emails. Returned telephone calls. Sent reminders about missing paperwork.</dd>
+        <dt>One line to keep</dt><dd>Followed up with applicants by phone and email to collect missing receipts.</dd>
+        <dt>What earns the space?</dt><dd>Keep the duplicate charge example. It shows how you resolved an error, a skill the announcement specifically asks for.</dd></dl></figure>
+        <p>For a federal position in your work history, include your pay plan, series and grade. For the nonprofit role, keep your actual title and describe the scope of the work. Leave the grade comparison to the agency.</p>`],
+      ["worksheet","Review the file you plan to upload",`
+        <p>Print this checklist or tick the boxes as you review your resume alongside the announcement.</p>
+        ${checklist("USAJOBS resume checklist",[
+          "I’ve checked who can apply and found the qualifications for my target grade.",
+          "Each relevant job has an employer, title, start and end month and year or “present,” and hours per week.",
+          "My examples show when I performed the specialized work and which decisions I made.",
+          "I’ve checked my contact details and left out my Social Security number and sensitive government information.",
+          "My resume fits two pages or fewer, and I’ve gathered the separate documents the agency requests."
+        ])}`]
     ]
   }),
   campaign({

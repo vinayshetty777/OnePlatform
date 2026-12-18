@@ -7,7 +7,9 @@ import { publicPaths } from "../search-visibility.mjs";
 const markets = [
   ["/guides/english-speaking-jobs-europe", "CV", "europa.eu"],
   ["/guides/uk-cv", "CV", "gov.uk"],
+  ["/guides/nhs-supporting-information", "CV", "nhs.uk"],
   ["/guides/career-change-resume-us", "resume", "edu"],
+  ["/guides/usajobs-federal-resume", "resume", "opm.gov"],
   ["/guides/australia-resume", "resume", "gov.au"],
   ["/guides/off-campus-fresher-resume-india", "resume", "ac.in"]
 ];
@@ -22,6 +24,27 @@ test("regional guides have public directory links, local document names and work
     for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) {
       assert.equal(html.split('id="' + id + '"').length - 1, 1, path + "#" + id);
     }
+  }
+});
+
+test("the public-sector examples link from the right guides and offer a local checklist before an ATS check", () => {
+  for (const [slug, referrals, count, evidence] of [
+    ["nhs-supporting-information", ["uk-cv","ats-resume"], 4, /large-print copy/],
+    ["usajobs-federal-resume", ["us-resume","tailor-resume"], 5, /30 hours per week/]
+  ]) {
+    const path = "/guides/" + slug;
+    for (const source of referrals) {
+      const article = guides["/guides/" + source].html.split("</article>")[0];
+      assert.ok(article.includes('href="' + path), source + " should link in the article to " + path);
+    }
+    const html = guides[path].html;
+    assert.match(html, evidence);
+    const worksheet = html.match(/<section id="worksheet" class="print-sheet">([\s\S]+?)<\/section>/)[1];
+    assert.equal(worksheet.match(/<label><input type="checkbox">/g).length, count);
+    assert.match(worksheet, /<button type="reset">/);
+    assert.doesNotMatch(worksheet, /<form[^>]*action=|<input[^>]*name=/);
+    assert.match(html, /<section id="check">[\s\S]*?<a href="\/ats-checker">free ATS Checker<\/a>/);
+    assert.match(html, /<div class="next"><a class="pill" href="\/ats-checker">/);
   }
 });
 

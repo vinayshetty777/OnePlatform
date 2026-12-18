@@ -132,7 +132,7 @@ const articles = [
           <dt>The evidence is there, but hard to find</dt><dd>A vacancy requires SQL. Alex mentions “monthly reporting” and used SQL for the reports. Writing “Queried sales records in SQL to prepare monthly reports for store managers” gives a reviewer something specific to assess.</dd>
           <dt>A required qualification is missing</dt><dd>The posting requires a licence. Robin has completed a course but hasn’t obtained the licence. Keep the course under Education and check with the employer whether a trainee can apply. A higher keyword score would leave the licence requirement unresolved.</dd>
         </dl></figure>
-        <p><a href="#worksheet">Use the printable five-point checklist</a> to decide which changes will help a reader.</p>`],
+        <p><a href="#worksheet">Use the printable five-point checklist</a> to decide which changes will help a reader. Applying through an NHS form? See <a href="/guides/nhs-supporting-information#score">how a 70% CV match differs from an NHS shortlisting score</a>.</p>`],
       ["readability", "Check the file first", `
         <p>Open the exact PDF you plan to send. Try to select your name, the dates of your last role and a phrase from the middle of a bullet. Paste them into a plain text editor. Then copy the whole page and read it from top to bottom.</p>
         <ul>
@@ -199,7 +199,8 @@ const articles = [
           <dt>The tool</dt><dd>Which dashboard software did you use? A Tableau course project belongs in Projects if your paid role used Excel.</dd>
           <dt>The audience</dt><dd>Who used the report, and what decision did it support? Include this detail in the bullet about the report.</dd>
         </dl>
-        <p>For a quick comparison, <a href="/ats-checker">check your résumé against the posting for free</a>. Use the <a href="/guides/ats-resume#worksheet">five-point checklist</a> to review the gaps before editing.</p>`],
+        <p>For a quick comparison, <a href="/ats-checker">check your résumé against the posting for free</a>. Use the <a href="/guides/ats-resume#worksheet">five-point checklist</a> to review the gaps before editing.</p>
+        <p>For US federal jobs, see <a href="/guides/usajobs-federal-resume">how to tailor a two-page résumé for USAJOBS</a> and show when you gained the experience the agency requests.</p>`],
       ["bullet", "Rewrite one bullet in context", `
         <p>Suppose you updated an existing Excel dashboard each month and flagged accounts that needed a follow-up call. Keep the distinction between maintaining the dashboard and building it.</p>
         <figure>
@@ -314,7 +315,8 @@ const articles = [
         <p>Subtracting 36 from 42 gives six percentage points. Saying “increased activation by 6%” changes the meaning. The revised bullet also separates the applicant’s analysis from the team’s decision.</p>`],
       ["format", "Review the contact line and dates", `
         <p>Put your name, email and reachable phone number in selectable text. For an address like Austin, TX, the city and state can be enough when the application collects a full address separately. Keep the international dialing code if you use a number outside the US.</p>
-        <p>Use a consistent date style, such as Jun 2021 – Sep 2024. Review the current role separately so a completed experiment stays in the past tense even if you still work there.</p>`],
+        <p>Use a consistent date style, such as Jun 2021 – Sep 2024. Review the current role separately so a completed experiment stays in the past tense even if you still work there.</p>
+        <p>Applying for a federal job? The <a href="/guides/usajobs-federal-resume">USAJOBS resume example</a> shows where to include hours per week and how to explain specialized experience.</p>`],
       ["pages", "Inspect US Letter page breaks", `
         <p>If you choose US Letter, preview the resume at 8.5 × 11 inches. A last bullet that fit on A4 may move onto the next page. Shorten a repeated description before reducing the type size. Keep a second page when it adds relevant experience.</p>
         <p>If an application form fills itself from the upload, compare its parsed titles, dates and phone number with your resume before submitting.</p>`]

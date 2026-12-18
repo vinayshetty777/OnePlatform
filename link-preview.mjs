@@ -1,4 +1,5 @@
 import {previewImages} from "./preview-images.mjs";
+import {tagSignupLinks} from "./signup-source.mjs";
 
 import {listing,discovery,publicHost,searchHead,escape,site,appOrigin,socialImage} from "./search-visibility.mjs";
 
@@ -113,6 +114,8 @@ export function withLinkPreviews(app) {
     if (catalog) {
       // Replace the static fallback metadata in the head only, before any client JS.
       let body = await response.text();
+      if(!url.pathname.startsWith("/guides") || url.searchParams.has("utm_medium") || url.searchParams.has("via"))
+        body=tagSignupLinks(body,url);
       if(marketing)body=body.replace(/(<a\s[^>]*?href=")(\/(?:login|home|register|plans|applications|profile|ats-checker|jobs\/prep|support|impressum|terms|privacy|withdraw))(?=[?#"])/gi,
         (_,before,path)=>before+appOrigin+path);
       return new Response(body.replace(/<head>[\s\S]*?<\/head>/i, head=>head

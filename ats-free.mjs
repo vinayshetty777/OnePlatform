@@ -1,5 +1,5 @@
 import {readCvUpload,showCvUpload} from "/cv-assets/cv-upload-ui.mjs";
-import {connectAtsHandoff} from "/cv-assets/ats-handoff.js";
+import {connectAtsHandoff,reportAtsCheck} from "/cv-assets/ats-handoff.js";
 import {freeDisplayScore,cvChecks} from "/cv-assets/ats-rules.js";
 import {readFile} from "/cv-assets/ats-upload.js";
 import {parseCv,atsReport} from "/cv-assets/studio-core.js";
@@ -147,6 +147,7 @@ $("check-form").onsubmit=e=>{
       result.portrait=portrait;
     }
     display(result);
+    if(!guest)reportAtsCheck(account?.storageKey);
   });
 };
 $("forget-result").onclick=()=>{forgetGuest();location.reload();};

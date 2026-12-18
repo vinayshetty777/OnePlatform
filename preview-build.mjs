@@ -1,4 +1,4 @@
-import {extractCvDocument,fitToPages} from "/cv-assets/studio-ui.js";
+import {createResumeReferral,extractCvDocument,fitToPages} from "/cv-assets/studio-ui.js";
 import {takeAtsInput} from "/cv-assets/ats-handoff.js";
 import {readCvUpload,showCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {RESUME_TEMPLATES} from "/cv-assets/studio-core.js";
@@ -208,6 +208,13 @@ async function show(preview,existing=false){
     status.textContent=limit.hidden?"Saved to your account. Pro unlocks the watermark-free PDF and Word files.":"";
     result.hidden=false;
     byId("preview-upgrade").hidden=false;
+    // A saved preview, a template change or a retry must not repeat the offer.
+    if(limit.hidden && !result.querySelector(".resume-referral")){
+      document.querySelector(".op-header")?.accountReady?.then(account=>{
+        const referral=createResumeReferral(account?.storageKey);
+        if(referral)result.append(referral);
+      });
+    }
   }catch{
     fail();
   }finally{rendering=false;}

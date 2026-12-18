@@ -18,7 +18,7 @@ const hasEntry = item => Object.entries(item).some(([field,value]) =>
   !["id","reviewId","opId"].includes(field) && exists(value));
 const filled = section => section.visible !== false && (exists(section.text) || section.items?.some(hasEntry));
 
-export function createResumeGuide({h, navigation, current, templates, choose, thumbnail, types, add, storageKey, hasJob}) {
+export function createResumeGuide({h, navigation, current, templates, choose, thumbnail, types, add, storageKey, hasJob, referral}) {
   const $ = id => document.getElementById(id);
   const nav = $("enhance-editor-nav"), pane = nav.parentElement, studio = pane.closest(".studio");
   const selectTab = navigation.select;
@@ -129,6 +129,10 @@ export function createResumeGuide({h, navigation, current, templates, choose, th
       h("span",{},label),h("small",{},done?"Edit":"Add")],()=>go(stepIndex(key),true,true),{"data-ready":String(!!done)})));
     const empty=!available.length && !exists(doc.summary) && !Object.values(doc.personal).some(exists);
     for(const button of [preview,...downloads,review,tailor])button.disabled=empty;
+    if(referral){
+      if(available.length || exists(doc.summary))finish.append(referral);
+      else referral.remove();
+    }
     description.textContent=empty?"The preview is still a sample. Add your own details before downloading.":steps[index][3];
   }
   function sync(){
