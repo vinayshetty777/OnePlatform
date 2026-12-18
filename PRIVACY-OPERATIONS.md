@@ -1,5 +1,11 @@
 # Privacy operations for a Berlin-based service
 
+## Friend referrals
+
+Apply `drizzle/0039_referrals.sql` before updating the Worker. It creates two tables in the workspace database. Referral codes are random and issued on first access. A signup records the referrer and new account keys, a one-way digest of the normalized mailbox, and timestamps. Treat these as personal data. Do not log codes or invitees. The signed-in interface shows only the member’s own invitation and aggregate progress. No recipient addresses are collected for sharing.
+
+Verification must occur within seven days of registration. Scheduled maintenance deletes expired pending records. Account deletion removes both incoming and outgoing links. A linked account deleted before the reward is earned no longer counts. An earned month stays on the referrer’s account until that account is deleted, so that replaying a confirmation or deleting a friend cannot revoke or duplicate it. The account export includes the member’s code, total, award date and their own signup timestamps, excluding identifiers of friends and mailbox digests.
+
 ## Interview Prep Agent
 
 The optional Pro chat uses the signed-in workspace and the OpenAI Luna route only. Each submitted question reserves one of ten daily slots per account at UTC midnight boundaries. Refusals count. Provider failures release the reservation. An accepted turn can use three model calls for classification, an answer and a separate review. The usual model usage and spend checks apply to each call.

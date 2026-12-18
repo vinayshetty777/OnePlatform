@@ -50,13 +50,16 @@ export function localAccounts() {
   db.exec(readFileSync(new URL("./drizzle/0034_job_inventory_daily.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0035_work_queue.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0038_free_job_searches.sql",import.meta.url),"utf8"));
+  db.exec(readFileSync(new URL("./drizzle/0039_referrals.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0032_cv_job_search.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./drizzle/0033_privacy_preferences.sql",import.meta.url),"utf8"));
   db.exec("CREATE TABLE IF NOT EXISTS local_credentials(email TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,digest BLOB NOT NULL,name TEXT NOT NULL,country TEXT NOT NULL)");
   db.exec(`CREATE TABLE IF NOT EXISTS local_pending_signups(
     email TEXT PRIMARY KEY, ticket_hash TEXT UNIQUE NOT NULL, code_hash TEXT NOT NULL,
     salt TEXT NOT NULL, digest BLOB NOT NULL, name TEXT NOT NULL, country TEXT NOT NULL,
-    expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)`);
+    expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, signup_id TEXT)`);
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('local_pending_signups') WHERE name='signup_id'").get())
+    db.exec("ALTER TABLE local_pending_signups ADD COLUMN signup_id TEXT");
   db.exec("CREATE TABLE IF NOT EXISTS local_auth_attempts (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL)");
   db.exec(`CREATE TABLE IF NOT EXISTS local_password_resets(
     credential_id TEXT PRIMARY KEY REFERENCES local_credentials(id) ON DELETE CASCADE,
@@ -104,17 +107,23 @@ export function localAccounts() {
         const code=String(randomInt(100000000)).padStart(8,"0");
         const salt=randomBytes(16).toString("hex");
         const digest=await derive(password,salt,64);
-        const inserted=db.prepare(`INSERT OR REPLACE INTO local_pending_signups
-          (email,ticket_hash,code_hash,salt,digest,name,country,expires)
-          SELECT ?,?,?,?,?,?,?,unixepoch()+? WHERE NOT EXISTS(SELECT 1 FROM local_credentials WHERE email=?)`)
-          .run(email,ticketHash,digestText(ticket+code),salt,digest,name,country,signupVerificationMinutes*60,email);
-        if(!inserted.changes)return {status:409};
+        // As with hosted signup, allocate the identity before confirmation and
+        // keep it stable across new tickets. Credentials still require a valid code.
+        const inserted=db.prepare(`INSERT INTO local_pending_signups
+          (email,ticket_hash,code_hash,salt,digest,name,country,expires,signup_id)
+          SELECT ?,?,?,?,?,?,?,unixepoch()+?,? WHERE NOT EXISTS(SELECT 1 FROM local_credentials WHERE email=?)
+          ON CONFLICT(email) DO UPDATE SET ticket_hash=excluded.ticket_hash,code_hash=excluded.code_hash,
+            salt=excluded.salt,digest=excluded.digest,name=excluded.name,country=excluded.country,
+            expires=excluded.expires,attempts=0,signup_id=COALESCE(local_pending_signups.signup_id,excluded.signup_id)
+          RETURNING signup_id`)
+          .get(email,ticketHash,digestText(ticket+code),salt,digest,name,country,signupVerificationMinutes*60,randomUUID(),email);
+        if(!inserted)return {status:409};
         const delivery=await sendCode(code,ticketHash);
         if(delivery!=="accepted"){
           db.prepare("DELETE FROM local_pending_signups WHERE ticket_hash=?").run(ticketHash);
           return {status:503};
         }
-        return {status:200,ticket};
+        return {status:200,ticket,id:inserted.signup_id};
       },
       async resendRegistration(ticket,sendCode) {
         const ticketHash=digestText(ticket);
@@ -144,7 +153,7 @@ export function localAccounts() {
           const row=db.prepare("SELECT * FROM local_pending_signups WHERE ticket_hash=?").get(ticketHash);
           let result={status:410};
           if(row && timingSafeEqual(Buffer.from(row.code_hash,"hex"),Buffer.from(digestText(ticket+code),"hex"))){
-            const id=randomUUID();
+            const id=row.signup_id || randomUUID();
             const saved=db.prepare("INSERT INTO local_credentials(email,id,salt,digest,name,country) VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING")
               .run(row.email,id,row.salt,row.digest,row.name,row.country);
             db.prepare("DELETE FROM local_pending_signups WHERE ticket_hash=?").run(ticketHash);

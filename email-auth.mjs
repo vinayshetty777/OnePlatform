@@ -20,7 +20,7 @@ async function signupAtsKey(req,env,user){
   return email && await tokenDigest(secret+":"+email)===bound?secret:"";
 }
 const SIGNUP_TOOL = "__Host-role-desk-signup-tool";
-const signupTools = new Set(["/ats-checker","/jobs","/enhance-cv","/resume-builder","/cover-letter","/jobs/prep"]);
+const signupTools = new Set(["/ats-checker","/jobs","/enhance-cv","/resume-builder","/cover-letter","/jobs/prep","/profile#referrals"]);
 const RESET_VERIFIER_COOKIE = "__Host-role-desk-reset-verifier";
 const RESET_CODE_COOKIE = "__Host-role-desk-reset-code";
 const RESET_DESTINATION = "__Host-role-desk-reset-destination";
@@ -106,6 +106,7 @@ async function confirmSignup(req,env,url,ctx) {
   const meta=identity.user_metadata||{},country=Object.hasOwn(countryNames,meta.country)?meta.country:"germany";
   await env.DB.batch([
     PrivacyMail.enqueue(env,{id:welcomeId,key,event:"welcome",email:identity.email,country},"NOT EXISTS(SELECT 1 FROM accounts WHERE user_id=?)",[id]),
+    ...await Referrals.verificationWrites(env,{key,email:identity.email,userId:id}),
     env.DB.prepare("INSERT OR IGNORE INTO accounts(user_id,display_name,country) VALUES(?,?,?)").bind(id,String(meta.display_name||"Job seeker").slice(0,80),country),
     env.DB.prepare("INSERT OR IGNORE INTO account_contacts(user_id,email) VALUES(?,?)").bind(id,identity.email)]);
   const delivery=PrivacyMail.deliver(env,welcomeId).catch(()=>console.error("Welcome email remains queued for delivery"));
@@ -114,6 +115,7 @@ async function confirmSignup(req,env,url,ctx) {
   const tool=readCookie(req,SIGNUP_TOOL);
   const destination=signupTools.has(tool)?"/login?"+new URLSearchParams({next:tool}):"/login";
   const confirmed=welcome('<h2>Email confirmed</h2><p>Your One Platform account is ready. Sign in with the password you chose.</p><a class="primary" href="'+escapeHtml(destination)+'">Log in</a>'+
+    '<p class="detail">Find your own referral code in Profile → Refer friends.</p>'+
     (!signupTools.has(tool)?'<p><a href="/login?next=%2Fats-checker">Log in to check my CV</a></p>':''));
   return tool?attachCookie(confirmed,sessionCookie(SIGNUP_TOOL,"",0)):confirmed;
 }
@@ -142,12 +144,18 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
   const nonce = randomToken();
   const query = next ? "?" + new URLSearchParams({next}) : "";
   const selectedCountry=fields.get("country") || previewCountry(req) || "";
+  const referral=register ? (req.method==="GET" ? new URL(req.url).searchParams : fields).get("ref")?.trim() || "" : "";
+  const referralValue=/^[a-z0-9]{1,24}$/i.test(referral) ? referral.toUpperCase() : "";
   const settings = register ? `
     <label for="display-name">Display name</label>
     <input id="display-name" name="display_name" value="${escapeHtml((fields.get("display_name") || "").slice(0,80))}" autocomplete="nickname" minlength="2" maxlength="80" required>
     <label for="country">Country for job search and pricing</label><select id="country" name="country" required><option value="" disabled${selectedCountry?"":" selected"}>Select your country or territory</option>${Object.entries(countryNames).filter(([id])=>Prepaid.launchCountry(id,env.LAUNCH_COUNTRIES))
       .map(([id,label]) => `<option value="${id}"${selectedCountry===id?" selected":""}>${escapeHtml(label)}</option>`).join("")}</select>
-    <p class="detail">This sets your billing country for future purchases. You can search for jobs in other countries.</p>` : "";
+    <p class="detail">This sets your billing country for future purchases. You can search for jobs in other countries.</p>
+    <label for="referral-code">Referral code (optional)</label>
+    <input id="referral-code" name="ref" value="${referralValue}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24"
+      pattern="[A-Za-z0-9]{10}" title="Enter the 10 letters or digits from your invitation, or leave this blank." aria-describedby="referral-hint">
+    <p id="referral-hint" class="hint">${referral && referralValue.length!==10 ? "Check the 10-character code in your invitation or leave this blank." : "Use a friend’s code to help them earn a free month of Pro when you verify your email."}</p>` : "";
   const page = welcome(`<h2>${title}</h2>
     ${register ? '<p class="detail">After registering, verify your email within '+signupVerificationMinutes+' minutes to open your workspace.</p>' : ""}
     ${ready ? "" : '<p class="detail">Preview only. Email authentication is not connected.</p>'}
@@ -170,6 +178,14 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
       const password=document.getElementById("password"),toggle=document.getElementById("reveal-password"),form=password.form;
       const hint=document.getElementById("password-hint"),submit=form.querySelector("[type=submit]");
       const initial=submit.textContent;
+      const referral=document.getElementById("referral-code");
+      if(referral){
+        referral.addEventListener("input",()=>{
+          const value=referral.value.trim();
+          if(/^[a-z0-9]{10}$/i.test(value))referral.value=value.toUpperCase();
+          else if(!value)referral.value="";
+        });
+      }
       toggle.hidden=false;
       toggle.onclick=()=>{password.type=password.type==="password"?"text":"password";toggle.textContent=password.type==="password"?"Show password":"Hide password";};
       function feedback(){
@@ -449,6 +465,7 @@ async function startEmailSession(env,providerUser,current,ctx) {
     PrivacyMail.enqueue(env,{id:signinId,key,event:"signin",email:providerUser.email,country},"EXISTS(SELECT 1 FROM accounts WHERE user_id=?)",[userId]),
     PrivacyMail.activity(env,key,"signed in"),
     env.DB.prepare("DELETE FROM email_sessions WHERE expires_at<=unixepoch()").bind(),
+    ...await Referrals.verificationWrites(env,{key,email:providerUser.email,userId}),
     env.DB.prepare("INSERT INTO accounts (user_id,display_name,country) VALUES (?,?,?) ON CONFLICT(user_id) DO NOTHING")
       .bind(userId,name || "Job seeker",country),
     env.DB.prepare("INSERT INTO email_sessions (token_hash,user_id,expires_at) VALUES (?,?,unixepoch()+?)")
@@ -496,11 +513,23 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
         !Prepaid.launchCountry(country,env.LAUNCH_COUNTRIES)) {
       return emailPage(req,env,mode,next,"Enter a display name and choose a listed country.",400,fields);
     }
+    const referral=(fields.get("ref")||"").trim();
+    if(referral && (!/^[a-z0-9]{10}$/i.test(referral) || !await Referrals.validCode(env,referral.toUpperCase()))){
+      return emailPage(req,env,mode,next,"That referral code can’t be used. Check the code or leave it blank to register.",422,fields);
+    }
+    // Only the provider's signup response can bind an invitation to an identity.
+    // Verification can happen in another browser. Never read a code from user metadata.
+    async function recordInvitation(id){
+      if(!referral || !/^[0-9a-f-]{36}$/i.test(id || ""))return;
+      const userId="email:"+id,key=await accountKey({id:userId});
+      await Referrals.recordSignup(env,{key,email,code:referral.toUpperCase(),userId});
+    }
     if(provider.beginRegistration){
       const result=await provider.beginRegistration(email,password,name,country,(code,id)=>sendSignupCode(env,email,country,code,id));
       if(result.status===429)return emailPage(req,env,mode,next,"Too many requests. Try again shortly.",429,fields);
       if(result.status===409)return passwordRequestPage(req,email,true,next);
       if(result.status!==200)return emailPage(req,env,mode,next,"We couldn’t send your verification email. Please try again.",503,fields);
+      await recordInvitation(result.id);
       return withSignupAts(attachCookie(navigation(url,"/verify-email",next,303),sessionCookie(SIGNUP_COOKIE,result.ticket,signupVerificationMinutes*60)),fields,email,next);
     }
     const redirect = new URL("/login",url);
@@ -519,6 +548,7 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
       return emailPage(req,env,mode,next,"We couldn’t register with those details. Check your email and password.",400,fields);
     }
     if(!Array.isArray(identity?.identities) && await env.DB.prepare("SELECT 1 FROM account_contacts WHERE user_id LIKE 'email:%' AND email=? COLLATE NOCASE LIMIT 1").bind(email).first())return passwordRequestPage(req,email,true,next);
+    if(!identity?.email_confirmed_at && identity?.email?.trim().toLowerCase()===email)await recordInvitation(identity.id);
     const sent=await withSignupAts(checkEmailPage(next),fields,email,next);
     if(signupTools.has(next))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,next,signupVerificationMinutes*60));
     if(readCookie(req,SIGNUP_TOOL))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,"",0));

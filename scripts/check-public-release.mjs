@@ -51,7 +51,16 @@ for(const path of ["/login","/register","/confirm-email","/resend-confirmation",
   assert.match(r.headers.get("x-robots-tag")||"",/noindex/,path);
   if(!staging)assert.equal((await check(root,path,302)).headers.get("location"),appOrigin+path);
 }
-for(const path of ["/api/plan","/api/account"]){
+const inviteForm=await check(application,"/register?ref=ABCD234567");
+assert.match(await inviteForm.text(), /name="ref" value="ABCD234567"/);
+for(const path of ["/","/enhance-cv"]){
+  const page=await (await check(root,path)).text();
+  const offer=page.match(/<aside class="pricing-referral"[\s\S]*?<\/aside>/)?.[0];
+  assert.ok(offer?.includes("7 new friends") && offer.includes("Once per account"),path+" referral terms");
+  assert.ok(offer.includes('href="'+(staging?"":appOrigin)+'/register?next=%2Fprofile%23referrals"'),path+" referral signup");
+}
+console.log("Referral pricing links and invitation form passed.");
+for(const path of ["/api/plan","/api/account","/api/referrals"]){
   await check(application,path,401);
   if(!staging)await check(root,path,404);
 }

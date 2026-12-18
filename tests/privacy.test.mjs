@@ -607,6 +607,28 @@ test("a stale profile cannot restore withdrawn sensitive answers",async()=>{
   assert.equal((await (await request("/api/profile/export")).json()).profile.eeo.ethnicity,"");
 });
 
+test("referral exports hide friends and deleting either side unlinks invitations without revoking an earned month",async t=>{
+  const {db,key,env,request}=setup();
+  const {code}=await (await request("/api/referrals")).json();
+  db.exec("INSERT INTO accounts(user_id,display_name,country) VALUES('inviter','Another person','germany')");
+  db.exec("INSERT INTO referral_codes VALUES('other-account','inviter','XYZ2345678',123456)");
+  const insert=db.prepare("INSERT INTO referral_signups VALUES(?,?,?,100,200)");
+  insert.run(key,"other-account","first-digest");
+  insert.run("private-friend",key,"second-digest");
+  db.prepare("INSERT INTO referral_signups VALUES('expired-invite',?,'other-digest',1,NULL)").run(key);
+  await worker.scheduled({},env);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM referral_signups").get().n,2);
+  const result=await (await request("/api/profile/export")).json();
+  assert.equal(result.referrals.code,code);
+  assert.equal(result.referrals.verified,1);
+  assert.deepEqual(result.referralRegistration,[{created_at:100,verified_at:200}]);
+  assert.doesNotMatch(JSON.stringify(result),/other-account|private-friend|XYZ2345678|first-digest|second-digest/);
+  t.mock.method(globalThis,"fetch",async()=>Response.json({}));
+  assert.equal((await request("/api/profile/delete","POST",{confirm:"DELETE"})).status,200);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM referral_signups").get().n,0);
+  assert.deepEqual(db.prepare("SELECT earned_at FROM referral_codes").all().map(row=>row.earned_at),[123456]);
+});
+
 test("new user-linked tables require an export and retention review",()=>{
   const {db}=setup();
   const linked=db.prepare("SELECT DISTINCT m.name FROM sqlite_master m,pragma_table_info(m.name) p WHERE m.type='table' AND p.name IN ('user_id','account_key') ORDER BY m.name").all();
@@ -614,7 +636,7 @@ test("new user-linked tables require an export and retention review",()=>{
     "account_contacts","account_lifecycle","accounts","application_documents","application_sends",
     "ats_free_checks","auto_apply_settings","copilot_tokens","cv_job_search_pages","email_sessions","free_job_searches","job_profiles",
     "posting_history","prepaid_orders","privacy_activity","privacy_consents","privacy_mail",
-    "privacy_preferences","registration_tokens","resume_previews","resume_projects","resume_versions","studio_documents"
+    "privacy_preferences","referral_codes","referral_signups","registration_tokens","resume_previews","resume_projects","resume_versions","studio_documents"
   ]);
 });
 

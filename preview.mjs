@@ -4,6 +4,7 @@ import {pilotLimits,maintainCapacity} from "./capacity.mjs";
 import {pruneServiceHistory} from "./service-ops.mjs";
 import {localDraftQueue} from "./local-draft-queue.mjs";
 import {configurePreviewOpenAI} from "./preview-openai.mjs";
+import {prunePending as pruneReferrals} from "./referrals.mjs";
 import {sourceEnvNames,logDailyJobSources} from "./job-sources.mjs";
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
@@ -109,6 +110,7 @@ if(env.NAV_JOB_FEED_TOKEN){
 }
 setInterval(()=>{
   env.localAuth.clearExpiredSignups();
+  Promise.resolve().then(()=>pruneReferrals(env)).catch(()=>console.error("Preview referral cleanup failed"));
   pruneServiceHistory(env).catch(()=>console.error("Preview service history cleanup failed"));
   privacyMaintenance(env).catch(()=>console.error("Privacy queue maintenance failed"));
 },15*60*1000).unref();

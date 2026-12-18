@@ -21,8 +21,9 @@ import {availableJobSearchCv,cvSearchFilters,runCvSearch,savedCvSearch,updateCvS
 import {isGoogleJobSource,sourceId,jobSources,jobSourceRun,marketSupported,joobleKey,logDailyJobSources,normalizedJobQuery,sourceEnvNames,sourceLabel} from "./job-sources.mjs";
 import {ATS_SYSTEMS,cvChecks,systemReport} from "./ats-rules.mjs";
 import * as Prepaid from "./prepaid.mjs";
+import * as Referrals from "./referrals.mjs";
 import {retentionEnd} from "./billing-archive.mjs";
-import {overviewTool,overviewTitle,renderOverview,renderPricing} from "./tool-overview.mjs";
+import {overviewTool,overviewTitle,renderOverview,renderPricing,pricingReferral} from "./tool-overview.mjs";
 import * as InterviewContract from "./interview-contract.mjs";
 import {interviewChat} from "./interview-chat.mjs";
 import {countryNames, countryCodes, place, freeformPlaces, countryOf, locationWords, statesOf, matchedPlaces, worldCountries, deepMarkets, worldPlaceCountry, matchedWorldPlaces} from "./job-geo.mjs";
@@ -118,6 +119,7 @@ function safeSearchPath(value, origin) {
   const page = parsed.pathname.slice(1);
   const countryPage = Object.hasOwn(countryCodes,page) || (/^[a-z]{2}$/.test(page) && Object.hasOwn(worldCountries, page.toUpperCase()));
   if (parsed.origin !== origin || (!["/jobs","/plans","/jobs/prep", "/enhance-cv", "/interview-prep", "/auto-apply", "/ats-checker", "/resume-builder", "/cover-letter", "/applications", "/profile", "/home", "/support"].includes(parsed.pathname) && !countryPage)) return "";
+  if (value === "/profile#referrals") return value;
   return parsed.pathname + parsed.search;
 }
 
@@ -406,6 +408,8 @@ async function profileExport(env, user, account) {
   const body = JSON.stringify({exportedAt: new Date().toISOString(), account: {displayName: account.display_name, country: account.country, ...contact},
     resumePreview:parse(await all("SELECT body FROM resume_previews WHERE account_key=?")),
     privacyPreferences:await privacyChoices(env,key),
+    referrals:await Referrals.progress(env,key),
+    referralRegistration:await all("SELECT created_at,verified_at FROM referral_signups WHERE account_key=?"),
     accountLifecycle:await env.DB.prepare("SELECT last_seen,warned FROM account_lifecycle WHERE user_id=?").bind(user.id).first(),
     freeJobSearch:parse(await all("SELECT used_at,CASE WHEN used_at>unixepoch()-21600 THEN body END AS body FROM free_job_searches WHERE account_key=?")),
     searchPageExpiry:await all("SELECT expires FROM cv_job_search_pages WHERE account_key=? AND expires>unixepoch()"),
@@ -485,6 +489,8 @@ async function finishErasure(env,user){
   ]:[env.DB.prepare("DELETE FROM registration_tokens WHERE user_id=?").bind(user.id)];
   if(owner?.email)identityWrites.push(env.DB.prepare("DELETE FROM confirmation_resends WHERE bucket=?").bind(await tokenDigest(owner.email.trim().toLowerCase())));
   identityWrites.push(
+    env.DB.prepare("DELETE FROM referral_signups WHERE account_key=? OR referrer_key=?").bind(key,key),
+    env.DB.prepare("DELETE FROM referral_codes WHERE account_key=?").bind(key),
     env.DB.prepare("DELETE FROM draft_jobs WHERE owner=?").bind(key),
     env.DB.prepare("DELETE FROM job_provider_budget WHERE provider=?").bind("account:"+key),
     env.DB.prepare("DELETE FROM service_usage WHERE service IN (?,?,?)").bind("ai:"+key,"ai_resume_build_slow:"+key,"interview_chat:"+key)
@@ -4386,6 +4392,7 @@ export default {
         await env.DB.prepare("DELETE FROM withdrawal_requests WHERE id=?").bind(row.id).run();
       }
     });
+    await task("referral_cleanup_failed",()=>Referrals.prunePending(env));
     await task("free_job_search_cleanup_failed",()=>env.DB.batch([
       env.DB.prepare("UPDATE free_job_searches SET body=NULL WHERE body IS NOT NULL AND used_at<=unixepoch()-21600").bind(),
       env.DB.prepare("DELETE FROM free_job_searches WHERE used_at IS NULL AND lease_until<=unixepoch()").bind()
@@ -4491,7 +4498,7 @@ export default {
         const design=selectedDesign(url.searchParams.get("template"));
         if(!url.searchParams.get("order") && !url.searchParams.has("extend") && (await planFor(req,env,user)).plan==="pro")
           return navigation(url,design?"/resume-builder?template="+design.id:"/home");
-        return html(PLANS_PAGE.replace("__CHOSEN_DESIGN__",design?.id||""));
+        return html(PLANS_PAGE.replace("__CHOSEN_DESIGN__",design?.id||"").replace("__PRICING_REFERRAL__",()=>pricingReferral(true)));
       }
       const tool=overviewTool(path,countryPage);
       if(req.method==="POST" && (tool || path==="/")){
@@ -4577,7 +4584,7 @@ export default {
         return paidApi?json({error:"This tool requires Pro.",url:"/plans"},402):navigation(url,"/plans");
       if (req.method === "POST" && ["/login","/register"].includes(path)) {
         const result=account ? navigation(url,"/home","",303) : await emailAuthForm(req,env,url,user,path.slice(1),ctx);
-        if(path==="/register" && result.status>=400)await alertOperator(env,"registration_failed");
+        if(path==="/register" && result.status>=400 && result.status!==422)await alertOperator(env,"registration_failed");
         return result;
       }
       if (req.method === "POST" && path === "/api/logout") return await signOutEmailSession(req,env,url,user);
@@ -4611,6 +4618,14 @@ export default {
       if (!account) return json({error:"Create your account before continuing."}, 403);
       const expectedAccount = req.headers.get("X-Workspace-Account");
       if (expectedAccount && expectedAccount !== await accountKey(user)) return json({error:"Your signed-in account changed. Reload this page."},409);
+      if(path==="/api/referrals"){
+        if(req.method!=="GET")return json({error:"Use GET to view your referrals."},405);
+        const key=await accountKey(user);
+        const info=await Referrals.getOrCreate(env,key,user.id);
+        const link=new URL("/register",url.origin);
+        link.searchParams.set("ref",info.code);
+        return json({...info,link:link.href,accessUntil:info.rewarded?await Prepaid.paidThrough(env,key):null});
+      }
       if(path==="/api/jobs/free")return await freeJobSearch(req,env,ctx,url,user);
       if(path==="/api/profile/privacy-settings")return await privacySettings(req,env,user);
       if(path==="/api/jobs"){
@@ -4666,7 +4681,11 @@ export default {
         const local=localProPlan(req,env,user);
         if(local?.complimentary)return json({message:"Complimentary Pro access is active on this local account."});
         const until=await Prepaid.paidThrough(env,await accountKey(user));
-        if(until>Date.now())return json({message:"Pro paid upfront through "+new Date(until).toISOString().slice(0,10)+". No automatic renewal."+(paused?" "+Prepaid.pauseMessageFor(market):""),...(paused || !market?{}:{action:"extend"})});
+        if(until>Date.now()){
+          const rewarded=(await Referrals.progress(env,await accountKey(user)))?.rewarded;
+          const label=rewarded?"Pro access through ":"Pro paid upfront through ";
+          return json({message:label+new Date(until).toISOString().slice(0,10)+". No automatic renewal."+(paused?" "+Prepaid.pauseMessageFor(market):""),...(paused || !market?{}:{action:"extend"})});
+        }
         const sub = configured(env)?await subscription(env,user):null;
         if(!sub && local)return json({message:"Pro access is active in this local preview."});
         if(!sub && paused)return json({message:Prepaid.pauseMessageFor(market)});

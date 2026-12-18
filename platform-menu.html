@@ -12,7 +12,7 @@
   </nav>
   <details class="op-user">
     <summary class="op-account-toggle" aria-label="Account"><span aria-hidden="true" class="op-initials">○</span></summary>
-    <div id="op-account-menu"><span id="account"></span><a class="op-profile" href="/profile">Profile</a><button type="button" id="signout">Sign out</button></div>
+    <div id="op-account-menu"><span id="account"></span><a class="op-profile" href="/profile">Profile</a><a href="/profile#referrals">Refer friends</a><button type="button" id="signout">Sign out</button></div>
   </details>
   <span id="op-status" role="status"></span>
 </header>
@@ -85,7 +85,8 @@ html:has(.op-header){scroll-padding-top:var(--op-header-offset,80px);scrollbar-g
  new ResizeObserver(()=>document.documentElement.style.setProperty("--op-header-offset",(menu.offsetHeight+8)+"px")).observe(menu);
  const path=location.pathname.toLowerCase().replace(/\/+$/,"");
  const active=["/germany","/us","/india"].includes(path) || /^\/[a-z]{2}$/.test(path)?"/jobs":path;
- menu.querySelectorAll("a[href]").forEach(a=>{if(a.pathname===active)a.setAttribute("aria-current","page")});
+ menu.querySelectorAll("a[href]").forEach(a=>{if(a.pathname===active && !a.hash)a.setAttribute("aria-current","page")});
+ user.addEventListener("click",event=>{if(event.target.closest("a"))user.open=false;});
  menu.workspaceFetch=/*__WORKSPACE_FETCH__*/ fetch;
  if(!menu.querySelector("#signout"))return;
  if(path==="/jobs/prep" || active!=="/jobs" && active!=="/profile"){

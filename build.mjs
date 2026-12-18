@@ -192,6 +192,7 @@ await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new 
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
 for(const module of ["cv-entry-groups.mjs","search-guides.mjs","regional-guides.mjs","search-visibility.mjs","public-explainers.mjs","service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
+await writeFile(new URL("dist/server/referrals.mjs",root),await readFile(new URL("referrals.mjs",root)));
 await writeFile(new URL("dist/server/razorpay.mjs",root),await readFile(new URL("razorpay.mjs",root)));
 await writeFile(new URL("dist/server/cv-upload.mjs",root),await readFile(new URL("cv-upload.mjs",root)));
 await writeFile(new URL("dist/server/tool-overview.mjs",root),await readFile(new URL("tool-overview.mjs",root)));

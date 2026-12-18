@@ -72,7 +72,14 @@ export function indiaUpiConfiguration(env,market){
   return market==="IN" && typeof config==="string" && /^pmc_[A-Za-z0-9]+$/.test(config)?config:null;
 }
 export async function paidThrough(env,key){
-  const rows=await env.DB.prepare("SELECT months,days,paid FROM prepaid_orders WHERE account_key=? AND payment_mode=? AND refunded IS NULL AND paid IS NOT NULL AND COALESCE(dispute_status,'won') NOT IN ('needs_response','under_review','lost') ORDER BY paid,id").bind(key,paymentMode(env)).all();
+  // Replay the free calendar month in chronological order with real passes.
+  // Refunds remove only the paid event. No synthetic order or invoice is created.
+  const rows=await env.DB.prepare(`SELECT months,days,paid FROM (
+    SELECT months,days,paid,id FROM prepaid_orders
+      WHERE account_key=? AND payment_mode=? AND refunded IS NULL AND paid IS NOT NULL
+      AND COALESCE(dispute_status,'won') NOT IN ('needs_response','under_review','lost')
+    UNION ALL SELECT 1,0,earned_at,'~referral' FROM referral_codes WHERE account_key=? AND earned_at IS NOT NULL
+  ) ORDER BY paid,id`).bind(key,paymentMode(env),key).all();
   return accessEnd(rows.results);
 }
 export const pauseNotice="New purchases and pass extensions are temporarily paused in India. Existing passes remain valid until they expire. Free tools are still available.";

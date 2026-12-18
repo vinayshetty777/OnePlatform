@@ -23,6 +23,7 @@ a{color:#175443}#offers article.selected{outline:2px solid #277758;outline-offse
 <p id="invoice" hidden></p>
 <p id="return-links" hidden><a href="/home">Open your workspace</a> <a id="retry-payment" href="/plans" hidden>Return to plans</a></p>
 <section id="pricing" hidden><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically.</p><p id="savings-copy" hidden></p>
+__PRICING_REFERRAL__
 <p><strong id="market"></strong></p>
 <p id="promo-info" hidden><strong>Have a promo code?</strong> Choose a pass, then select <strong>Add promotion code</strong> at checkout. Enter your code and select <strong>Apply</strong> to see your new total before paying.</p>
 <p id="upi-info" hidden><strong>Pay by UPI or card.</strong> On your phone, approve the payment in PhonePe or another UPI app. On desktop, scan the QR code with your UPI app.</p>
@@ -99,6 +100,7 @@ async function load(){
  if(data.active && !extend){location.replace(builder);return;}
  if(data.pauseMessage){
    status.textContent=data.pauseMessage;
+   status.after(document.querySelector(".pricing-referral"));
    document.querySelector("#return-links").hidden=false;
    return;
  }

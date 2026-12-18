@@ -35,6 +35,10 @@
   .phone-tools-link{display:inline-flex;align-items:center;min-height:44px;margin-inline-start:8px;color:inherit;text-underline-offset:3px}
   .workspace .switcher button{min-height:44px}.workspace .tool{align-items:center}
 }
+.workspace .invite-link{display:flex;gap:12px;align-items:center;margin:16px 0;padding:16px 20px;background:#fff;border:1px solid #dedede;border-radius:16px;text-decoration:none;color:#181818;transition:background .15s}
+.workspace .invite-link:hover{background:#f2f2f2}
+.invite-link span:last-child{margin-left:auto;font-size:20px}
+.invite-link small{display:block;color:#575757;font-size:.93rem;margin-top:3px}
 </style>
 <main class="workspace" aria-label="Your workspace">
 <section class="feature" aria-label="Explore application tools">
@@ -58,6 +62,7 @@ __PASS_STATUS__<section class="tools" aria-labelledby="tools-title"><h2 class="s
   <span aria-hidden="true">↗</span>
 </a>
 </nav></section>
+<a class="invite-link" href="/profile#referrals"><svg width="24" height="24" style="flex:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v4H3z M5 12v9h14v-9 M12 8v13 M12 8C1 8 6 -4 12 8C18 -4 23 8 12 8Z"/></svg><span><strong>Refer friends</strong><small>Get your code and track progress toward a free month of Pro.</small></span><span aria-hidden="true">→</span></a>
 <section class="search" aria-labelledby="search-title"><h2 class="section-title" id="search-title">Find your next role</h2><form id="quick-search" action="__DEFAULT_JOB_PATH__"><label>Country<select id="search-country">__SEARCH_COUNTRIES__</select></label><label>Job title or keyword<input name="role" required maxlength="100" placeholder="e.g. Product analyst"></label>__CITY_PICKER__<button type="submit">Search jobs →</button></form>
 <div class="markets"><a href="/india">Browse India</a><a href="/germany">Browse Germany</a><a href="/us">Browse United States</a></div></section>
 </main><script>

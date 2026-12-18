@@ -21,7 +21,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(BASE + "/profile")
     page.wait_for_selector("#index a")
-    expected = ["overview", "about", "looking", "availability", "settings", "support"]
+    expected = ["overview", "about", "looking", "availability", "referrals", "settings", "support"]
     assert page.locator("#index a").evaluate_all("aa => aa.map(a=>a.hash.slice(1))") == expected
     assert "undefined" not in page.locator("#index").inner_text().lower()
     before = page.locator("#pct").inner_text()

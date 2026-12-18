@@ -3,6 +3,7 @@ import {countryNames} from "./countries.mjs";
 import {priceCard,pricingNote} from "./pricing-card.mjs";
 import {cvUpload} from "./cv-upload.mjs";
 import {POSTING_LIMIT} from "./posting-context.mjs";
+import {required as referralTarget} from "./referrals.mjs";
 
 // Example copy belongs to the public preview. The editor loads the user's documents separately.
 const tools={
@@ -74,6 +75,17 @@ function radioGroup(label,id,values,selected){
   ).join("")}</fieldset>`;
 }
 
+export function pricingReferral(signedIn=false){
+  const destination="/profile#referrals";
+  const href=signedIn?destination:"/register?next="+encodeURIComponent(destination);
+  return `<aside class="pricing-referral" aria-label="Referral reward">
+    <span class="referral-gift" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8C12 5 10 2.5 8 2.5a2.75 2.75 0 0 0 0 5.5h8a2.75 2.75 0 0 0 0-5.5C14 2.5 12 5 12 8Z"/></svg></span>
+    <div><strong>Earn one free month of Pro</strong>
+      <p>Share your referral link or code from your profile. When ${referralTarget} new friends sign up with it and verify their email addresses, we’ll automatically add a free month. Once per account.</p></div>
+    <a href="${href}">${signedIn?"View my referrals":"Sign up to get my code"} <span aria-hidden="true">→</span></a>
+  </aside>`;
+}
+
 export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,scope,paidScope,euroSchedule}={}){
   const policy={LAUNCH_COUNTRIES:scope,PAID_COUNTRIES:paidScope,INDIA_PAYMENTS_PAUSED:indiaPaused?"1":"0"};
   const market=country?purchaseMarket(country,policy):"INTL";
@@ -95,7 +107,7 @@ export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,
   }
   return `<section class="guide-billing" id="guide-pricing" aria-label="Pro pricing"><div class="guide-billing-head"><div><h2>One pass for all Pro tools</h2>
     <p>Get AI Job Search, Enhance CV, Résumé Builder, Cover Letter, Interview Prep and document downloads. Pay once, with no automatic renewal. ${pricingNote(listing)}</p></div>
-    ${selector}</div>${cards}</section>`;
+    ${selector}</div>${pricingReferral(signedIn)}${cards}</section>`;
 }
 
 export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,scope,paidScope,euroSchedule}){

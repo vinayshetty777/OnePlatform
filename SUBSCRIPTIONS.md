@@ -2,6 +2,8 @@
 
 ATS score checks are unlimited before and after registration. Free accounts get one tailored résumé preview each. PDF and Word downloads require Pro. One successful AI Job Search per registered account shows up to five matching jobs. Empty searches and errors leave it available. Results can be reopened for six hours. Additional searches, more results, the detailed ATS workspace, generating an ATS-friendly resume, document builders, project tools and interview preparation require active Pro access. Profile, account data export and billing remain available.
 
+Members can share the link or code under Profile → Refer friends. Once seven different new friends register with it and verify their email addresses, the inviter earns one calendar month of Pro. Each account can earn this once. The month extends existing Pro access or starts at the seventh verification. This reward requires no checkout, creates no payment or invoice and does not renew.
+
 The EUR schedule applies to new checkouts and extensions when `EUR_CHRISTMAS_2026=1`. The Christmas offer runs from 16 through 26 December 2026 in Berlin. At 00:00 on 27 December the new standard prices take effect automatically. Crossed-out prices are labelled with their future start date. Keep the setting enabled after the offer until the new rates become the base catalog. With the setting disabled the previous EUR catalog applies. Already created Stripe sessions keep their original totals.
 
 | Billing country | Term | Monthly equivalent | One payment |

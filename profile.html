@@ -172,6 +172,33 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .index ol{border:0}.index a{align-items:center;min-height:42px;padding:8px 12px;border:0;border-radius:9px}
 .index a:hover{background:#e8ebe1}.index a.here{color:#184936;background:#dfebd8}
 .profile-jump{display:none}.support-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#overview .referral-shortcut{display:flex;align-items:center;gap:14px;background:#f6f6f6;border:1px solid var(--rule);border-radius:14px;padding:16px;margin-top:22px;text-decoration:none}
+.referral-shortcut svg{flex:none}
+.referral-shortcut small{display:block;color:var(--soft);font-size:14px}
+.referral-shortcut span:last-child{margin-left:auto;font-size:20px}
+#overview .referral-shortcut:hover{background:#eee}
+#referrals h2{font-size:clamp(25px,3vw,34px)}
+#referrals .btn{min-height:44px;justify-content:center;border-radius:10px}
+#referrals .btn:not(.solid){border-color:var(--rule)}
+#referrals .btn.solid:hover{background:#333}
+.referral-steps{background:#151515;color:white;padding:clamp(16px,3.2vw,26px);border-radius:16px;margin-bottom:24px}
+#referral-progress{display:flex;align-items:center;justify-content:space-between;margin:18px 0;gap:6px}
+#referral-progress span{display:grid;place-items:center;flex:0 1 44px;aspect-ratio:1;border:1px solid #797979;color:#ddd;border-radius:50%;font-weight:550;font-size:clamp(12px,2.4vw,16px)}
+#referral-progress .verified{background:white;color:#111;border-color:white}
+#referral-status{color:#e2e2e2;margin:0;font-size:14px}
+.referral-field{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;margin-bottom:16px}
+.referral-field label{grid-column:1/-1;font-weight:600}
+#referrals .referral-field input{min-width:0;background:#f8f8f8;border-radius:10px;border-color:#dadada;color:var(--ink);font-size:16px}
+#referrals #referral-code{font-family:ui-monospace,monospace;font-weight:600;letter-spacing:.06em}
+.referral-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#referral-feedback{margin:8px 0 0;color:var(--soft);font-size:14px}
+#referral-feedback:empty{margin:0}
+#referrals .referral-terms{font-size:14px;margin:20px 0 0;padding-top:16px;border-top:1px solid var(--rule);color:var(--soft)}
+@media(max-width:460px){
+  .referral-field{grid-template-columns:minmax(0,1fr)}
+  .referral-actions .btn{flex:1}
+  .referral-shortcut svg{display:none}
+}
 @media(max-width:899px){.layout{display:block;padding-top:12px}.index{padding:8px 0;margin-bottom:12px}.index ol{display:none}.profile-jump{display:flex;align-items:center;gap:8px;font-weight:600}.profile-jump select{flex:1;min-width:0;padding:8px;border:1px solid var(--rule-strong);border-radius:8px;background:var(--card)}.index .saved:not(:empty){display:block;font-size:.78rem;margin:4px 0 0;min-height:0}}
 </style></head><body>__PLATFORM_MENU__
 <noscript><main class="wrap" style="padding:30px 0"><form method="post" action="/profile">__PROFILE_FIELDS__<button type="submit">Save changes</button></form></main></noscript>
@@ -217,6 +244,13 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
       <p id="strength-note"></p>
     </div>
     <ul class="todo" id="todo"></ul>
+    <a class="referral-shortcut" href="#referrals">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="8" width="20" height="5" rx="1.5"/><path d="M4 13v8h16v-8M12 8v13M12 8C12 5 10 2 7.5 2a3 3 0 0 0 0 6H12c0-3 2-6 4.5-6a3 3 0 0 1 0 6H12Z"/>
+      </svg>
+      <span><strong>Refer friends</strong><small>Get one month of Pro free when seven friends join.</small></span>
+      <span aria-hidden="true">→</span>
+    </a>
     <h3>Your applications</h3>
     <div class="ledger num" id="ledger"></div>
     <div id="weeks-wrap"><div class="weeks" id="weeks" role="img"></div><div class="weeks-axis"><span>8 weeks ago</span><span>This week</span></div></div>
@@ -301,6 +335,33 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
     </div></fieldset>
   </section>
 
+  <section id="referrals" data-title="Refer friends">
+    <header><h2>Refer friends</h2></header>
+    <p class="lede">Share your link or code with friends who are new to One Platform. When seven different friends register and verify their email, we’ll add one free month of Pro to your account.</p>
+    <div id="referral-details" hidden>
+      <div class="referral-steps">
+        <strong id="referral-count" class="num"></strong>
+        <div id="referral-progress" role="progressbar" aria-label="Verified referrals" aria-valuemin="0"></div>
+        <p id="referral-status"></p>
+      </div>
+      <div class="referral-field">
+        <label for="referral-code">Your referral code</label>
+        <input id="referral-code" type="text" readonly spellcheck="false">
+        <button type="button" class="btn" id="copy-referral-code">Copy code</button>
+      </div>
+      <div class="referral-field">
+        <label for="referral-link">Your invitation link</label>
+        <input id="referral-link" type="text" readonly spellcheck="false">
+        <button type="button" class="btn solid" id="copy-referral-link">Copy link</button>
+      </div>
+    </div>
+    <div class="referral-actions">
+      <button type="button" class="btn" id="share-referral" hidden>Share invitation</button>
+      <button type="button" class="btn" id="refresh-referrals">Refresh progress</button>
+    </div>
+    <p id="referral-feedback" role="status" aria-live="polite"></p>
+    <p class="referral-terms">Each new friend counts once after verifying their email. You can earn this reward once per account. If you already have Pro, your free month starts when your current pass ends. No payment or renewal is required.</p>
+  </section>
   <section id="settings" data-title="Account & data">
     <header><h2>Account and data</h2></header>
     <div class="grid">
@@ -726,6 +787,70 @@ async function loadBilling(){
     };
   }catch{if(state.account.country===country)status.textContent="Billing details are unavailable right now.";}
 }
+// Read the count on demand so the ordinary profile view does not need another request.
+async function loadReferrals(){
+  const refresh=$("refresh-referrals"), feedback=$("referral-feedback");
+  if(refresh.disabled)return;
+  refresh.disabled=true;
+  feedback.textContent="Checking progress…";
+  try{
+    const response=await fetch("/api/referrals",{cache:"no-store",headers:{"X-Workspace-Account":state.privacy.storageKey}});
+    if(!response.ok || response.redirected)throw Error();
+    const {code,link,verified,required,rewarded,earnedAt,accessUntil}=await response.json();
+    if(!code || !link || !Number.isInteger(verified) || !Number.isInteger(required) || required<1)throw Error();
+    const count=Math.min(verified,required), remaining=required-count;
+    const progress=$("referral-progress");
+    const label=count+" of "+required+" friends verified";
+    $("referral-count").textContent=label;
+    progress.setAttribute("aria-valuemax",required);
+    progress.setAttribute("aria-valuenow",count);
+    progress.setAttribute("aria-valuetext",label);
+    progress.replaceChildren(...Array.from({length:required},(_,i)=>{
+      const step=el("span",{className:i<count?"verified":""},i<count?"✓":String(i+1));
+      step.setAttribute("aria-hidden","true");
+      return step;
+    }));
+    const date=earnedAt?new Date(earnedAt).toLocaleDateString(undefined,{dateStyle:"medium"}):"";
+    const expiry=accessUntil && accessUntil>Date.now()?new Date(accessUntil).toLocaleDateString(undefined,{dateStyle:"medium",timeZone:"UTC"}):"";
+    $("referral-status").textContent=rewarded
+      ? "You earned a free month of Pro"+(date?" on "+date:"")+"."+(expiry?" Your Pro access runs through "+expiry+" (UTC).":"")
+      : remaining ? remaining+" more "+(remaining===1?"friend":"friends")+" to go for your free month of Pro." : "All seven friends have verified their email.";
+    $("referral-code").value=code;
+    $("referral-link").value=link;
+    $("referral-details").hidden=false;
+    $("share-referral").hidden=typeof navigator.share!=="function";
+    feedback.textContent="";
+  }catch{
+    $("referral-details").hidden=$("share-referral").hidden=true;
+    feedback.textContent="We couldn’t load your referral details. Select Refresh progress to try again.";
+  }finally{refresh.disabled=false;}
+}
+function setupReferrals(){
+  $("refresh-referrals").onclick=loadReferrals;
+  for(const key of ["code","link"]){
+    const input=$("referral-"+key);
+    $("copy-referral-"+key).onclick=async()=>{
+      try{
+        await navigator.clipboard.writeText(input.value);
+        $("referral-feedback").textContent=key==="code"?"Referral code copied.":"Invitation link copied.";
+      }catch{
+        input.focus();input.select();
+        $("referral-feedback").textContent="Use Copy on the selected "+key+".";
+      }
+    };
+  }
+  $("share-referral").onclick=async()=>{
+    $("referral-feedback").textContent="";
+    try{
+      await navigator.share({title:"One Platform",text:"Join One Platform with my referral link to check your CV and find jobs. I can earn a free month of Pro when seven friends join.",url:$("referral-link").value});
+    }catch(error){
+      if(error.name!=="AbortError")$("referral-feedback").textContent="Sharing is unavailable. Use Copy link instead.";
+    }
+  };
+  window.addEventListener("pageshow",event=>{
+    if(event.persisted && !$("referrals").hidden)loadReferrals();
+  });
+}
 function profileSections(){
   return [...$("content").querySelectorAll(":scope > section[id][data-title]")];
 }
@@ -734,6 +859,7 @@ function openProfileSection(id,push=true){
   const selected=sections.find(s=>s.id===id) || sections[0];
   if(!selected)return;
   for(const section of sections)section.hidden=section!==selected;
+  if(selected.id==="referrals")loadReferrals();
   for(const a of $("index").querySelectorAll("a")){
     const on=a.dataset.section===selected.id;
     a.classList.toggle("here",on);
@@ -833,7 +959,7 @@ if (window.ResizeObserver && document.querySelector(".op-header")) new ResizeObs
   renderCountries(); renderAuth(); renderLanguages(); renderAnswers(); renderAccount();
   $("add-language").onclick = () => { state.profile.languages.push({name: "", level: "B2"}); renderLanguages(); $("languages").lastChild.querySelector("input").focus(); };
   $("add-qa").onclick = () => addAnswer();
-  buildIndex(); refreshDerived(); renderOverview();
+  setupReferrals(); buildIndex(); refreshDerived(); renderOverview();
   if (state.updatedAt) saved("Last saved " + new Date(state.updatedAt).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}));
   // Other countries come from the shared country list.
   try {
