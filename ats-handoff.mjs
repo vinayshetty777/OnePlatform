@@ -4,7 +4,7 @@ export function connectAtsHandoff(accountKey, checkedInput) {
   if (!accountKey) return;
   const key = prefix + accountKey;
   // Carry the inputs only when the user leaves for the paid workspace or its plans.
-  for (const link of document.querySelectorAll('#op-main-menu a[href="/enhance-cv"], .upgrade a[href="/plans"]')) {
+  for (const link of document.querySelectorAll('#op-main-menu a[href="/enhance-cv"], .upgrade a[href="/plans"], #open-preview')) {
     link.addEventListener("click", event => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       try {

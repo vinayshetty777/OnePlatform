@@ -116,6 +116,7 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "ats-handoff.js":"ats-handoff.mjs",
   "ats-upload.js":"ats-upload.mjs",
   "ats-free.js":"ats-free.mjs",
+  "ats-guest.js":"ats-guest.mjs",
   "ats-checker.js": "ats-checker.mjs",
   "ats-rules.js": "ats-rules.mjs",
   "resume-pdf.js": "resume-pdf.mjs",

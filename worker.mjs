@@ -2117,10 +2117,31 @@ async function prepaidCheckout(req,env,user,url,market,billingCountry){
   }
 }
 function validAttempt(id){return typeof id==="string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);}
+const accountAtsChecks=2;
+function guestAtsPage(){
+  // Guest scoring is local. Do not initialize posting history or account APIs.
+  return FREE_ATS_PAGE.replace('<body class="ats-page">','<body class="ats-page" data-guest="1">')
+    .replace(/<script type="module" src="\/cv-assets\/(?:posting-history|pricing-access)\.js"><\/script>/g,"")
+    .replace('href="/home"','href="/"')
+    .replace(/<div id="op-account-menu">.*?<\/div>/,'<div id="op-account-menu"><a href="/login?next=%2Fats-checker">Log in</a><a href="/register?next=%2Fats-checker">Register</a></div>')
+    .replace("Two free checks per account","Unlimited free checks · No signup needed")
+    .replace("Get one ATS score for your résumé. Add a job posting to include title and keyword matching.","Get a free ATS score without signing up. Paste a job description or use a job link to see missing keywords.")
+    .replace('data-posting-history','')
+    .replace('<div id="report" class="report-detail"></div>', '$&<button id="again" class="read" type="button" hidden>Check another job</button>')
+    .replace('<p class="upgrade">','<p class="upgrade" hidden>');
+}
 async function freeScore(req,env,user,url){
   const key=await accountKey(user);
   const used=async()=>Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ats_free_checks WHERE account_key=?").bind(key).first()).n);
-  if(req.method==="GET")return json({remaining:Math.max(0,3-await used())});
+  const balance=async()=>Math.max(0,accountAtsChecks-await used());
+  if(req.method==="GET"){
+    const remaining=await balance();
+    if(req.headers.get("X-ATS-Resume")==="signup" && req.headers.get("X-Workspace-Account")===key){
+      const secret=await signupAtsKey(req,env,user);
+      if(secret)return attachCookie(json({remaining,secret}),sessionCookie(SIGNUP_ATS,"",0));
+    }
+    return json({remaining});
+  }
   if(req.method!=="POST" || req.headers.get("Origin")!==url.origin)return json({error:"Invalid request."},403);
   const raw=await req.text();
   if(raw.length>90000)return json({error:"File text is too long."},413);
@@ -2128,7 +2149,7 @@ async function freeScore(req,env,user,url){
   if(!validAttempt(input?.id) || typeof input.resume!=="string" || input.resume.trim().length<40 ||
     typeof input.job!=="string" || input.job.length>POSTING_LIMIT)return json({error:"Upload a readable résumé and try again."},400);
   const lookup=()=>env.DB.prepare("SELECT score,platforms FROM ats_free_checks WHERE account_key=? AND request_id=?").bind(key,input.id).first();
-  const reply=async row=>json({score:row.score,platforms:JSON.parse(row.platforms || "[]"),remaining:3-await used()});
+  const reply=async row=>json({score:row.score,platforms:JSON.parse(row.platforms || "[]"),remaining:await balance()});
   const previous=await lookup();
   if(previous)return reply(previous);
   const resume=StudioCore.parseCv(input.resume), report=StudioCore.atsReport(resume,input.job,{sourceCv:input.resume});
@@ -2141,9 +2162,9 @@ async function freeScore(req,env,user,url){
   });
   const result={score:report.score,platforms:JSON.stringify(platforms)};
   if((await planFor(req,env,user)).plan==="pro")return reply(result);
-  await env.DB.prepare("INSERT OR IGNORE INTO ats_free_checks(account_key,request_id,score,platforms) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM ats_free_checks WHERE account_key=?)<3").bind(key,input.id,result.score,result.platforms,key).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO ats_free_checks(account_key,request_id,score,platforms) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM ats_free_checks WHERE account_key=?)<?").bind(key,input.id,result.score,result.platforms,key,accountAtsChecks).run();
   const saved=await lookup();
-  return saved?reply(saved):json({error:"All three free checks have been used. Choose Pro to continue."},402);
+  return saved?reply(saved):json({error:"You’ve used both account checks. Choose Pro for unlimited checks."},402);
 }
 async function billing(req, env, user, action) {
   if (!configured(env)) return json({error: "Billing is not configured for this pilot."}, 503);
@@ -3517,7 +3538,7 @@ function publicHttpsUrl(value) {
   if (url.protocol !== "https:" || url.username || url.password) return null;
   if (url.port && url.port !== "443") return null;
   const host = url.hostname.toLowerCase();
-  if (!host.includes(".") || host === "localhost" || /\.(localhost|local|internal|lan|home|arpa)$/.test(host)) return null;
+  if (host.endsWith(".") || !host.includes(".") || host === "localhost" || /\.(localhost|local|internal|lan|home|arpa)$/.test(host)) return null;
   if (/^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[")) return null;
   return url;
 }
@@ -3611,11 +3632,11 @@ function postingWithHeader({title, company, location, text, source}) {
   return {title, company, location, source, text: [...header, "", text].join("\n").trim()};
 }
 
-async function fetchJobPage(start) {
+async function fetchJobPage(start,deadline) {
   let url = start;
   for (let hop = 0; hop < 4; hop++) {
     const response = await fetch(url.href, {
-      redirect: "manual", signal: AbortSignal.timeout(10000),
+      redirect: "manual", signal: deadline || AbortSignal.timeout(10000),
       headers: {"User-Agent": "Mozilla/5.0 (compatible; JobPostingReader/1.0)", Accept: "text/html,application/xhtml+xml,text/plain"},
     });
     const location = response.headers.get("Location");
@@ -3626,7 +3647,8 @@ async function fetchJobPage(start) {
     }
     if (!response.ok) throw new Error("Status " + response.status);
     if (!/text\/html|application\/xhtml|text\/plain/i.test(response.headers.get("Content-Type") || "")) throw new Error("Not a web page");
-    const body = await response.text();
+    const body = deadline ? await boundedPostingText(response,3000000) : await response.text();
+    if(body===null)throw new Error("Page too large");
     return body.slice(0, 2000000);
   }
   throw new Error("Too many redirects");
@@ -3664,23 +3686,58 @@ async function postingFromBoard(url,signal) {
   return description ? {title:htmlToText(title),text:htmlToText(description),source:"employer feed"} : null;
 }
 
+// Guest scoring stays in the browser. Only external posting reads use this burst guard.
+const publicPostingReads=new Map();
+let postingWindow=0,postingSalt;
+async function guestPosting(req,env,url){
+  if(req.method!=="POST" || req.headers.get("Origin")!==url.origin ||
+    !/^application\/json(?:\s*;|$)/i.test(req.headers.get("Content-Type")||""))
+    return json({error:"Please fetch the posting from ATS Check."},403);
+  const now=Date.now();
+  if(now>=postingWindow){
+    publicPostingReads.clear();
+    postingWindow=now+60000;
+    postingSalt=crypto.randomUUID();
+  }
+  const key=await tokenDigest(postingSalt+"|"+(req.headers.get("CF-Connecting-IP")||"local"));
+  const count=publicPostingReads.get(key)||0;
+  if(count>=30 || (!count && publicPostingReads.size>=10000))
+    return json({error:"Please wait a minute before fetching another link. You can still paste a description."},429);
+  publicPostingReads.set(key,count+1);
+  return jobFromLink(req,env,null);
+}
+async function boundedPostingText(response,limit){
+  if(!response.body)return "";
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let total=0,text="";
+  for(;;){
+    const {value,done}=await reader.read();
+    if(done)return text+decoder.decode();
+    total+=value.byteLength;
+    if(total>limit){await reader.cancel();return null;}
+    text+=decoder.decode(value,{stream:true});
+  }
+}
 async function jobFromLink(req,env,user) {
-  const raw = await req.text();
-  if (raw.length > 4000) return json({error: "That link is too long."}, 413);
+  const raw = user ? await req.text() : await boundedPostingText(req,4000);
+  if (raw===null || raw.length > 4000) return json({error: "That link is too long."}, 413);
   let input;
   try { input = JSON.parse(raw); } catch { return json({error: "Invalid request."}, 400); }
+  if(!user && (typeof input?.url!=="string" || Object.keys(input).length!==1))return json({error:"Send only a public posting link."},400);
   const link = String(input?.url || "").trim();
   const url = publicHttpsUrl(/^[\w-]+(?:\.[\w-]+)+\//.test(link) ? "https://" + link : link);
   if (!url) return json({error: "Enter a public https job link."}, 400);
   let page;
-  try { page = await postingFromBoard(url); } catch { /* Try the public posting page below. */ }
+  const deadline=user?undefined:AbortSignal.timeout(12000);
+  try { page = await postingFromBoard(url,deadline); } catch { /* Try the public posting page below. */ }
   try {
-    if (!page || page.text.length < 40) page = jobTextFromHtml(await fetchJobPage(url),url);
+    if (!page || page.text.length < 40) page = jobTextFromHtml(await fetchJobPage(url,deadline),url);
   } catch (error) {
     if (/Status (401|403|429)$/.test(error.message)) return json({error:url.hostname + " restricted automatic access. Open the posting in your browser and copy its description into the field below.",openPosting:url.href},422);
     if (/Status (404|410)$/.test(error.message)) return json({error:"This posting is no longer available. Check the link or paste the description."},422);
     return json({error: "Could not open that page. Some job sites block automated reading; paste the job description instead."}, 502);
   }
+  if (!user && page.source==="page" && !/(?:job|career|vacanc|position|stellen|karriere|emploi|trabajo|lavoro|vacatur|apply|requirements|qualifications|responsibilities|bewerb|anforderung|recruit|hiring)/i.test(url.hostname+url.pathname+" "+page.title+" "+page.text))return json({error:"We couldn’t identify a job posting. Paste the description instead."},422);
   if (page.text.length < (page.source === "page" ? 200 : 40) || (page.source === "page" && /^(?:just a moment|access denied|sign in|log in|security checkpoint)/i.test(page.title))) {
     return json({error: "That page did not contain a readable job description. Paste the description instead."}, 422);
   }
@@ -4452,13 +4509,14 @@ export default {
       // Public: the Copilot extension's privacy policy (linked from the browser stores).
       if (req.method === "GET" && path === "/copilot/privacy") return html(COPILOT_PRIVACY_PAGE);
       if (req.method === "GET" && path === "/ats-checker") {
-        return account ? html((await planFor(req,env,user)).plan==="pro"?ATS_CHECKER_PAGE:FREE_ATS_PAGE) : navigation(url,"/",path);
+        return account ? html((await planFor(req,env,user)).plan==="pro"?ATS_CHECKER_PAGE:FREE_ATS_PAGE) : html(guestAtsPage());
       }
       if (req.method === "GET" && path === "/auto-apply") return navigation(url,"/jobs/prep");
       if (req.method === "GET" && path === "/interview-prep") return navigation(url,"/jobs/prep"+url.search);
       if (req.method === "GET" && path === "/jobs/prep") {
         return account ? html(INTERVIEW_PREP_PAGE) : navigation(url,"/",path + url.search);
       }
+      if (!user.id && path==="/api/ats-job-text") return await guestPosting(req,env,url);
       if (!user.id) return json({error:"Sign in to continue."}, 401);
       if (!account) return json({error:"Create your account before continuing."}, 403);
       const expectedAccount = req.headers.get("X-Workspace-Account");

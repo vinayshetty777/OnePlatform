@@ -56,7 +56,7 @@ with worker() as (base, db), sync_playwright() as pw:
             fetch_button.click()
             expect(job).to_have_value(JOB.strip())
             assert page.evaluate("async()=> (await (await fetch('/api/resume-preview')).json()).preview") is None
-            assert page.evaluate("async()=> (await (await fetch('/api/ats-score')).json()).remaining") == 3
+            assert page.evaluate("async()=> (await (await fetch('/api/ats-score')).json()).remaining") == 2
             job.fill(JOB.strip() + " Review edited requirements.")
             link.fill("https://careers.example.org/another")
             page.get_by_role("button", name="Build preview").click()

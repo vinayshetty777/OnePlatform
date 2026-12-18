@@ -49,7 +49,8 @@ test("application routes, API, regional duplicates and sensitive query strings s
   for(const path of ["/login","/register","/forgot-password","/profile","/plans","/application","/applications","/api/resume-preview","/germany","/guides/missing","/ats-checker","/jobs/prep","/enhance-cv?project=private-example","/?next=/home"]){
     const r=await get(path,live,appOrigin);
     assert.match(r.headers.get("X-Robots-Tag")||"",/noindex/,path);
-    if(["/ats-checker","/jobs/prep"].includes(path)) assert.ok([302,303,401].includes(r.status),path);
+    if(path==="/ats-checker")assert.equal(r.status,200);
+    if(path==="/jobs/prep") assert.ok([302,303,401].includes(r.status),path);
     if(path==="/guides/missing")assert.equal(r.status,404);
     const head=(await r.text()).split("</head>")[0];
     assert.doesNotMatch(head,/private-example|name="robots" content="index,/);
@@ -84,18 +85,18 @@ test("the homepage links to Europe, USA and India campaigns with public examples
       assert.ok(body.includes('href="#worksheet"'));
       assert.match(body, /<section id="worksheet"><h2>[^<]+\?<\/h2>\s*<p>[^<]+<\/p>/);
       assert.equal(body.match(/<details\b/g).length,count);
-      assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/register?next=%2Fats-checker"'));
+      assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/ats-checker"'));
       assert.doesNotMatch(body,/utm_source|job_guides|noindex/);
     }
   }
 });
 
-test("the student guide sends visitors to ATS registration without passing campaign identifiers to the app",async()=>{
+test("the student guide sends visitors to guest ATS Check without passing campaign identifiers to the app",async()=>{
   const path="/guides/english-speaking-jobs-germany";
   for(const origin of [site,appOrigin]){
     const body=await (await get(path+"?utm_source=instagram&utm_campaign=student_jobs",live,origin)).text();
     assert.ok(body.includes('rel="canonical" href="'+site+path+'"'));
-    assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/register?next=%2Fats-checker"'));
+    assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/ats-checker"'));
     assert.ok(body.includes('href="'+(origin===site?appOrigin:"")+'/login?next=%2Fats-checker"'));
     assert.doesNotMatch(body,/utm_source|student_jobs|noindex/);
     assert.equal(body.match(/<details\b/g).length,3);
@@ -123,4 +124,40 @@ test("public host routes sign-in and checkout to the app and never serves accoun
   assert.doesNotMatch(review,/green paper airplane/);
   const appHome=await get("/",live,appOrigin);
   assert.ok((await appHome.text()).includes('rel="canonical" href="'+site+'/"'));
+});
+
+test("ATS explainer advertises unlimited guest checks with a public checker entity",async()=>{
+  const body=await (await get("/tools/ats-checker")).text();
+  assert.match(body,/unlimited free ATS checks/i);
+  assert.match(body,/Use a job link/);
+  assert.match(body,/"@type":"WebApplication"/);
+  assert.ok(body.includes(appOrigin+"/ats-checker"));
+});
+
+test("guest ATS imports only public postings and keeps account operations private",async t=>{
+  const original=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;});
+  let calls=0;
+  globalThis.fetch=async (url,options)=>{
+    calls++;
+    assert.equal(options.redirect,"manual");
+    assert.equal(options.headers.Authorization,undefined);
+    if(url.endsWith("/redirect"))return Response.redirect("https://127.0.0.1/private");
+    if(url.endsWith("/closed"))return new Response("",{status:403});
+    const description="Build and maintain SQL reports with product teams across Europe.";
+    return new Response('<script type="application/ld+json">'+JSON.stringify({"@type":"JobPosting",title:"Data Analyst",description})+'</script>',{headers:{"Content-Type":"text/html"}});
+  };
+  const submit=(body,origin=appOrigin,path="/api/ats-job-text")=>get(path,live,appOrigin,{method:"POST",headers:{"Origin":origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const url="https://example.org/jobs/analytics";
+  for(const p of ["/api/job-text","/api/ats-score","/api/resume-preview"])assert.equal((await submit({url},appOrigin,p)).status,401);
+  assert.equal((await submit({url},"https://other.example")).status,403);
+  for(const value of ["http://example.org","https://127.0.0.1","https://service.internal.","https://[::1]/","https://user:pass@example.org"])assert.equal((await submit({url:value})).status,400);
+  assert.equal((await submit({url,project:"no"})).status,400);
+  assert.equal(calls,0);
+  assert.equal((await submit({url:url+"/redirect"})).status,502);
+  assert.equal((await submit({url:url+"/closed"})).status,422);
+  const r=await submit({url});
+  assert.equal(r.status,200);
+  assert.match((await r.json()).text,/SQL reports/);
+  assert.equal(calls,3);
 });

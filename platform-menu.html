@@ -96,7 +96,7 @@ html:has(.op-header){scroll-padding-top:var(--op-header-offset,80px);scrollbar-g
  button.onclick=async()=>{button.disabled=true;try{const r=await fetch("/api/logout",{method:"POST",headers:{"X-Data-Role-Desk":"session"}});if(!r.ok)throw Error();
    try{
      for(const key of Object.keys(sessionStorage)){
-       if(key.startsWith("studio:import-plan:") || key.startsWith("ats-enhance:"))sessionStorage.removeItem(key);
+       if(key.startsWith("studio:import-plan:") || key.startsWith("ats-enhance:") || key.startsWith("ats:"))sessionStorage.removeItem(key);
      }
    }catch{}
    location.replace("/login")}catch{button.disabled=false;menu.querySelector("#op-status").textContent="Sign-out failed. Try again."}};

@@ -28,7 +28,7 @@ with worker() as (url, db), sync_playwright() as pw:
     score_only(page)
     expect(page.locator("#scores .tile")).to_have_count(0)
     expect(page.locator("#au-ats-note")).to_be_hidden()
-    expect(page.locator("#balance")).to_have_text("2 of 3 free checks remaining")
+    expect(page.locator("#balance")).to_have_text("1 of 2 free checks remaining")
     page.locator(".op-menu-toggle").click()
     page.locator('#op-main-menu a[href="/enhance-cv"]').click()
     page.wait_for_url(url + "/enhance-cv")

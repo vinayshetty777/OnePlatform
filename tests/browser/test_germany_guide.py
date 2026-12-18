@@ -22,6 +22,9 @@ with worker(hosted_confirmation=True, capture_mail=True) as (base, db), sync_pla
             expect(summary.locator("xpath=../p")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
     page.get_by_role("link", name="Check my CV free").first.click()
+    assert urlparse(page.url).path=="/ats-checker"
+    page.locator(".op-account-toggle").click()
+    page.locator('#op-account-menu a[href^="/register"]').click()
     assert parse_qs(urlparse(page.url).query) == {"next":["/ats-checker"]}
     page.locator("#email").fill("qa@example.invalid")
     page.locator("#display-name").fill("Student QA")
@@ -45,7 +48,7 @@ with worker(hosted_confirmation=True, capture_mail=True) as (base, db), sync_pla
     check.locator("#jd").fill(JOB)
     check.locator("#run").click()
     expect(check.locator("#results")).to_be_visible()
-    expect(check.locator("#balance")).to_have_text("2 of 3 free checks remaining")
+    expect(check.locator("#balance")).to_have_text("1 of 2 free checks remaining")
     assert 0 <= int(check.locator("#overall").inner_text()) <= 100
     assert not errors, errors
     print("Guide, hosted confirmation, login and first free ATS check passed.")

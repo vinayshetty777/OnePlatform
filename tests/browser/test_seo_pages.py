@@ -23,7 +23,9 @@ with worker() as (base, _), sync_playwright() as pw:
         if path.startswith("/tools/"):
             target = "/jobs/prep" if "interview" in path else "/ats-checker"
             assert page.locator("header.top .pill").get_attribute("href") != path
-            for link in ("register", "login"):
+            if target == "/ats-checker":
+                assert page.locator("main .next .pill").get_attribute("href") == target
+            for link in (("register","login") if "interview" in path else ("login",)):
                 url = page.locator(f'main a[href^="/{link}"]').get_attribute("href")
                 assert parse_qs(urlparse(url).query)["next"] == [target]
         for width in (320, 390, 1366):
@@ -52,8 +54,7 @@ with worker() as (base, _), sync_playwright() as pw:
             page.set_viewport_size({"width": 320, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), path
             page.locator(".check-invite a").last.click()
-            assert urlparse(page.url).path == "/register"
-            assert parse_qs(urlparse(page.url).query) == {"next":["/ats-checker"]}
+            assert urlparse(page.url).path == "/ats-checker"
     browser.close()
     assert not failures, failures
     print(f"{len(paths)} anonymous pages checked at 320, 390 and 1366 pixels without JavaScript.")

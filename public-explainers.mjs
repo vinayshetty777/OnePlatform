@@ -7,18 +7,25 @@ function explainer(path, name, headline, intro, action, next, cta, body) {
   return page({title,description}, `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">${name}</span></nav>
     <header class="hero"><h1>${headline}</h1><p class="lead">${intro}</p>
-      <div class="next"><a class="pill" href="/register?next=${encodeURIComponent(next)}">${cta} <span aria-hidden="true">↗</span></a>
+      <div class="next"><a class="pill" href="${next==="/ats-checker"?next:"/register?next="+encodeURIComponent(next)}">${cta} <span aria-hidden="true">↗</span></a>
         <a href="/login?next=${encodeURIComponent(next)}">Sign in</a></div>
     </header>
     <div class="grid"><p class="kicker">${action}</p><article aria-label="${name}">${body}</article></div>
-  `,path==="/tools/ats-checker"?"/login?next=%2Fats-checker":undefined);
+  `,path==="/tools/ats-checker"?"/ats-checker":undefined);
 }
 
 export const explainers = {
   "/tools/ats-checker":explainer("/tools/ats-checker","ATS Checker",
     "Check how your résumé <em>matches a job.</em>",
-    "Compare your résumé with a job description. One Platform’s ATS checker highlights missing keywords and layout issues. Each account gets three free checks.",
+    "Get unlimited free ATS checks without signing up. Compare your résumé with a job link or pasted description to find missing keywords and formatting issues.",
     "Before you apply","/ats-checker","Start a free check",`
+    <section><h2>How do I check my CV against a job posting?</h2>
+      <ol><li>Upload a PDF with selectable text, a DOCX or a TXT file up to 5 MB.</li>
+      <li>Paste the job description or choose <strong>Use a job link</strong> and fetch a public posting. If the site requires a login or blocks access, paste the text instead.</li>
+      <li>Review the imported text and select <strong>Check my ATS score</strong>. Try another posting with the same CV to compare matches.</li></ol>
+      <p>Without a posting, the checker still reviews readability and layout. <a href="/guides/ats-resume">See what makes a résumé readable by an ATS</a>.</p></section>
+    <section><h2>Do I need an account to see my score?</h2>
+      <p>No. Guest checks run in your browser. Only a job link you choose to fetch goes to our server for import. To keep your latest result, register in the same browser within an hour. A free account includes one tailored résumé preview and two account checks.</p></section>
     <section><h2>What does an ATS score mean?</h2>
       <p>An applicant tracking system (ATS) helps employers manage applications. Our score estimates how closely your résumé matches one posting. It considers the job title, keywords, headings, contact details, layout, length and evidence of achievements. Each employer uses its own screening process.</p>
       <p>Use the score to decide what to review. It can’t predict your chances of an interview.</p></section>

@@ -9,9 +9,9 @@ function campaign({slug, title, description, region, heading, teaser, lead, invi
   return {
     path:"/guides/"+slug, title:title+" | One Platform", description,
     topic:region, heading, teaser, lead, invite, secondary,
-    primary:["/register?next=%2Fats-checker","Check my "+cv+" free"],
+    primary:["/ats-checker","Check my "+cv+" free"],
     sections:[...sections,["check","Compare your "+cv+" with the posting",
-      '<p>Choose one real opening. Register and confirm your email, then upload your '+cv+' and paste the full job description. Your account includes three free ATS checks. The score estimates how closely the documents match. It cannot predict an interview.</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
+      '<p>Choose one real opening. Upload your '+cv+' and paste the full job description or fetch a public job link. Run unlimited free checks before signup. Register for a free tailored preview. The score estimates how closely the documents match. It cannot predict an interview.</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
   };
 }
 

@@ -401,7 +401,7 @@ const englishJobs={
   heading:"How to find English-speaking jobs in Germany as a student",
   teaser:"Learn which German phrases signal a requirement, what to ask the recruiter and how a course project can fit the job.",
   lead:"A Berlin job ad says “German is a plus”. Should you apply if you work in English? If you meet the other requirements, it’s worth a closer look. Start with the tasks you’ll do each day.",
-  primary:["/register?next=%2Fats-checker","Check my CV free"],
+  primary:["/ats-checker","Check my CV free"],
   secondary:["/guides/germany-cv","Prepare a CV for Germany"],
   sections:[
     ["language","Is German required or preferred?",`
@@ -426,7 +426,7 @@ const englishJobs={
       </figure>
       <p>Keep this under Projects and describe your own contribution. If a teammate built the pivot table, leave that part out.</p>`],
     ["check","Check your CV against one real job",`
-      <p>Have the full posting and your CV ready. After you register and confirm your email, upload the CV and paste the posting. Each account gets three free ATS scores. The score estimates how closely the texts match. It cannot tell you whether the employer will accept your language level or invite you to interview.</p>
+      <p>Have the full posting and your CV ready. Upload the CV and paste the posting or use a job link. Run unlimited free checks before registering. Sign up for a free tailored preview. The score estimates how closely the texts match. It cannot tell you whether the employer will accept your language level or invite you to interview.</p>
       <p>Already registered? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>`]
   ]
 };
@@ -477,7 +477,7 @@ function guidePage(item) {
   return page(item, `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/guides">Guides</a><span aria-hidden="true">/</span><span aria-current="page">${item.topic}</span></nav>
     <header class="hero"><h1>${item.heading}</h1><p class="lead">${item.lead}</p>
-      ${item.invite?`<div class="check-invite"><a class="pill" href="#${item.sections[0][0]}">${item.invite} ↓</a><a href="${item.primary[0]}">${item.primary[1]}</a><small>3 free checks · No card needed</small></div>`:""}
+      ${item.invite?`<div class="check-invite"><a class="pill" href="#${item.sections[0][0]}">${item.invite} ↓</a><a href="${item.primary[0]}">${item.primary[1]}</a><small>First check free · No sign-up needed</small></div>`:""}
     </header>
     <div class="grid">
       <nav class="contents" aria-label="On this page">

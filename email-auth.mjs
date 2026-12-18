@@ -3,6 +3,22 @@ const FORM_COOKIE = "__Host-role-desk-form";
 const SIGNUP_COOKIE = "__Host-role-desk-signup";
 // Only remember the requested public tool during hosted verification. Never
 // persist campaign data, a pasted job, a template or a user-provided URL.
+// An optional random key for an encrypted, browser-only ATS result. It
+// never contains résumé text, job text or a score. Bind it to this signup.
+const SIGNUP_ATS="__Host-role-desk-ats-return";
+async function withSignupAts(response,fields,email,next){
+  const secret=fields.get("ats_return");
+  if(next!=="/ats-checker" || !/^[a-f0-9]{64}$/.test(secret||""))return response;
+  const bound=await tokenDigest(secret+":"+email);
+  return attachCookie(response,sessionCookie(SIGNUP_ATS,secret+"."+bound,3600));
+}
+async function signupAtsKey(req,env,user){
+  const cookie=readCookie(req,SIGNUP_ATS);
+  if(!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(cookie))return "";
+  const [secret,bound]=cookie.split(".");
+  const email=(await accountEmail(env,user)).trim().toLowerCase();
+  return email && await tokenDigest(secret+":"+email)===bound?secret:"";
+}
 const SIGNUP_TOOL = "__Host-role-desk-signup-tool";
 const signupTools = new Set(["/ats-checker","/jobs","/enhance-cv","/resume-builder","/cover-letter","/jobs/prep"]);
 const RESET_VERIFIER_COOKIE = "__Host-role-desk-reset-verifier";
@@ -167,6 +183,13 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
       password.addEventListener("input",feedback);
       form.addEventListener("submit",event=>{
         feedback();if(!form.reportValidity()){event.preventDefault();return;}
+        if(${register && next==="/ats-checker"})try{
+          const secret=sessionStorage.getItem("ats:register");
+          if(secret && localStorage.getItem("ats:transfer:"+secret.slice(0,16))){
+            const field=document.createElement("input");
+            field.type="hidden";field.name="ats_return";field.value=secret;form.append(field);
+          }
+        }catch{}
         submit.disabled=true;submit.textContent=${register ? '"Creating account…"' : '"Signing in…"'};form.setAttribute("aria-busy","true");
       });
       window.addEventListener("pageshow",()=>{submit.disabled=false;submit.textContent=initial;form.removeAttribute("aria-busy");password.type="password";toggle.textContent="Show password";feedback();});
@@ -478,7 +501,7 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
       if(result.status===429)return emailPage(req,env,mode,next,"Too many requests. Try again shortly.",429,fields);
       if(result.status===409)return passwordRequestPage(req,email,true,next);
       if(result.status!==200)return emailPage(req,env,mode,next,"We couldn’t send your verification email. Please try again.",503,fields);
-      return attachCookie(navigation(url,"/verify-email",next,303),sessionCookie(SIGNUP_COOKIE,result.ticket,signupVerificationMinutes*60));
+      return withSignupAts(attachCookie(navigation(url,"/verify-email",next,303),sessionCookie(SIGNUP_COOKIE,result.ticket,signupVerificationMinutes*60)),fields,email,next);
     }
     const redirect = new URL("/login",url);
     if (next) redirect.searchParams.set("next",next);
@@ -496,7 +519,7 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
       return emailPage(req,env,mode,next,"We couldn’t register with those details. Check your email and password.",400,fields);
     }
     if(!Array.isArray(identity?.identities) && await env.DB.prepare("SELECT 1 FROM account_contacts WHERE user_id LIKE 'email:%' AND email=? COLLATE NOCASE LIMIT 1").bind(email).first())return passwordRequestPage(req,email,true,next);
-    const sent=checkEmailPage(next);
+    const sent=await withSignupAts(checkEmailPage(next),fields,email,next);
     if(signupTools.has(next))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,next,signupVerificationMinutes*60));
     if(readCookie(req,SIGNUP_TOOL))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,"",0));
     return sent;
@@ -506,7 +529,8 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
   if (result.status >= 500) return emailPage(req,env,mode,next,"Login is temporarily unavailable.",503,fields);
   const session = result.ok && await startEmailSession(env,result.data?.user,user,ctx);
   if (!session) return emailPage(req,env,mode,next,"Login failed. Check your email, password, and email confirmation.",401,fields);
-  return attachCookie(navigation(url,next || "/home","",303),
+  const resumeSignup=!next && await signupAtsKey(req,env,{email});
+  return attachCookie(navigation(url,next || (resumeSignup?"/ats-checker":"/home"),"",303),
     sessionCookie(SESSION_COOKIE,session.token,SESSION_SECONDS));
 }
 

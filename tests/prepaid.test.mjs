@@ -970,7 +970,7 @@ for(const market of ["DE","IN"])for(const refundFirst of [true,false])test(marke
   assert.equal(emails,refundFirst?0:1);
 });
 
-test("Free only scores three times, including simultaneous requests",async()=>{
+test("Free accounts get two server-side checks, including simultaneous requests",async()=>{
   const {request}=setup();
   for(const [path,name] of [["/resume-builder","Write a résumé from scratch"],["/enhance-cv","Enhance CV"],["/cover-letter","Cover Letter"],["/jobs","Job Search"],["/india","Job Search"]]){
     const response=await request(path);assert.equal(response.status,200);
@@ -983,10 +983,10 @@ test("Free only scores three times, including simultaneous requests",async()=>{
   const first=await (await request("/api/ats-score",input)).json();
   assert.equal(first.platforms.length,10);
   assert.ok(first.platforms.some(p=>p.name==="SmartRecruiters" && Number.isInteger(p.score)));
-  assert.equal(first.remaining,2);assert.equal(typeof first.score,"number");
+  assert.equal(first.remaining,1);assert.equal(typeof first.score,"number");
   assert.deepEqual(await (await request("/api/ats-score",input)).json(),first);
   const tries=await Promise.all(Array.from({length:3},()=>request("/api/ats-score",{...input,id:randomUUID()})));
-  assert.deepEqual(tries.map(r=>r.status).sort(),[200,200,402]);
+  assert.deepEqual(tries.map(r=>r.status).sort(),[200,402,402]);
 });
 for(const [market,legacy] of [["DE",false],["IN",false],["IN",true],["INTL",false]])test(market+(legacy?" legacy Razorpay":" Stripe")+" one-time checkout and verified access",async t=>{
   const india=market==="IN", {db,request,env}=setup(india?"india":market==="INTL"?"gh":"germany"),id=randomUUID();
@@ -1477,7 +1477,7 @@ test("a free member can review a public posting without consuming a preview or A
   assert.ok(data.text.includes(description));
   assert.equal(data.company,"Example");
   assert.equal((await (await request("/api/resume-preview")).json()).preview,null);
-  assert.equal((await (await request("/api/ats-score")).json()).remaining,3);
+  assert.equal((await (await request("/api/ats-score")).json()).remaining,2);
   assert.equal((await request("/api/job-text",{url})).status,402);
 });
 

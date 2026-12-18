@@ -12,7 +12,7 @@ with worker(india_upi=True, christmas=True) as (base, db), sync_playwright() as 
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(base+"/?utm_source=instagram&utm_medium=paid_social#plans")
         cta = page.locator("#plans a.cta")
-        expect(cta).to_have_attribute("href", "/register?next=%2Fats-checker")
+        expect(cta).to_have_attribute("href", "/ats-checker")
         expect(cta).to_be_in_viewport()
         def verify():
             cards = page.locator(".guide-plan")

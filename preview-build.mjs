@@ -1,5 +1,6 @@
 import {extractCvDocument,fitToPages} from "/cv-assets/studio-ui.js";
-import {readCvUpload} from "/cv-assets/cv-upload-ui.mjs";
+import {takeAtsInput} from "/cv-assets/ats-handoff.js";
+import {readCvUpload,showCvUpload} from "/cv-assets/cv-upload-ui.mjs";
 import {RESUME_TEMPLATES} from "/cv-assets/studio-core.js";
 import {capturePdfPage,documentStyles,loadPdfLibrary,paginate} from "/cv-assets/cv-pages.js";
 const form=document.querySelector("#preview-build");
@@ -238,7 +239,20 @@ async function loadPreview(){
     const response=await fetch("/api/resume-preview",{cache:"no-store",signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error();
     const data=await response.json();
+    const fromCheck=new URLSearchParams(location.search).get("from")==="ats";
+    const account=fromCheck && await document.querySelector(".op-header")?.accountReady;
+    const checked=fromCheck && takeAtsInput(account?.storageKey);
     if(data.preview)return show(data.preview,true);
+    if(checked){
+      input.required=false;
+      reading=Promise.resolve({text:checked.text});
+      showCvUpload(input,checked.name || "Checked résumé","Ready from ATS Check");
+      job.value=checked.job;
+      if(checked.url && checked.job){
+        link.value=checked.url;imported={url:checked.url};
+      }
+      note.textContent=checked.job?"Review the description before building.":"Add a job description or fetch a link to build your preview.";
+    }
     status.textContent="";
   }catch{
     status.textContent="Couldn’t check your saved preview. If you already built one, we’ll show it when you submit.";
