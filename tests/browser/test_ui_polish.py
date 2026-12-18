@@ -137,7 +137,7 @@ with worker() as (base, db), sync_playwright() as pw:
         landing.locator("#pricing-country").select_option("germany")
         landing.wait_for_url("**/#guide-pricing")
         price = landing.locator(".guide-rate strong").first.inner_text()
-        assert "2,99" in price, price
+        assert "3,99" in price, price
         assert landing.locator(".reveal").first.evaluate("el => getComputedStyle(el).transitionDuration") == "0s"
         landing.evaluate("scrollTo(0,0)")
         fit(landing)

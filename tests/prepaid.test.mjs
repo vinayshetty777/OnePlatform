@@ -315,7 +315,7 @@ test("weekly access lasts exactly seven days and extends an existing month acros
   const start=Date.UTC(2026,10,29,19,45);
   const weekly=offer("IN",0,7);
   assert.equal(weekly.amount,16900);
-  assert.equal(offer("INTL",0,7).amount,299);
+  assert.equal(offer("INTL",0,7).amount,399);
   for(const market of ["US","GB","AU"])assert.equal(offer(market,0,7),null);
   for(const [months,days] of [[0,0],[1,7],[0,-1],[0,8],[0,"7"]])assert.equal(offer("DE",months,days),null);
   assert.equal(accessEnd([{...weekly,paid:start}]),start+7*86400000);
@@ -324,16 +324,17 @@ test("weekly access lasts exactly seven days and extends an existing month acros
 
 test("Germany validates weekly checkout and the paid receipt reflects seven days",async t=>{
   const {request,db}=setup("germany");
-  const id=randomUUID(),input={market:"DE",months:0,days:7,id,expectedAmount:299};
+  const id=randomUUID(),input={market:"DE",months:0,days:7,id,expectedAmount:399};
   const calls=t.mock.method(globalThis,"fetch",async(url,options)=>{
     if(options.method==="POST"){
       assert.equal(options.body.get("line_items[0][price_data][product_data][name]"),"One Platform Pro - 1 week");
-      assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"299");
+      assert.equal(options.body.get("line_items[0][price_data][unit_amount]"),"399");
     }
     return Response.json({id:"cs_week",url:"https://checkout.stripe.com/fixture",client_reference_id:id,mode:"payment",
-      payment_status:"paid",currency:"eur",amount_total:299,livemode:false,payment_intent:"pi_week"});
+      payment_status:"paid",currency:"eur",amount_total:399,livemode:false,payment_intent:"pi_week"});
   });
   assert.equal((await request("/api/checkout",{...input,months:1})).status,400);
+  assert.equal((await request("/api/checkout",{...input,expectedAmount:299})).status,409);
   assert.equal((await request("/api/checkout",{...input,expectedAmount:699})).status,409);
   assert.equal((await request("/api/checkout",{...input,expectedAmount:1})).status,409);
   assert.equal(calls.mock.callCount(),0);
@@ -341,7 +342,7 @@ test("Germany validates weekly checkout and the paid receipt reflects seven days
   const {receipt,until,active}=await (await request("/api/offers?order="+id)).json();
   assert.ok(active);
   assert.equal(receipt.days,7);
-  assert.equal(receipt.amount,299);
+  assert.equal(receipt.amount,399);
   const row=db.prepare("SELECT paid FROM prepaid_orders WHERE id=?").get(id);
   assert.equal(until,row.paid+7*86400000);
 });
@@ -807,7 +808,7 @@ test("India hold leaves every supported international checkout currency, term an
   }
   const spy=t.mock.method(globalThis,"fetch",async()=>Response.json({id:"cs_test_"+randomUUID(),livemode:false,url:"https://checkout.stripe.com/example"}));
   for(const [country,market,currency,totals] of [
-    ["germany","DE","eur",[299,1999,5097,8994]],["fr","INTL","eur",[299,1999,5097,8994]],
+    ["germany","DE","eur",[399,1999,5097,8994]],["fr","INTL","eur",[399,1999,5097,8994]],
     ["us","US","usd",[1999]],["gb","GB","gbp",[1699]],["au","AU","aud",[2999]]
   ]){
     const {request,db,env}=setup(country);
@@ -852,7 +853,7 @@ test("registered country stays fixed for offers and checkout across profile and 
     assert.deepEqual(offers.map(o=>o.months),terms);
     assert.ok(offers.every(o=>o.market===code && o.currency===currency));
     if(currency==="EUR"){
-      assert.deepEqual(offers.map(o=>o.amount),[299,1999,5097,8994]);
+      assert.deepEqual(offers.map(o=>o.amount),[399,1999,5097,8994]);
       for(const months of [4,12])assert.equal((await request("/api/checkout",{market:code,months,id:randomUUID()})).status,400);
     }
     assert.equal((await (await request("/api/plan")).json()).checkoutAvailable,Boolean(code));
@@ -1634,11 +1635,11 @@ test("Christmas prices and the 27 December changeover use Berlin time for EUR sa
     const clock=time=>now.mock.mockImplementation(()=>Date.parse(time));
     clock("2026-12-15T22:59:59Z");
     const old=await plans();
-    assert.deepEqual(old.map(p=>p.amount),[299,1999,5097,8994]);
+    assert.deepEqual(old.map(p=>p.amount),[399,1999,5097,8994]);
     clock("2026-12-15T23:00:00Z");
     assert.equal((await pay(old[1])).status,409);
     const sale=await plans();
-    assert.deepEqual(sale.map(p=>p.amount),[299,1499,3597,5994]);
+    assert.deepEqual(sale.map(p=>p.amount),[399,1499,3597,5994]);
     for(const [i,amount] of [1699,4497,7800].entries()){
       assert.equal((await pay({...sale[i+1],amount})).status,409,"Reject stale Christmas prices");
     }
@@ -1658,7 +1659,7 @@ test("Christmas prices and the 27 December changeover use Berlin time for EUR sa
     for(const plan of sale)await check(plan,plan.months===1?attempt:undefined);
     clock("2026-12-26T23:00:00Z");
     const standard=await plans();
-    assert.deepEqual(standard.map(p=>p.amount),[299,2499,6597,11400]);
+    assert.deepEqual(standard.map(p=>p.amount),[399,2499,6597,11400]);
     assert.ok(standard.every(p=>!p.christmas && !p.standardAmount));
     const calls=stripe.mock.callCount();
     for(const plan of sale.slice(1)){

@@ -8,7 +8,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     browser = pw.chromium.launch(channel="msedge")
     for country, market, price, width in [
         ("india", "IN", "₹169", 320), ("india", "IN", "₹169", 1366),
-        ("germany", "DE", "2,99", 390), ("fr", "INTL", "€2.99", 390),
+        ("germany", "DE", "3,99", 390), ("fr", "INTL", "€3.99", 390),
         ("gb", "GB", "£16.99", 390), ("us", "US", "$19.99", 390),
         ("au", "AU", "A$29.99", 390),
     ]:
@@ -64,7 +64,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
             pay(plans.first.get_by_role("button"), "default")
             assert "paymentMethod" not in attempts[-1]
             if market in ("DE", "INTL"):
-                assert attempts[-1]["days"] == 7 and attempts[-1]["expectedAmount"] == 299
+                assert attempts[-1]["days"] == 7 and attempts[-1]["expectedAmount"] == 399
         assert not errors, errors
         print(country, width, "checkout OK")
         context.close()

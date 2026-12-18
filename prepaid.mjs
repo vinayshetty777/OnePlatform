@@ -6,7 +6,7 @@ import {archiveOrder,queueInvoice,archiveInvoices,recordAdjustment,cleanArchive}
 import {formatMarketMoney,passTerm} from "./pricing-card.mjs";
 import {countryNames} from "./countries.mjs";
 
-const euroPricing={currency:"EUR",weekly:299,rates:{1:1999,3:1699,6:1499}};
+const euroPricing={currency:"EUR",weekly:399,rates:{1:1999,3:1699,6:1499}};
 export const markets = {
   IN:{country:"india",name:"India",currency:"INR",weekly:16900,rates:{1:45900,3:37900,6:34900}},
   DE:{country:"germany",name:"Germany",...euroPricing},

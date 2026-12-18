@@ -17,7 +17,7 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     def assert_savings(market, cards):
         weekly = cards.first
         expect(weekly).to_contain_text("1 week")
-        expect(weekly.locator(".guide-total")).to_contain_text({"IN":"₹169","INTL":"€2.99","DE":"2,99 €"}[market])
+        expect(weekly.locator(".guide-total")).to_contain_text({"IN":"₹169","INTL":"€3.99","DE":"3,99 €"}[market])
         expect(weekly.locator(".guide-saving")).to_have_count(0)
         baseline = cards.nth(1)
         expect(baseline.locator("s, .guide-saving")).to_have_count(0)
@@ -161,7 +161,9 @@ with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     for path in ["/jobs", "/germany", "/india", "/us"]:
         page.goto(base + path)
         expect(page.locator("#job-search")).to_be_visible()
-        expect(page.locator(".tool-guide, .billing, a[href^='/plans']")).to_have_count(0)
+        # Job search keeps its free-plan prompt in the DOM for client-side updates.
+        expect(page.locator("#free-upgrade")).to_be_hidden()
+        expect(page.locator(".tool-guide, .billing, a[href^='/plans']:not(#free-upgrade a)")).to_have_count(0)
     for path, selector in [("/ats-checker", "h1"), ("/jobs/prep", "main"), ("/profile#settings", "#settings")]:
         page.goto(base + path)
         expect(page.locator(selector)).to_be_visible()

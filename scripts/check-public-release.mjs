@@ -62,8 +62,8 @@ for(const path of ["/plans","/profile"]){
 console.log("Account, verification, recovery and signed-out data checks passed.");
 const now=Date.now();
 const christmas=now>=Date.parse("2026-12-16T00:00:00+01:00") && now<Date.parse("2026-12-27T00:00:00+01:00");
-const euro=christmas ? ["2.99","14.99","35.97","59.94"] : now>=Date.parse("2026-12-27T00:00:00+01:00")
-  ? ["2.99","24.99","65.97","114.00"] : ["2.99","19.99","50.97","89.94"];
+const euro=christmas ? ["3.99","14.99","35.97","59.94"] : now>=Date.parse("2026-12-27T00:00:00+01:00")
+  ? ["3.99","24.99","65.97","114.00"] : ["3.99","19.99","50.97","89.94"];
 for(const [country,prices] of [["germany",euro],["india",[]],["fr",euro],["gb",[]],["au",[]],["nl",euro],["us",["19.99"]]]){
   const res=await check(root,"/",303,{method:"POST",headers:{Origin:root},body:new URLSearchParams({country})});
   const price=res.headers.get("set-cookie").split(";")[0];

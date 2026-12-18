@@ -19,7 +19,7 @@ with worker(india_upi=True, christmas=True) as (base, db), sync_playwright() as 
             expect(cards).to_have_count(4)
             expect(page.locator(".guide-christmas")).to_have_count(3)
             expect(cards.first.locator("s,.guide-christmas")).to_have_count(0)
-            expect(cards.first.locator(".guide-total")).to_contain_text("€2.99")
+            expect(cards.first.locator(".guide-total")).to_contain_text("€3.99")
             expect(page.locator("body")).to_contain_text("26 December 2026, Berlin time")
             expect(page.locator("body")).not_to_contain_text("Savings are compared with buying")
             for n,(reference,rate,total) in enumerate([("24.99","14.99","14.99"),("21.99","11.99","35.97"),("19.00","9.99","59.94")],1):
@@ -41,10 +41,10 @@ with worker(india_upi=True, christmas=True) as (base, db), sync_playwright() as 
         page.goto(base+"/plans")
         verify()
         expect(page.locator("#promo-info")).to_be_visible()
-        for i,amount in enumerate([1499,3597,5994],1):
+        for i,amount in enumerate([399,1499,3597,5994]):
             with page.expect_request("**/api/checkout") as req, page.expect_navigation(url="**/plans?cancelled=1&fixture=default"):
                 page.locator("#offers article").nth(i).get_by_role("button").click()
             assert req.value.post_data_json["expectedAmount"] == amount
             verify()
         assert not errors, errors
-        print("Christmas offer: landing, tool overview, mobile plans and all three checkout totals passed.")
+        print("Christmas offer: landing, tool overview, mobile plans and all four checkout totals passed.")

@@ -10,7 +10,7 @@ The EUR schedule applies to new checkouts and extensions when `EUR_CHRISTMAS_202
 | India | 1 month | INR 459 | INR 459 |
 | India | 3 months | INR 379 | INR 1,137 |
 | India | 6 months | INR 349 | INR 2,094 |
-| Germany and other EUR markets | 1 week | — | EUR 2.99 |
+| Germany and other EUR markets | 1 week | — | EUR 3.99 |
 | EUR Christmas offer | 1 month | EUR 14.99 | EUR 14.99 |
 | EUR Christmas offer | 3 months | EUR 11.99 | EUR 35.97 |
 | EUR Christmas offer | 6 months | EUR 9.99 | EUR 59.94 |
