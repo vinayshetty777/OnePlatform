@@ -11,7 +11,7 @@ function campaign({slug, title, description, region, heading, teaser, lead, invi
     topic:region, heading, teaser, lead, invite, secondary,
     primary:["/ats-checker","Check my "+cv+" free"],
     sections:[...sections,["check","Compare your "+cv+" with the posting",
-      '<p>Choose one real opening. Upload your '+cv+' and paste the full job description or fetch a public job link. Run unlimited free checks before signup. Register for a free tailored preview. The score estimates how closely the documents match. It cannot predict an interview.</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
+      '<p>Choose one real opening. Upload your '+cv+' and paste the full job description or fetch a public job link. Run unlimited free checks with or without an account. Register for a free tailored preview. The score estimates how closely the documents match. It cannot predict an interview.</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
   };
 }
 

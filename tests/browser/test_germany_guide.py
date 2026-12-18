@@ -48,7 +48,7 @@ with worker(hosted_confirmation=True, capture_mail=True) as (base, db), sync_pla
     check.locator("#jd").fill(JOB)
     check.locator("#run").click()
     expect(check.locator("#results")).to_be_visible()
-    expect(check.locator("#balance")).to_have_text("1 of 2 free checks remaining")
+    expect(check.locator("#balance")).to_have_text("Unlimited free ATS checks")
     assert 0 <= int(check.locator("#overall").inner_text()) <= 100
     assert not errors, errors
     print("Guide, hosted confirmation, login and first free ATS check passed.")

@@ -8,7 +8,7 @@ export const socialImage = "/media/one-platform-next-move.jpg";
 const production = new Set([site,appOrigin]);
 const publicPages = new Map([
   ["/", ["AI Resume Builder, ATS Checker & Job Search | One Platform",
-    "Find jobs that fit your skills, check your resume against a posting, tailor your CV and write a cover letter. Get unlimited free ATS checks before signup."]],
+    "Find jobs, tailor your resume to a posting and write a cover letter. Get unlimited free ATS checks with or without an account."]],
   ["/enhance-cv", ["Tailor Your CV to a Job Description | One Platform",
     "Compare your CV with a job posting, review keyword suggestions and preview one tailored resume free. Edit individual sections and export PDF or Word with Pro."]],
   ["/resume-builder", ["Online Resume Builder and CV Templates | One Platform",
@@ -18,7 +18,7 @@ const publicPages = new Map([
   ["/jobs", ["AI Job Search by Resume, Skills and Location | One Platform",
     "Search jobs by title or use your CV to rank matches. Filter by country, region, experience and posting date, then tailor a resume and cover letter for a role."]],
   ["/tools/ats-checker", ["Free ATS Resume Checker and Job Match Score | One Platform",
-    "Paste a job link or description to compare your CV with a role. See missing keywords and formatting issues. Unlimited free ATS checks before signup."]],
+    "Paste a job link or description to compare your CV with a role. See missing keywords and formatting issues. Unlimited free checks with or without signup."]],
   ["/tools/interview-prep", ["Interview Prep and STAR Answer Practice | One Platform",
     "Prepare for a job interview using your resume and the job description. Practise role-specific questions and build STAR answers from your own experience."]],
   ...Object.entries(guides).map(([path,g])=>[path,[g.title,g.description]])

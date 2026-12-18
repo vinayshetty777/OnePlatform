@@ -105,7 +105,7 @@ def check_signup(browser, width):
         check.locator("#password").fill("Browser test password!")
         check.get_by_role("button",name="Log in",exact=True).click()
         check.wait_for_url(base+"/ats-checker")
-        expect(check.locator("#balance")).to_have_text("2 of 2 free checks remaining")
+        expect(check.locator("#balance")).to_have_text("Unlimited free ATS checks")
         expect(check.locator("#overall")).to_have_text(score)
         assert check.locator("#report").inner_text()==details
         expect(check.locator("#jd")).to_have_value(JOB)
@@ -125,27 +125,41 @@ def check_signup(browser, width):
         layout(check)
         assert check.evaluate("async()=> (await fetch('/api/resume-preview',{method:'POST',body:'{}'})).status")==409
         check.goto(base+"/ats-checker")
-        expect(check.locator("#balance")).to_have_text("2 of 2 free checks remaining")
+        expect(check.locator("#balance")).to_have_text("Unlimited free ATS checks")
         expect(check.locator("#overall")).to_have_text(score)
-        check.locator("#run").click()
-        expect(check.locator("#balance")).to_have_text("1 of 2 free checks remaining")
-        expect(check.locator("#overall")).to_have_text(score)
-        check.locator("#jd").fill(JOB+" Data quality and reporting.")
-        check.locator("#run").click()
-        expect(check.locator("#balance")).to_contain_text("Both account checks used")
-        expect(check.locator("#run")).to_be_disabled()
+        expect(check.locator("#open-preview")).to_contain_text("View saved preview")
+        for i in range(6):
+            check.locator("#jd").fill(JOB+" Data quality and reporting."*i)
+            check.locator("#run").click()
+            expect(check.locator("#results")).to_be_visible()
+            expect(check.locator("#run")).to_be_enabled()
+            if i==0:
+                expect(check.locator("#overall")).to_have_text(score)
+        assert not [u for u in posts if "/api/ats-score" in u]
         check.reload()
-        expect(check.locator("#balance")).to_contain_text("Both account checks used")
+        expect(check.locator("#balance")).to_have_text("Unlimited free ATS checks")
+        expect(check.locator("#run")).to_be_enabled()
+        expect(check.locator("#open-preview")).to_contain_text("View saved preview")
+        check.locator("#open-preview").click()
+        expect(check.locator("#free-result canvas").first).to_be_visible(timeout=45000)
+        expect(check.locator("#free-result a[download]")).to_have_count(0)
         with closing(sqlite3.connect(db)) as conn:
-            assert conn.execute("select count(*) from ats_free_checks").fetchone()[0]==2
+            assert conn.execute("select count(*) from ats_free_checks").fetchone()[0]==0
             assert conn.execute("select count(*) from resume_previews").fetchone()[0]==1
         sign_in(ctx,base,db,"second-account")
         check.goto(base+"/ats-checker")
-        expect(check.locator("#balance")).to_have_text("2 of 2 free checks remaining")
+        expect(check.locator("#balance")).to_have_text("Unlimited free ATS checks")
         expect(check.locator("#results")).to_be_hidden()
         expect(check.locator("#jd")).to_have_value("")
+        check.route("**/api/ats-score",lambda route:route.abort())
+        check.reload()
+        expect(check.locator("#run")).to_be_enabled()
+        check.locator("#file").set_input_files({"name":"Example.txt","mimeType":"text/plain","buffer":CV.encode()})
+        check.locator("#jd").fill(JOB)
+        check.locator("#run").click()
+        expect(check.locator("#overall")).to_have_text(score)
         assert not errors,errors
-        print(width,"PASS, score",score,"retained across tabs, 2 checks, 1 preview, account isolation")
+        print(width,"PASS, score",score,"retained across tabs, 6 signed-in checks, 1 preview, account isolation")
         ctx.close()
 
 def check_local_code(browser):
@@ -173,7 +187,7 @@ def check_local_code(browser):
         page.get_by_role("button",name="Verify email").click()
         page.wait_for_url(base+"/ats-checker")
         expect(page.locator("#overall")).to_have_text(score)
-        expect(page.locator("#balance")).to_have_text("2 of 2 free checks remaining")
+        expect(page.locator("#balance")).to_have_text("Unlimited free ATS checks")
         page.locator("#open-preview").click()
         expect(page.locator("#preview-build [data-cv-name]")).to_contain_text("Example.pdf")
         expect(page.locator("#preview-job")).to_have_value("")

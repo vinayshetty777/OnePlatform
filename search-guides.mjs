@@ -426,7 +426,7 @@ const englishJobs={
       </figure>
       <p>Keep this under Projects and describe your own contribution. If a teammate built the pivot table, leave that part out.</p>`],
     ["check","Check your CV against one real job",`
-      <p>Have the full posting and your CV ready. Upload the CV and paste the posting or use a job link. Run unlimited free checks before registering. Sign up for a free tailored preview. The score estimates how closely the texts match. It cannot tell you whether the employer will accept your language level or invite you to interview.</p>
+      <p>Have the full posting and your CV ready. Upload the CV and paste the posting or use a job link. Run unlimited free checks with or without an account. Sign up for a free tailored preview. The score estimates how closely the texts match. It cannot tell you whether the employer will accept your language level or invite you to interview.</p>
       <p>Already registered? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>`]
   ]
 };

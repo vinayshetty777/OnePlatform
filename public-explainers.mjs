@@ -25,7 +25,7 @@ export const explainers = {
       <li>Review the imported text and select <strong>Check my ATS score</strong>. Try another posting with the same CV to compare matches.</li></ol>
       <p>Without a posting, the checker still reviews readability and layout. <a href="/guides/ats-resume">See what makes a résumé readable by an ATS</a>.</p></section>
     <section><h2>Do I need an account to see my score?</h2>
-      <p>No. Guest checks run in your browser. Only a job link you choose to fetch goes to our server for import. To keep your latest result, register in the same browser within an hour. A free account includes one tailored résumé preview and two account checks.</p></section>
+      <p>No. Guest checks run in your browser. Only a job link you choose to fetch goes to our server for import. To keep your latest result, register in the same browser within an hour. ATS checks stay free and unlimited after signup. You get one tailored résumé preview per account. PDF and Word downloads require Pro.</p></section>
     <section><h2>What does an ATS score mean?</h2>
       <p>An applicant tracking system (ATS) helps employers manage applications. Our score estimates how closely your résumé matches one posting. It considers the job title, keywords, headings, contact details, layout, length and evidence of achievements. Each employer uses its own screening process.</p>
       <p>Use the score to decide what to review. It can’t predict your chances of an interview.</p></section>

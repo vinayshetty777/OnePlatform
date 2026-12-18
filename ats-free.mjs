@@ -9,14 +9,12 @@ const $=id=>document.getElementById(id);
 const guest=document.body.dataset.guest==="1";
 const account=guest?null:await document.querySelector(".op-header")?.accountReady;
 const savedKey=account?.storageKey && "ats:result:"+account.storageKey;
-let remaining=null,busy=false,attempt=crypto.randomUUID(),imported="",reading=null,scored=null;
+let busy=false,ready=false,previewUsed=false,imported="",reading=null,scored=null;
 function update(){
-  $("controls").disabled=busy || remaining===null || remaining===0;
+  $("controls").disabled=busy || !ready;
   $("run").disabled=$("controls").disabled;
   if(guest){
     $("guest-next").hidden=$("again").hidden=!scored;
-  }else if(remaining!==null){
-    $("balance").textContent=remaining?remaining+" of 2 free checks remaining":"Both account checks used. Pro unlocks unlimited checks.";
   }
 }
 function node(tag,text){
@@ -59,15 +57,19 @@ function display(result,restoring=false){
   }
   $("results").hidden=false;
   $("member-next").hidden=guest;
-  if(!guest)$("member-title").textContent=result.job?"See your résumé tailored to this job":"Add a job description for your tailored preview";
-  $("message").textContent=restoring?"Your previous result is ready. No new check used.":"Score ready.";
+  if(previewUsed){
+    $("member-title").textContent="Your free résumé preview is saved";
+    $("member-info").textContent="You can keep checking jobs for free. Pro unlocks new tailored résumés and PDF or Word downloads.";
+    $("open-preview").textContent="View saved preview →";
+    $("open-preview").href="/enhance-cv";
+  }else if(!guest)$("member-title").textContent=result.job?"See your résumé tailored to this job":"Add a job description for your tailored preview";
+  $("message").textContent=restoring?"Your previous result is ready.":"Score ready.";
   if(!guest && savedKey)try{sessionStorage.setItem(savedKey,JSON.stringify(result));}catch{}
   $("results").focus();
 }
 function changed(){
   scored=null;
   if(guest)$("guest-next").hidden=true;
-  attempt=crypto.randomUUID();
   $("results").hidden=$("member-next").hidden=true;
   $("message").textContent="";
 }
@@ -101,9 +103,9 @@ async function request(path,body){
   const headers=guest?{}:{"X-Workspace-Account":account.storageKey};
   if(body)headers["Content-Type"]="application/json";
   else headers["X-ATS-Resume"]="signup";
-  const r=await fetch(path,{headers,cache:"no-store",...(body?{method:"POST",body:JSON.stringify(body)}:{})});
+  const r=await fetch(path,{headers,cache:"no-store",...(body?{method:"POST",body:JSON.stringify(body)}:{signal:AbortSignal.timeout(6000)})});
   const data=await r.json().catch(()=>({}));
-  if(!r.ok){if(!guest && r.status===402)remaining=0;throw Error(data.error || (path==="/api/ats-job-text"?"Unable to read this link. Choose Paste description and copy the job text.":"Please retry."));}
+  if(!r.ok){throw Error(data.error || (path==="/api/ats-job-text"?"Unable to read this link. Choose Paste description and copy the job text.":"Please retry."));}
   return data;
 }
 async function loadPosting(){
@@ -118,7 +120,7 @@ async function loadPosting(){
   $("message").textContent=data.truncated?"This long posting was shortened. Review the text before checking.":"Description imported. You can edit it before checking.";
 }
 async function run(action){
-  if(busy || !remaining)return;
+  if(busy || !ready)return;
   busy=true;update();
   try{await action();}catch(err){$("message").textContent=err.message;}
   finally{busy=false;update();}
@@ -130,7 +132,7 @@ $("check-form").onsubmit=e=>{
     if(!$("link-box").hidden && (!imported || imported!==$("url").value.trim()))await loadPosting();
     $("message").textContent="Checking your résumé…";
     const {text,facts,portrait,name}=await (reading || readCvUpload($("file"),$("file").files[0],readFile));
-    if(!text || text.trim().length<40 || facts.scanned)throw Error("We couldn’t read enough text. Upload a text PDF, DOCX or TXT. No check was used.");
+    if(!text || text.trim().length<40 || facts.scanned)throw Error("We couldn’t read enough text. Upload a text PDF, DOCX or TXT.");
     const job=$("jd").value;
     const result={...analyse(text,facts,job),text,job,name,facts,unreadablePages:facts.unreadablePages,
       url:$("link-box").hidden?"":imported,expires:Date.now()+3600000};
@@ -142,13 +144,9 @@ $("check-form").onsubmit=e=>{
         $("guest-retention").textContent="Your score is ready. Browser storage is unavailable, so it won’t carry over to signup.";
       }
     }else{
-      const data=await request("/api/ats-score",{id:attempt,resume:text,facts,job});
-      remaining=data.remaining;
-      result.score=data.score;
       result.portrait=portrait;
     }
-    attempt=crypto.randomUUID();
-    update();display(result);
+    display(result);
   });
 };
 $("forget-result").onclick=()=>{forgetGuest();location.reload();};
@@ -157,19 +155,22 @@ $("au-ats-note").hidden=account?.country!=="au";
 connectAtsHandoff(account?.storageKey,()=>scored);
 update();
 if(guest){
-  remaining=Infinity;
   const result=await recoverGuest();
   if(result)display(result,true);
   addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
-}else try{
-  const {remaining:left,secret}=await request("/api/ats-score");
-  remaining=left;
-  let previous=secret?await recoverGuest(secret):null;
+}else{
+  let previous;
+  try{
+    const status=await request("/api/ats-score");
+    previewUsed=status.previewUsed;
+    if(status.secret)previous=await recoverGuest(status.secret);
+  }catch{ /* A failed signup handoff must never prevent a new local check. */ }
   if(!previous && savedKey)try{
     const stored=JSON.parse(sessionStorage.getItem(savedKey));
     if(stored?.expires>Date.now())previous=stored;
     else sessionStorage.removeItem(savedKey);
   }catch{}
   if(previous)display(previous,true);
-}catch{$("message").textContent="Unable to load your free checks. Refresh to retry.";}
+}
+ready=true;
 update();

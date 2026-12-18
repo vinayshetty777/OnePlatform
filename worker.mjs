@@ -2117,30 +2117,30 @@ async function prepaidCheckout(req,env,user,url,market,billingCountry){
   }
 }
 function validAttempt(id){return typeof id==="string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);}
-const accountAtsChecks=2;
 function guestAtsPage(){
   // Guest scoring is local. Do not initialize posting history or account APIs.
   return FREE_ATS_PAGE.replace('<body class="ats-page">','<body class="ats-page" data-guest="1">')
     .replace(/<script type="module" src="\/cv-assets\/(?:posting-history|pricing-access)\.js"><\/script>/g,"")
     .replace('href="/home"','href="/"')
     .replace(/<div id="op-account-menu">.*?<\/div>/,'<div id="op-account-menu"><a href="/login?next=%2Fats-checker">Log in</a><a href="/register?next=%2Fats-checker">Register</a></div>')
-    .replace("Two free checks per account","Unlimited free checks · No signup needed")
+    .replace("Unlimited free ATS checks","Unlimited free checks · No signup needed")
     .replace("Get one ATS score for your résumé. Add a job posting to include title and keyword matching.","Get a free ATS score without signing up. Paste a job description or use a job link to see missing keywords.")
     .replace('data-posting-history','')
     .replace('<div id="report" class="report-detail"></div>', '$&<button id="again" class="read" type="button" hidden>Check another job</button>')
     .replace('<p class="upgrade">','<p class="upgrade" hidden>');
 }
 async function freeScore(req,env,user,url){
-  const key=await accountKey(user);
-  const used=async()=>Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM ats_free_checks WHERE account_key=?").bind(key).first()).n);
-  const balance=async()=>Math.max(0,accountAtsChecks-await used());
+  // Guest and account scoring run in the browser. Preserve the authenticated
+  // score endpoint for existing clients without storing a row per check.
   if(req.method==="GET"){
-    const remaining=await balance();
+    const key=await accountKey(user);
+    const previewUsed=!!await env.DB.prepare("SELECT 1 FROM resume_previews WHERE account_key=?").bind(key).first();
+    const status={unlimited:true,previewUsed};
     if(req.headers.get("X-ATS-Resume")==="signup" && req.headers.get("X-Workspace-Account")===key){
       const secret=await signupAtsKey(req,env,user);
-      if(secret)return attachCookie(json({remaining,secret}),sessionCookie(SIGNUP_ATS,"",0));
+      if(secret)return attachCookie(json({...status,secret}),sessionCookie(SIGNUP_ATS,"",0));
     }
-    return json({remaining});
+    return json(status);
   }
   if(req.method!=="POST" || req.headers.get("Origin")!==url.origin)return json({error:"Invalid request."},403);
   const raw=await req.text();
@@ -2148,10 +2148,6 @@ async function freeScore(req,env,user,url){
   let input;try{input=JSON.parse(raw);}catch{return json({error:"Invalid score request."},400);}
   if(!validAttempt(input?.id) || typeof input.resume!=="string" || input.resume.trim().length<40 ||
     typeof input.job!=="string" || input.job.length>POSTING_LIMIT)return json({error:"Upload a readable résumé and try again."},400);
-  const lookup=()=>env.DB.prepare("SELECT score,platforms FROM ats_free_checks WHERE account_key=? AND request_id=?").bind(key,input.id).first();
-  const reply=async row=>json({score:row.score,platforms:JSON.parse(row.platforms || "[]"),remaining:await balance()});
-  const previous=await lookup();
-  if(previous)return reply(previous);
   const resume=StudioCore.parseCv(input.resume), report=StudioCore.atsReport(resume,input.job,{sourceCv:input.resume});
   const facts={...input.facts,chars:input.resume.replace(/\s/g,"").length};
   if(!["docx","pdf","txt"].includes(facts.type))facts.type="txt";
@@ -2160,11 +2156,7 @@ async function freeScore(req,env,user,url){
     const {id,name,score}=systemReport(system,checks,facts);
     return {id,name,score};
   });
-  const result={score:report.score,platforms:JSON.stringify(platforms)};
-  if((await planFor(req,env,user)).plan==="pro")return reply(result);
-  await env.DB.prepare("INSERT OR IGNORE INTO ats_free_checks(account_key,request_id,score,platforms) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM ats_free_checks WHERE account_key=?)<?").bind(key,input.id,result.score,result.platforms,key,accountAtsChecks).run();
-  const saved=await lookup();
-  return saved?reply(saved):json({error:"You’ve used both account checks. Choose Pro for unlimited checks."},402);
+  return json({score:report.score,platforms,unlimited:true});
 }
 async function billing(req, env, user, action) {
   if (!configured(env)) return json({error: "Billing is not configured for this pilot."}, 503);
