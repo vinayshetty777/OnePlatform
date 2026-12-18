@@ -49,7 +49,8 @@ export function withLinkPreviews(app) {
     const url = new URL(request.url);
     // Only the public catalog lives on the apex. Authentication, account data,
     // free builds and billing always stay on the original production app host.
-    const marketing = url.hostname === "oneplatformcareers.com";
+    const alias = url.hostname === "www.oneplatformcareers.com";
+    const marketing = alias || url.hostname === "oneplatformcareers.com";
     if (marketing) {
       const path=url.pathname;
       const clean=path.toLowerCase().replace(/\/+$/,"") || "/";
@@ -57,10 +58,10 @@ export function withLinkPreviews(app) {
       const publicRoute=listing(clean) || asset || ["/robots.txt","/sitemap.xml"].includes(path);
       // Only public paths on this host may upgrade here. Private redirects and API
       // restrictions below continue to apply even when a visitor uses HTTP.
-      if (publicRoute && url.protocol === "http:" && ["GET","HEAD"].includes(request.method)) {
-        return Response.redirect(site + path + url.search, 301);
+      if (publicRoute && (alias || url.protocol === "http:") && ["GET","HEAD"].includes(request.method)) {
+        return Response.redirect(site + (listing(clean) ? clean : path) + url.search, 301);
       }
-      if(!publicRoute){
+      if(!publicRoute || alias){
         const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer"};
         // Never forward API bodies, credentials or arbitrary unknown paths.
         if(!["GET","HEAD"].includes(request.method) ||

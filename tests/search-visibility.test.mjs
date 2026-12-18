@@ -7,6 +7,27 @@ import {audit} from "../scripts/seo-audit.mjs";
 const live={PUBLIC_LAUNCH:"open", STRIPE_MODE:"live"};
 const get=(path,env=live,origin=site,init={})=>app.fetch(new Request(origin+path,init),env);
 
+test("www is a redirect-only host for the public catalogue and cannot serve account data",async()=>{
+  for (const origin of ["http://www.oneplatformcareers.com","https://www.oneplatformcareers.com"]){
+    for(const [path,target] of [["/","/"],["/Guides/UK-CV/?utm_source=press","/guides/uk-cv?utm_source=press"],["/guides/australia-resume","/guides/australia-resume"],["/robots.txt","/robots.txt"],["/sitemap.xml","/sitemap.xml"],["/cv-assets/inter.woff2","/cv-assets/inter.woff2"]]){
+      for (const method of ["GET","HEAD"]){
+        const r=await get(path,live,origin,{method});
+        assert.equal(r.status,301);
+        assert.equal(r.headers.get("location"),site+target);
+        assert.equal(await r.text(),"");
+      }
+    }
+    const account=await get("/login?next=%2Fjobs",live,origin);
+    assert.equal(account.headers.get("location"),appOrigin+"/login?next=%2Fjobs");
+    assert.match(account.headers.get("x-robots-tag"),/noindex/);
+    for (const [path,method] of [["/","POST"],["/api/account","GET"],["/api/support","POST"],["//invalid.example","GET"]]){
+      const r=await get(path,live,origin,{method});
+      assert.equal(r.status,404);
+      assert.equal(r.headers.get("location"),null);
+    }
+  }
+});
+
 test("HTTP public links upgrade to the canonical HTTPS origin without forwarding private requests", async()=>{
   const http="http://oneplatformcareers.com";
   for(const path of ["/","/robots.txt","/sitemap.xml","/guides/uk-cv?utm_source=careers","/guides/australia-resume","/tools/ats-checker"]){

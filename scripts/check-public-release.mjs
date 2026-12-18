@@ -29,6 +29,15 @@ for(const path of paths){
   if(path==="/" && !staging)assert.ok(html.includes(appOrigin+"/register?next=%2Fresume-builder"));
 }
 console.log(root,paths.length+" canonical pages, robots and sitemap passed.");
+if(!staging){
+  for(const origin of ["https://www.oneplatformcareers.com","http://www.oneplatformcareers.com"]){
+    for (const path of ["/","/guides/uk-cv?utm_source=careers","/sitemap.xml"]){
+      assert.equal((await check(origin,path,301)).headers.get("location"),site+path);
+    }
+    await check(origin,"/api/account",404);
+  }
+  console.log("Both www protocols redirect public links and reject account APIs.");
+}
 for(const origin of new Set([root,application])){
   for(const name of ["favicon.ico","one-platform-icon-64.png","one-platform-icon-180.png","one-platform-next-move.jpg","one-platform-guides.jpg"]){
     const res=await check(origin,(name==="favicon.ico"?"/":"/media/")+name+"?v=mono1");

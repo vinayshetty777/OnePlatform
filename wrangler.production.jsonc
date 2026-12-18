@@ -8,6 +8,7 @@
   "preview_urls": false,
   "routes": [
     {"pattern":"app.oneplatformcareers.com","custom_domain":true},
+    {"pattern":"www.oneplatformcareers.com","custom_domain":true},
     {"pattern":"oneplatformcareers.com/*","zone_name":"oneplatformcareers.com"}
   ],
   "triggers": {"crons":["*/15 * * * *","* * * * *"]},
