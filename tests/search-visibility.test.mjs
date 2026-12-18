@@ -7,6 +7,54 @@ import {audit} from "../scripts/seo-audit.mjs";
 const live={PUBLIC_LAUNCH:"open", STRIPE_MODE:"live"};
 const get=(path,env=live,origin=site,init={})=>app.fetch(new Request(origin+path,init),env);
 
+test("HTTP public links upgrade to the canonical HTTPS origin without forwarding private requests", async()=>{
+  const http="http://oneplatformcareers.com";
+  for(const path of ["/","/robots.txt","/sitemap.xml","/guides/uk-cv?utm_source=careers","/guides/australia-resume","/tools/ats-checker"]){
+    for (const method of ["GET","HEAD"]){
+      const r=await get(path,live,http,{method});
+      assert.equal(r.status,301);
+      assert.equal(r.headers.get("location"),site+path);
+    }
+  }
+  for(const path of ["/register","/login"]){
+    const r=await get(path,live,http);
+    assert.equal(r.headers.get("location"),appOrigin+path);
+    assert.match(r.headers.get("x-robots-tag"),/noindex/);
+  }
+  for(const path of ["/api/account","/api/support","/private"]){
+    const r=await get(path,live,http,{method:"POST"});
+    assert.equal(r.status,404);
+    assert.equal(r.headers.get("location"),null);
+  }
+});
+
+test("guide dates and citations match the visible page and are absent when no revision is known",async()=>{
+  const sitemap=await (await get("/sitemap.xml")).text();
+  const home=await (await get("/")).text();
+  for(const slug of ["uk-cv","australia-resume","english-speaking-jobs-europe","career-change-resume-us"]){
+    assert.ok(home.includes('href="/guides/'+slug+'"'));
+  }
+  for(const [,url,date] of sitemap.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)){
+    const path=new URL(url).pathname;
+    if(!path.startsWith("/guides/"))continue;
+    const body=await (await get(path)).text();
+    const graph=JSON.parse(body.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])["@graph"];
+    const article=graph.find(node=>node["@type"]==="Article");
+    assert.equal(article.dateModified,date,path);
+    if(date)assert.ok(body.includes('<time datetime="'+date+'">'),path);
+    for(const source of article.citation||[])assert.ok(body.includes('href="'+source+'"'),source);
+    if(path==="/guides/uk-cv"||path==="/guides/australia-resume"){
+      assert.match(date,/^\d{4}-\d{2}-\d{2}$/);
+      assert.ok(article.citation.length>=2);
+      assert.doesNotMatch(body,/first check free/i);
+    }
+  }
+  const guide=await (await get("/guides/ats-resume")).text();
+  assert.ok(guide.includes('href="#worksheet"'));
+  assert.equal(guide.match(/type="checkbox"/g).length,5);
+  assert.doesNotMatch(guide,/<form[^>]*action=/);
+});
+
 test("public sitemap is reachable from home in raw HTML, with unique metadata and article breadcrumbs",async()=>{
   const rows=await audit(path=>get(path));
   assert.ok(rows.length>=14);

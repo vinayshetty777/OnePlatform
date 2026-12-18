@@ -24,6 +24,8 @@ const publicPages = new Map([
   ...Object.entries(guides).map(([path,g])=>[path,[g.title,g.description]])
 ]);
 export const publicPaths=Object.freeze([...publicPages.keys()]);
+// Editorial revision dates only. Avoid changing these on each rebuild or crawl.
+const revision = new Map(guideIndex.filter(g=>g.modified).map(g=>[g.path,g.modified]));
 export const listing = path=>publicPages.get(path);
 export function publicHost(url,env){
   return production.has(url.origin) && !(env.STRIPE_MODE==="live" && env.PUBLIC_LAUNCH!=="open");
@@ -49,7 +51,8 @@ export function discovery(request,url,env){
     ? "User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: "+site+"/sitemap.xml\n"
     : "User-agent: *\nDisallow: /\n")
     : '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
-      publicPaths.map(path=>"  <url><loc>"+site+path+"</loc></url>").join("\n")+"\n</urlset>\n";
+      publicPaths.map(path=>"  <url><loc>"+site+path+"</loc>"+
+        (revision.has(path)?"<lastmod>"+revision.get(path)+"</lastmod>":"")+"</url>").join("\n")+"\n</urlset>\n";
   return new Response(request.method==="HEAD"?null:body,{headers});
 }
 
@@ -60,7 +63,8 @@ export function searchHead(path,env,indexable){
   const [title,description]=listing(path);
   const url=site+path;
   const guide=path.startsWith("/guides/");
-  const org={"@type":"Organization","@id":site+"/#organization",name,url:site+"/",logo:site+"/media/one-platform-icon-180.png"};
+  const org={"@type":"Organization","@id":site+"/#organization",name,url:site+"/",logo:site+"/media/one-platform-icon-180.png",
+    sameAs:["https://www.linkedin.com/company/oneplatformcareers/","https://www.instagram.com/oneplatform.de/"]};
   const website={"@type":"WebSite","@id":site+"/#website",name,alternateName:"One Platform Careers",url:site+"/",publisher:{"@id":org["@id"]}};
   const page={"@type":path==="/guides"?"CollectionPage":"WebPage","@id":url+"#webpage",url,name:title,
     description,inLanguage:"en",isPartOf:{"@id":website["@id"]}};
@@ -84,9 +88,10 @@ export function searchHead(path,env,indexable){
       itemListElement:guideIndex.map(({path,heading},i)=>({"@type":"ListItem",position:i+1,name:heading,url:site+path}))});
   }
   if(guide){
-    const {heading}=guideIndex.find(item=>item.path===path);
+    const {heading,modified,sources}=guideIndex.find(item=>item.path===path);
     page.mainEntity={"@id":url+"#article"};
     graph.push({"@type":"Article",...page.mainEntity,headline:heading,url,description,inLanguage:"en",
+      dateModified:modified,citation:sources?.map(({url})=>url),
       image:[site+"/media/one-platform-guides.jpg"],mainEntityOfPage:{"@id":page["@id"]},author:{"@id":org["@id"]},publisher:{"@id":org["@id"]}});
   }
   const ld=JSON.stringify({"@context":"https://schema.org","@graph":graph}).replaceAll("<","\\u003c");

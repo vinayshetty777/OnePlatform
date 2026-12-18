@@ -56,6 +56,21 @@ mark{color:inherit;background:#e3e3da;border-radius:3px;padding:0 2px}
 .letter{font:1.1rem/1.6 Georgia,serif}
 .letter figcaption{font-family:Inter,Arial,sans-serif}
 .next{display:flex;flex-flow:row wrap;gap:18px;align-items:center;margin-top:30px;font-size:.92rem}
+.reviewed{margin-top:16px;font-size:.86rem;color:var(--muted)}
+.worksheet{margin-block:20px;padding:clamp(16px,3vw,26px);border:1px solid var(--rule);border-radius:18px;background:var(--paper)}
+.worksheet label{display:flex;align-items:baseline;gap:12px;padding:13px 0;cursor:pointer;line-height:1.55}
+.worksheet label+label{border-top:1px solid var(--rule)}
+.worksheet input{flex:none;align-self:start;margin:4px 0 0;width:20px;height:20px;accent-color:var(--ink)}
+.worksheet button{display:block;cursor:pointer;background:none;border:0;text-decoration:underline;text-underline-offset:.2em;color:inherit;font:inherit;font-size:.92rem;padding:10px 0}
+@media print{
+  .top,.bottom,.crumbs,.contents,.next,.more,.check-invite,.skip,.worksheet button{display:none}
+  .grid,.wrap{display:block;width:auto}
+  .hero{padding-block:0 12pt} h1{font-size:26pt} h2{font-size:17pt} article,.lead{font-size:11pt}
+  article section+section{padding-top:12pt;margin-top:12pt}
+  h2,h3,dt{break-after:avoid}
+  figure,.worksheet label{break-inside:avoid}
+  article section.print-sheet{break-before:page;border:0;padding:0;margin:0}
+}
 .check-invite{margin-top:22px;display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
 .check-invite small{font-size:.875rem;color:var(--muted)}
 .phrases{margin-top:22px;border:1px solid var(--rule);border-radius:18px;background:var(--paper)}
@@ -101,15 +116,23 @@ const logo = `<svg class="op-symbol" xmlns="http://www.w3.org/2000/svg" width="3
 const articles = [
   {
     path: "/guides/ats-resume",
-    title: "How to read an ATS résumé score | One Platform",
-    description: "See what a résumé match score measures, how to check PDF readability and which missing keywords to act on, with a worked QA example.",
+    title: "What Is an ATS Score? Is 70 Good? | One Platform",
+    description: "Learn what a 70% resume match means. Check a PDF’s reading order, review missing keywords and use a printable checklist before you apply.",
+    modified: "2026-12-18",
     topic: "ATS checks",
-    heading: "How to read an ATS résumé score",
+    heading: "What is an ATS score and is 70 a good result?",
     teaser: "See why a good rewrite can leave your score unchanged and how to spot a file that hides your best work.",
-    lead: "An applicant tracking system (ATS) helps an employer manage applications. One Platform’s score estimates how well your résumé matches the text of one job posting. A score of 80% does not mean you have an 80% chance of getting an interview.",
+    lead: "An ATS score estimates how closely a résumé matches a job description. A 70% match on One Platform can be a useful starting point. Employers use different screening criteria, so there’s no universal pass mark or interview probability attached to that number.",
     primary: ["/tools/ats-checker", "Check my résumé"],
     secondary: ["/enhance-cv", "Open Enhance CV"],
     sections: [
+      ["meaning", "What should I do with a score of 70%?", `
+        <p>Start with the employer’s essential requirements. An applicant tracking system (ATS) helps an employer organise applications. A résumé checker can compare words and structure, but it can’t see the employer’s screening questions.</p>
+        <figure><figcaption>Two applicants with the same score</figcaption><dl>
+          <dt>The evidence is there, but hard to find</dt><dd>A vacancy requires SQL. Alex mentions “monthly reporting” and used SQL for the reports. Writing “Queried sales records in SQL to prepare monthly reports for store managers” gives a reviewer something specific to assess.</dd>
+          <dt>A required qualification is missing</dt><dd>The posting requires a licence. Robin has completed a course but hasn’t obtained the licence. Keep the course under Education and check with the employer whether a trainee can apply. A higher keyword score would leave the licence requirement unresolved.</dd>
+        </dl></figure>
+        <p><a href="#worksheet">Use the printable five-point checklist</a> to decide which changes will help a reader.</p>`],
       ["readability", "Check the file first", `
         <p>Open the exact PDF you plan to send. Try to select your name, the dates of your last role and a phrase from the middle of a bullet. Paste them into a plain text editor. Then copy the whole page and read it from top to bottom.</p>
         <ul>
@@ -143,15 +166,27 @@ const articles = [
         <p>The revision names the kind of testing and the tool used. Leave Selenium out. A missing term can be an actual difference between the role and your experience.</p>`],
       ["recheck", "Compare the same posting", `
         <p>In the editor’s <strong>ATS &amp; Review</strong> tab, compare the measured score with your target. Open <strong>Where keywords appear</strong> to check which phrases the editor found. Keep the same posting and page settings while you compare versions.</p>
-        <p>Changing “Ran regression tests” to “Performed regression tests” can leave the match unchanged because the same skill was already counted. Spend the next edit on a missing detail that helps a reviewer understand your work. If the résumé is clear and accurate, you can stop below your target.</p>`]
+        <p>Changing “Ran regression tests” to “Performed regression tests” can leave the match unchanged because the same skill was already counted. Spend the next edit on a missing detail that helps a reviewer understand your work. If the résumé is clear and accurate, you can stop below your target.</p>`],
+      ["worksheet","Résumé checklist for one job posting",`
+        <p>Use a fresh checklist for each role. Tick the boxes here or print this page and take it to a careers appointment. Your ticks stay in this browser.</p>
+        <form class="worksheet" autocomplete="off" aria-label="Résumé review checklist">
+          <label><input type="checkbox"><span><strong>Essential requirements.</strong> I can point to evidence for each essential skill I claim, or I know which requirement I need to clarify.</span></label>
+          <label><input type="checkbox"><span><strong>Keywords.</strong> I used the employer’s name for each tool I actually used and checked the spelling of qualifications.</span></label>
+          <label><input type="checkbox"><span><strong>Evidence.</strong> My first relevant bullet identifies what I did, who used it and what changed. I can explain every number.</span></label>
+          <label><input type="checkbox"><span><strong>Reading order.</strong> I copied text from the exported file. Employers, dates and job titles stayed together.</span></label>
+          <label><input type="checkbox"><span><strong>Final file.</strong> I opened the version I will send, checked the links and followed the employer’s instructions for format and naming.</span></label>
+          <button type="reset">Clear checklist</button>
+        </form>
+        <p>Choose your next step with the <a href="/guides/tailor-resume">résumé tailoring example</a> or the <a href="/guides#regions">country guides</a>.</p>`]
     ]
   },
   {
     path: "/guides/tailor-resume",
-    title: "How to tailor a résumé to a job description | One Platform",
+    title: "Tailor Your Resume to a Job Description | One Platform",
+    modified: "2026-12-18",
     description: "Turn a job posting into a short list of résumé edits. See a before-and-after example and decide which skills belong in Experience, Projects or Skills.",
     topic: "Résumé writing",
-    heading: "How to tailor a résumé to a job description",
+    heading: "How to tailor your résumé to a job description",
     teaser: "Turn a long job description into a handful of edits you can explain in an interview.",
     lead: "Pick the two or three responsibilities that matter most in the posting. For each, find one example of work you actually did. Rewrite those lines first and move the strongest example close to the top of the relevant role.",
     primary: ["/enhance-cv", "Tailor my résumé"],
@@ -163,7 +198,8 @@ const articles = [
           <dt>The task</dt><dd>Can you name a recurring report you built or maintained? Look for an example in Experience.</dd>
           <dt>The tool</dt><dd>Which dashboard software did you use? A Tableau course project belongs in Projects if your paid role used Excel.</dd>
           <dt>The audience</dt><dd>Who used the report, and what decision did it support? Include this detail in the bullet about the report.</dd>
-        </dl>`],
+        </dl>
+        <p>For a quick comparison, <a href="/ats-checker">check your résumé against the posting for free</a>. Use the <a href="/guides/ats-resume#worksheet">five-point checklist</a> to review the gaps before editing.</p>`],
       ["bullet", "Rewrite one bullet in context", `
         <p>Suppose you updated an existing Excel dashboard each month and flagged accounts that needed a follow-up call. Keep the distinction between maintaining the dashboard and building it.</p>
         <figure>
@@ -433,10 +469,10 @@ const englishJobs={
 const topics = articles.slice(0, 3);
 const markets = [englishJobs,...articles.slice(3)];
 const groups=[topics,practice,regionalGuides,markets];
-export const guideIndex=groups.flat().map(({path,heading})=>({path,heading}));
+export const guideIndex=groups.flat().map(({path,heading,sources,modified})=>({path,heading,sources,modified}));
 const directory = {
   title: "Resume, job search and interview guides | One Platform",
-  description: "Find jobs in Europe, the US and India. See resume examples for career changes and freshers, check your ATS score and practise interview answers."
+  description: "Compare CV and resume examples for Europe, the UK, the US, Australia and India. Check your ATS score, tailor an application and practise interviews."
 };
 
 export function page({title, description}, content, atsLink="/tools/ats-checker") {
@@ -477,7 +513,8 @@ function guidePage(item) {
   return page(item, `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/guides">Guides</a><span aria-hidden="true">/</span><span aria-current="page">${item.topic}</span></nav>
     <header class="hero"><h1>${item.heading}</h1><p class="lead">${item.lead}</p>
-      ${item.invite?`<div class="check-invite"><a class="pill" href="#${item.sections[0][0]}">${item.invite} ↓</a><a href="${item.primary[0]}">${item.primary[1]}</a><small>First check free · No sign-up needed</small></div>`:""}
+      ${item.modified?`<p class="reviewed">Updated <time datetime="${item.modified}">${new Date(item.modified).toLocaleDateString("en-GB",{dateStyle:"long",timeZone:"UTC"})}</time> · One Platform</p>`:""}
+      ${item.invite?`<div class="check-invite"><a class="pill" href="#${item.sections[0][0]}">${item.invite} ↓</a><a href="${item.primary[0]}">${item.primary[1]}</a><small>Unlimited free ATS checks · No sign-up needed</small></div>`:""}
     </header>
     <div class="grid">
       <nav class="contents" aria-label="On this page">
@@ -485,7 +522,8 @@ function guidePage(item) {
         <ol>${item.sections.map(([id, title])=>`<li><a href="#${id}">${title}</a></li>`).join("")}</ol>
       </nav>
       <article aria-label="${item.topic}">
-        ${item.sections.map(([id, title, body])=>`<section id="${id}"><h2>${title}</h2>${body}</section>`).join("")}
+        ${item.sections.map(([id, title, body])=>`<section id="${id}"${body.includes('class="worksheet"')?' class="print-sheet"':""}><h2>${title}</h2>${body}</section>`).join("")}
+        ${item.sources?.length?`<section id="sources"><h2>Local career resources</h2><ul>${item.sources.map(({title,url})=>`<li><a href="${url}">${title}</a></li>`).join("")}</ul></section>`:""}
         <div class="next"><a class="pill" href="${item.primary[0]}">${item.primary[1]} <span aria-hidden="true">↗</span></a>
           <a href="${item.secondary[0]}">${item.secondary[1]}</a></div>
       </article>
@@ -501,7 +539,7 @@ export const guides = {
     </header>
     <section aria-label="Application guides">${cards(topics)}</section>
     <section class="more"><h2>From your first résumé to the interview</h2>${cards(practice)}</section>
-    <section class="more" id="regions"><h2>Applying in Europe, the US or India?</h2>${cards(regionalGuides)}</section>
+    <section class="more" id="regions"><h2>Applying in Europe, the UK, the US, Australia or India?</h2>${cards(regionalGuides)}</section>
     <section class="more"><h2>Local CV and résumé advice</h2>${cards(markets)}</section>
   `),
   ...Object.fromEntries(groups.flat().map(item => [item.path, guidePage(item)]))

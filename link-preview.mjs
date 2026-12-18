@@ -55,6 +55,11 @@ export function withLinkPreviews(app) {
       const clean=path.toLowerCase().replace(/\/+$/,"") || "/";
       const asset=path.startsWith("/cv-assets/") || Object.hasOwn(previewImages,path);
       const publicRoute=listing(clean) || asset || ["/robots.txt","/sitemap.xml"].includes(path);
+      // Only public paths on this host may upgrade here. Private redirects and API
+      // restrictions below continue to apply even when a visitor uses HTTP.
+      if (publicRoute && url.protocol === "http:" && ["GET","HEAD"].includes(request.method)) {
+        return Response.redirect(site + path + url.search, 301);
+      }
       if(!publicRoute){
         const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer"};
         // Never forward API bodies, credentials or arbitrary unknown paths.

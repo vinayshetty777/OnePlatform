@@ -5,13 +5,13 @@ function examples(rows) {
   ).join("")+'</div>';
 }
 
-function campaign({slug, title, description, region, heading, teaser, lead, invite, secondary, sections, cv="resume"}) {
+function campaign({slug, title, description, region, heading, teaser, lead, invite, secondary, sources, sections, cv="resume"}) {
   return {
     path:"/guides/"+slug, title:title+" | One Platform", description,
-    topic:region, heading, teaser, lead, invite, secondary,
+    topic:region, heading, teaser, lead, invite, secondary, sources, modified:"2026-12-18",
     primary:["/ats-checker","Check my "+cv+" free"],
-    sections:[...sections,["check","Compare your "+cv+" with the posting",
-      '<p>Choose one real opening. Upload your '+cv+' and paste the full job description or fetch a public job link. Run unlimited free checks with or without an account. Register for a free tailored preview. The score estimates how closely the documents match. It cannot predict an interview.</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
+    sections:[...sections,["check","Compare your "+cv+" with the job description",
+      '<p>Upload your '+cv+' and paste the full job description or enter a public job link. Run a free ATS check without an account. The score estimates how closely the texts match. It cannot predict an interview.</p><p>Already have an account? <a href="/login?next=%2Fats-checker">Sign in to ATS Check</a>.</p>']]
   };
 }
 
@@ -22,17 +22,22 @@ export const regionalGuides=[
     description:"Search in English and the local language across Europe. Try city and job title combinations, check team languages and clarify where remote staff can work.",
     heading:"How to find English-speaking jobs across Europe",
     teaser:"Try local job titles, check which language clients use and ask what a remote location means for you.",
-    lead:"To find English-speaking jobs in Europe, search the same city twice using the English and local job titles. Compare the language required for daily tasks, then confirm where you can work. In Madrid, try Data Analyst and Analista de datos.",
+    lead:"Search the same city twice, once in English and once with the local job title. Then check three details in each advert. Which language does the team use, which one do customers speak and where can you work?",
     invite:"Explore regional searches",
     secondary:["/guides/english-speaking-jobs-germany","Student jobs in Germany"],
+    sources:[
+      {title:"EURES guidance on searching for jobs in different languages",url:"https://eures.europa.eu/eures-services/help-and-support_en"},
+      {title:"Europass guide to assessing your language skills",url:"https://europass.europa.eu/en/how-self-assess-your-language-skills"}
+    ],
     sections:[
       ["regions","Try a second search for the same work",`
-        <p>Start with your preferred country and all cities in <a href="/jobs">AI Job Search</a>. Run the English title first. Then try the wording of a local posting or a task you know well. These are sample searches, not live vacancies.</p>
+        <p>On EURES, the European employment portal, a vacancy’s title and description can stay in the original language even when the filters are in English. A search for “data analyst” can miss a role listed as <span lang="es">“analista de datos”</span>.</p>
+        <p>Try these example searches on a job board or in <a href="/jobs">AI Job Search</a>. Keep the location and date range fixed so you can see which new matches the second title brings up.</p>
         ${examples([
-          ["UK and Ireland","London or Dublin · Graduate analyst","Compare “graduate analyst” with “junior reporting analyst”. Read the start date and any graduation requirements before treating them as interchangeable."],
+          ["UK and Ireland","London or Dublin · Graduate analyst",'Compare “graduate analyst” with “junior reporting analyst”. Check the start date and any graduation requirements. For the London role, use the <a href="/guides/uk-cv">UK CV example</a> to match the essential criteria.'],
           ["Western Europe","Paris, Brussels or Luxembourg · Data analyst","Try “data analyst” and <span lang='fr'>“analyste de données”</span>. For Amsterdam or Antwerp, add <span lang='nl'>“data-analist”</span>. In multilingual teams, check the language of client reports."],
           ["Central Europe","Vienna, Berlin or Zürich · Software tester","Search for “software tester” and <span lang='de'>“Softwaretester”</span>. In Switzerland, take the language of the local office into account. For Warsaw try <span lang='pl'>“tester oprogramowania”</span>."],
-          ["Nordics and Baltics","Stockholm, Copenhagen or Helsinki · Data analyst","Compare “data analyst” with <span lang='sv'>“dataanalytiker”</span> in Stockholm or <span lang='fi'>“data-analyytikko”</span> in Helsinki. For Oslo, Reykjavík, Tallinn, Riga or Vilnius, try a separate search for a core task such as SQL reporting."],
+          ["Nordics and Baltics","Stockholm, Helsinki or Tallinn · Data analyst","Compare “data analyst” with <span lang='sv'>“dataanalytiker”</span> in Stockholm or <span lang='fi'>“data-analyytikko”</span> in Helsinki. In Tallinn, try a separate search for a core task such as SQL reporting."],
           ["Southern Europe","Madrid, Lisbon or Milan · Data analyst","Try <span lang='es'>“analista de datos”</span> in Spain, <span lang='pt'>“analista de dados”</span> in Portugal and <span lang='it'>“analista dati”</span> in Italy. Check whether meetings, training and support calls use the same language."],
           ["Eastern and south-eastern Europe","Prague, Bucharest, Zagreb or Athens · QA engineer","Compare “QA engineer” with “software tester”. For a search in another city, find a local listing that describes the same work and try its title. Check whether the opening involves software testing or manufacturing quality control."]
         ])}`],
@@ -42,24 +47,67 @@ export const regionalGuides=[
       ["worksheet","Can I apply if the job ad is in another language?",`
         <p>Check the stated requirements first. An advert written in Spanish can describe an English-speaking team. A role advertised in English can still require Spanish for customer calls.</p>
         <figure><figcaption>Two fictional Madrid listings</figcaption><dl>
-        <dt>Data Analyst · English reporting, Spanish client calls required</dt><dd>Can you conduct the calls in Spanish? If the advert is unclear, ask the team before applying.</dd>
-        <dt>Analista de datos · English reporting, Spanish helpful</dt><dd>Check the other requirements. If you meet them, show an example of a report you wrote in English.</dd></dl></figure>
-        <p>For each opening, copy four details into your notes. Record the required languages, who uses each one, the permitted work location and one example from your CV. Use those notes to <a href="/guides/tailor-resume">tailor your CV to the posting</a>.</p>`],
+        <dt>Data Analyst · English reports and weekly client calls in Spanish required</dt><dd>The calls are part of the role. Could you explain a disputed figure and answer follow-up questions in Spanish?</dd>
+        <dt lang="es">Analista de datos · Informes en inglés. Se valorará el conocimiento de español.</dt><dd>The reports are in English. Spanish is an advantage. Check the rest of the advert for any required level and the language requested for your application.</dd></dl></figure>
+        <p>If the application language is unclear, ask “Would you like my CV in English or Spanish?” When translating, keep the original employer and qualification names. The <a href="/guides/germany-cv">German CV example</a> shows how to translate a task without changing its scope.</p>`],
       ["cv","Show how you used a language at work",`
         <p>Keep your official job title. If the posting asks for English reporting, give a concrete example you can explain in an interview.</p>
         <figure><figcaption>Example · Reporting analyst</figcaption><dl><dt>First draft</dt><dd>Worked in an international environment.</dd><dt>More specific</dt><dd>Wrote the weekly sales report in English and presented regional trends to colleagues in Madrid and Dublin.</dd></dl></figure>
-        <p>Use your actual working languages and responsibilities. For a country outside these examples, repeat the same two searches and check the original posting for the employer’s instructions.</p>`]
+        <p>If the advert asks for a Common European Framework of Reference for Languages (CEFR) level, Europass lets you assess skills separately. You might write “Spanish · B2 reading, B1 spoken interaction (self-assessed)”. If the employer asks for a certificate, check which test they accept and list only qualifications you hold.</p>`]
+    ]
+  }),
+  campaign({
+    slug:"uk-cv", region:"United Kingdom", cv:"CV",
+    title:"UK CV format and personal statement example",
+    description:"Match a UK CV to the essential criteria in a job advert. See a worked example, a separate personal statement and checks for an anonymised CV.",
+    heading:"How to write a UK CV and a personal statement",
+    teaser:"See what belongs on a CV, what to put in a separate statement and when to leave your name off the file.",
+    lead:"For a UK job, use your CV to show where and when you gained the experience in the advert. If the application also asks for a personal statement, pick a specific occasion when you used that experience and explain what happened.",
+    invite:"See the CV example",
+    secondary:["/guides/tailor-resume","Tailor a CV to a job advert"],
+    sources:[
+      {title:"National Careers Service guide to writing a CV",url:"https://nationalcareers.service.gov.uk/careers-advice/cv-sections"},
+      {title:"Home Office guidance on anonymised CVs",url:"https://careers.homeoffice.gov.uk/transcript/how-to-apply-how-to-write-a-cv-transcript/"},
+      {title:"Home Office guidance on Civil Service personal statements",url:"https://careers.homeoffice.gov.uk/transcript/how-to-apply-personal-statements-transcript/"}
+    ],
+    sections:[
+      ["format","What goes on a UK CV?",`
+        <p>For a standard CV, start with your name, phone number and email. Add a short profile, work history and qualifications. Put your most recent role first. If you’re applying for a graduate scheme that specifies a degree, you can move Education above Work history.</p>
+        <figure><figcaption>CV excerpt · Applying for a programme assistant role in Leeds</figcaption><dl>
+        <dt>Profile</dt><dd>Community centre receptionist with experience organising evening classes, managing room bookings and answering enquiries from tutors.</dd>
+        <dt>Work history</dt><dd>Receptionist · Hill Street Community Centre · Leeds · Sept 2023 – May 2025</dd>
+        <dt>Example bullet</dt><dd>Checked the weekly timetable against room bookings and agreed changes with tutors before sending joining instructions to learners.</dd>
+        </dl></figure>
+        <p>Leave out your date of birth, marital status and nationality. The National Careers Service also recommends keeping referees’ contact details off your CV. Supply them separately if the employer asks.</p>`],
+      ["criteria","How do I match the person specification?",`
+        <p>Read the essential criteria first. In this example the employer needs someone who can organise events and communicate changes. A booking system appears under desirable skills. Use the questions below to check your own evidence.</p>
+        ${examples([
+          ["Essential · Organisation","What did you check before confirming a class?","If you compared room capacities with enrolment numbers, say so. That tells the reader how you decided whether a booking would work."],
+          ["Essential · Communication","Who needed to hear about a change?","Name the people you contacted and what they needed to know. A tutor might need the new room capacity, while a learner needs directions."],
+          ["Desirable · Booking software","Did you use the system in the advert?","If you kept the timetable in Excel, name Excel. Describe the checks you made so the reader can judge how the experience transfers."]
+        ])}`],
+      ["worksheet","Can I reuse the CV example in my personal statement?",`
+        <p>Yes. Use the same event and explain the decision you made. A reader should be able to understand the incident from the statement alone.</p>
+        <figure><figcaption>Personal statement excerpt · Managing competing bookings</figcaption>
+        <p>Two tutors had booked the same room for Thursday evening. I checked the registers and saw that the smaller class would fit in the computer suite. I rang the tutor to check the layout would work, changed the booking and emailed learners a map. Both classes started on time.</p></figure>
+        <p>Check the word limit and any criteria you still need to cover. If the vacancy requests a <a href="/guides/cover-letter">covering letter</a>, follow that brief and explain why you want the role.</p>`],
+      ["anonymous","What if the employer asks for an anonymised CV?",`
+        <p>Keep a separate copy for that application. The Home Office, for example, asks applicants to remove personal details from the CV and their name from the filename. Check the header, footer and links as well as the first page. Use a neutral filename such as <strong>Programme-Assistant-CV.pdf</strong> if the advert accepts PDFs.</p>`]
     ]
   }),
   campaign({
     slug:"career-change-resume-us", region:"United States",
     title:"How to write a US career change resume",
-    description:"Move from retail to operations with an example US career change resume bullet. Learn how to keep your real title and show the skills a job posting asks for.",
+    description:"See a US career change resume summary and three retail-to-operations bullets. Show transferable skills and keep your job titles and dates accurate.",
     heading:"How to write a career change resume for a US job",
-    teaser:"Show how a retail shift prepared you for an operations job, even if your title has never included the word analyst.",
+    teaser:"Turn your Friday stock check into a resume bullet for an inventory coordinator job and work out how much experience to claim.",
     lead:"For a US career change resume, keep your official title, name the target role in your summary and show a task the two roles share. A retail shift lead applying for operations work can start with the spreadsheet they checked every Friday.",
     invite:"See three examples",
     secondary:["/guides/us-resume","US resume formatting"],
+    sources:[
+      {title:"UC Davis Career Center on choosing a resume or CV",url:"https://careercenter.ucdavis.edu/resumes-and-materials/resumes/resume-vs-cv"},
+      {title:"Wharton’s guide to writing a career change resume",url:"https://executiveeducation.wharton.upenn.edu/thought-leadership/wharton-online-insights/how-to-write-a-career-change-resume/"}
+    ],
     sections:[
       ["examples","Which part of your old job fits the new one?",`
         <p>Imagine the job lists inventory reconciliation, exception reporting and staff training. Open a requirement to see how a shift lead could describe relevant experience. Use only tasks you actually performed.</p>
@@ -73,12 +121,50 @@ export const regionalGuides=[
         <figure><figcaption>Practice exercise · Inventory reconciliation</figcaption><dl><dt>What you know</dt><dd>You compared shelf counts with a spreadsheet and reported differences. Your manager approved corrections.</dd>
         <dt>Which claim can you defend?</dt><dd>“Flagged inventory discrepancies for manager review” describes your work. “Owned inventory corrections” assigns you the manager’s decision.</dd></dl></figure>
         <p>Repeat this exercise for the next requirement. Use the <a href="/guides/ats-resume">ATS score guide</a> to interpret any remaining gaps.</p>`],
-      ["title","Keep the title your employer gave you",`
-        <p>Put the role you want in a short summary. Keep your actual title and dates in Experience. This lets a reader see both your direction and the work you’ve already done.</p>
-        <figure><figcaption>Example · Retail to operations</figcaption><dl><dt>Summary</dt><dd>Retail shift lead moving into operations, with experience in inventory reconciliation and weekly Excel reporting.</dd><dt>Experience</dt><dd>Shift Lead · North Street Market · Chicago, IL</dd></dl></figure>`],
+      ["title","Which resume format works for a career change?",`
+        <p>For a US operations job, start with a resume. A longer academic CV makes sense when the employer asks for a record of research, publications or teaching. If you’re switching fields, try a combination resume. Lead with relevant skills, then show where and when you used them.</p>
+        <figure><figcaption>Sample resume excerpt · Retail to operations</figcaption><dl>
+        <dt>Summary</dt><dd>Retail shift lead seeking an inventory coordinator role after two years reconciling stock and preparing weekly Excel reports.</dd>
+        <dt>Experience</dt><dd>Shift Lead · North Street Market · Chicago, IL · Jun 2023 – May 2025</dd>
+        <dt>First bullet</dt><dd>Matched shelf counts to the receiving log each Friday and sent the store manager a list of items to recount before Monday’s order.</dd></dl></figure>
+        <p>Check that the dates support the summary. If you began reconciling stock in June 2024, the job still lasted two years, but the inventory work lasted one. Change the summary to “one year of inventory reconciliation”.</p>`],
       ["search","Look for the same task under different titles",`
         <p>Try “inventory coordinator”, “operations associate” and “inventory analyst” in <a href="/jobs">AI Job Search</a>. Read the first three responsibilities of each opening. If an analyst job requires SQL you haven’t used, prioritize the roles that match your Excel work.</p>
         <p>Before applying, ask yourself what you compared, how you spotted a problem and who used your findings. If you can explain those steps, you already have the outline of an <a href="/guides/star-interview-answers">interview answer</a>.</p>`]
+    ]
+  }),
+  campaign({
+    slug:"australia-resume", region:"Australia",
+    title:"Australian resume and selection criteria",
+    description:"Write an Australian resume and respond to selection criteria. Compare a resume bullet with a worked example for an Australian Public Service role.",
+    heading:"How to write an Australian resume and address selection criteria",
+    teaser:"Turn an example from a community repair service into a resume bullet and a response for an Australian Public Service job.",
+    lead:"In Australia, a resume and a CV often mean the same document. If the job ad also asks you to address selection criteria, give a specific example of how you used each skill. Check whether the employer wants separate answers or a single pitch.",
+    invite:"Read the example job ad",
+    secondary:["/guides/star-interview-answers","Practise a STAR answer"],
+    sources:[
+      {title:"University of Sydney advice on resumes and referees",url:"https://www.sydney.edu.au/careers/students/applying-for-jobs/how-to-write-a-resume.html"},
+      {title:"Australian Public Service Commission guide to applications, selection criteria and pitches",url:"https://www.apsc.gov.au/working-aps/joining-aps/cracking-code/3-applying-aps-job-cracking-code"}
+    ],
+    sections:[
+      ["instructions","What does the job ad ask you to send?",`
+        <p>Open the information pack before drafting. For an Australian Public Service (APS) job, the agency may ask for a resume, a written response and referee details. Record the limit for each document separately.</p>
+        <figure><figcaption>Fictional APS vacancy · Service support officer · Canberra, ACT</figcaption>
+        <p>Upload a resume of up to two pages. In 150 words or fewer, describe a time you explained a change to a customer. Enter two referees in the application form.</p></figure>
+        <p>Here the two-page limit applies to the resume alone. The 150 words belong in the response field. The next vacancy could have different limits.</p>`],
+      ["resume","What belongs in the resume?",`
+        <p>Start with your contact details. List relevant roles with the most recent first, including dates, the organisation and your position. A volunteer role can show how you handle enquiries. Label it clearly and add relevant qualifications or training in their own section.</p>
+        <figure><figcaption>Resume excerpt · Community experience</figcaption>
+        <p><strong>Volunteer bookings assistant · Westside Repair Café · Canberra, ACT · Feb 2024 – Nov 2025</strong></p>
+        <p>Organised Saturday repair bookings, confirmed time slots with volunteers and contacted residents when a repairer was unavailable.</p></figure>`],
+      ["worksheet","How do I answer a selection criterion?",`
+        <p>Choose one occasion that answers the question. Use the STAR method to describe the situation, your task, the action you took and the result. A short answer can cover all four in a single paragraph.</p>
+        <figure><figcaption>Sample response · Explaining a change to a customer</figcaption>
+        <p>On Friday afternoon our bicycle repairer cancelled. I was responsible for Saturday’s bookings. One resident had arranged to borrow a trailer to bring in two bikes. I rang her before she collected it, explained why we had to move the booking and checked when the trailer would next be available. I confirmed a new slot with the repairer and sent her the details by text. She made one trip and had both bikes repaired.</p></figure>
+        <p>The trailer explains why the timing mattered. If you’re editing down to a word limit, keep the detail that explains your decision and cut repeated background.</p>`],
+      ["pitch","What changes for a pitch or referee request?",`
+        <p>If the agency asks for one pitch, follow its prompts. For a service role, you could open with why the service matters to you, use the booking incident to show how you communicate and add a second example if the role also calls for record keeping.</p>
+        <p>Ask referees for permission before sharing their details. For the volunteer role, a coordinator who saw you manage bookings could describe that work. Send them the position description and check their preferred phone number.</p>`]
     ]
   }),
   campaign({
@@ -90,6 +176,9 @@ export const regionalGuides=[
     lead:"For an off-campus fresher resume in India, name the project, explain your own contribution and show how you checked the result. Choose the example closest to the advertised role. Here is how three classmates can describe the same placement portal.",
     invite:"Choose a job role",
     secondary:["/guides/india-resume","Resume tips for India"],
+    sources:[
+      {title:"AKIT Tanakpur Placement Cell on building a first resume",url:"https://placement.ittanakpur.ac.in/%F0%9F%8E%93-how-to-build-your-resume/"}
+    ],
     sections:[
       ["roles","One placement portal, three possible job applications",`
         <p>Suppose your team built a portal where students could register and apply to companies. Pick a role to see which contribution you could explain in an interview.</p>

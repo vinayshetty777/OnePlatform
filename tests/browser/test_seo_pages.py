@@ -37,13 +37,24 @@ with worker() as (base, _), sync_playwright() as pw:
                 failures.append((path, width, "overflow", overflow))
         if path == "/":
             links = page.locator("nav[aria-label='Regional application guides'] a")
-            assert links.all_text_contents() == ["Europe", "USA", "India"]
+            assert links.all_text_contents() == ["Europe", "UK", "USA", "Australia", "India"]
             assert all(link.get_attribute("href") in paths for link in links.all())
             assert page.locator("#faq details").count() >= 3
             assert page.locator("#templates a").first.is_visible()
             assert page.locator(".first-cover img").is_visible()
             assert page.locator(".first-cover img, .static-templates img").evaluate_all(
                 "images=>images.length===4 && images.every(img=>img.alt.includes('résumé template'))")
+        if path == "/guides/ats-resume":
+            checks = page.locator("#worksheet input[type=checkbox]")
+            assert checks.count() == 5
+            checks.first.check()
+            assert checks.first.is_checked()
+            page.locator("#worksheet button[type=reset]").click()
+            assert not checks.first.is_checked()
+            page.emulate_media(media="print")
+            assert page.locator("#worksheet").is_visible()
+            assert not page.locator(".top").is_visible()
+            page.emulate_media(media="screen")
         if page.locator(".check-invite").count():
             page.locator(".check-invite .pill").click()
             assert urlparse(page.url).fragment == page.locator("article section").first.get_attribute("id")
