@@ -1,4 +1,4 @@
-import {guides,guideIndex} from "./search-guides.mjs";
+import {guideCatalog} from "./search-guides.mjs";
 
 // Use one public origin. Never derive canonical URLs from visitor headers,
 // request parameters, account data or authenticated editor titles.
@@ -21,12 +21,14 @@ const publicPages = new Map([
     "Paste a job link or description to compare your CV with a role. See missing keywords and formatting issues. Unlimited free checks with or without signup."]],
   ["/tools/interview-prep", ["Interview Prep and STAR Answer Practice | One Platform",
     "Prepare for a job interview using your resume and the job description. Practise role-specific questions and build STAR answers from your own experience."]],
-  ...Object.entries(guides).map(([path,g])=>[path,[g.title,g.description]])
 ]);
-export const publicPaths=Object.freeze([...publicPages.keys()]);
-// Editorial revision dates only. Avoid changing these on each rebuild or crawl.
-const revision = new Map(guideIndex.filter(g=>g.modified).map(g=>[g.path,g.modified]));
-export const listing = path=>publicPages.get(path);
+export const pathsFor=catalog=>[...publicPages.keys(),...Object.keys(catalog.pages)];
+export const publicPaths=Object.freeze(pathsFor(guideCatalog()));
+export function listing(path){
+  if(path!=="/guides" && !path.startsWith("/guides/"))return publicPages.get(path);
+  const page=guideCatalog().pages[path];
+  return page && [page.title,page.description];
+}
 export function publicHost(url,env){
   return production.has(url.origin) && !(env.STRIPE_MODE==="live" && env.PUBLIC_LAUNCH!=="open");
 }
@@ -47,11 +49,13 @@ export function discovery(request,url,env){
   if(!live)headers["X-Robots-Tag"]="noindex";
   // Let search crawlers read noindex on sign-in and private HTML. API data
   // is separately access-controlled. Search crawlers share the same rules.
+  const catalog=guideCatalog();
+  const revision=new Map(catalog.index.filter(g=>g.modified).map(g=>[g.path,g.modified]));
   const body=robots ? (live
     ? "User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: "+site+"/sitemap.xml\n"
     : "User-agent: *\nDisallow: /\n")
     : '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
-      publicPaths.map(path=>"  <url><loc>"+site+path+"</loc>"+
+      pathsFor(catalog).map(path=>"  <url><loc>"+site+path+"</loc>"+
         (revision.has(path)?"<lastmod>"+revision.get(path)+"</lastmod>":"")+"</url>").join("\n")+"\n</urlset>\n";
   return new Response(request.method==="HEAD"?null:body,{headers});
 }
@@ -61,6 +65,7 @@ export const escape=value=>value.replaceAll("&","&amp;").replaceAll('"',"&quot;"
 const label=title=>title.replace(/\s*[|·–—-]\s*One Platform(?: Careers)?$/i,"");
 export function searchHead(path,env,indexable){
   const [title,description]=listing(path);
+  const guideIndex=path.startsWith("/guides")?guideCatalog().index:[];
   const url=site+path;
   const guide=path.startsWith("/guides/");
   const org={"@type":"Organization","@id":site+"/#organization",name,url:site+"/",logo:site+"/media/one-platform-icon-180.png",

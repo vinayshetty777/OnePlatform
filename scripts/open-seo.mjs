@@ -4,12 +4,14 @@ import {createHash} from "node:crypto";
 import {mkdir,writeFile} from "node:fs/promises";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {site,escape,publicPaths} from "../search-visibility.mjs";
+import {focusQueries} from "../weekly-examples.mjs";
 import {audit} from "./seo-audit.mjs";
 import {analyzeHtml,runPageReporters,findDuplicates,getIssueDescriptor} from "./vendor/open-seo/audit.mjs";
 
 // Editorial starting queries for OpenSEO's Saved Keywords import. No search
 // volume, positions or competitive estimates are inferred from the crawl.
 const queries=new Map([
+  ...focusQueries,
   ["/","AI job application tools"],
   ["/tools/ats-checker","free ATS resume checker"],
   ["/jobs","AI job search by resume"],

@@ -191,7 +191,7 @@ await writeFile(new URL("dist/server/certificate-images.mjs",root),cvAssets["cer
 await writeFile(new URL("dist/server/cover-contract.mjs",root),await readFile(new URL("cover-contract.mjs",root)));
 await writeFile(new URL("dist/server/privacy-mail.mjs",root),await readFile(new URL("privacy-mail.mjs",root)));
 await writeFile(new URL("dist/server/service-mail.mjs",root),await readFile(new URL("service-mail.mjs",root)));
-for(const module of ["cv-entry-groups.mjs","search-guides.mjs","regional-guides.mjs","search-visibility.mjs","public-explainers.mjs","service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
+for(const module of ["cv-entry-groups.mjs","search-guides.mjs","regional-guides.mjs","weekly-examples.mjs","search-visibility.mjs","public-explainers.mjs","service-ops.mjs","legal-pages.mjs","document-language.mjs","billing-archive.mjs","ai-models.mjs","ai-drafting.mjs","cv-job-search.mjs"])await writeFile(new URL("dist/server/"+module,root),await readFile(new URL(module,root)));
 await writeFile(new URL("dist/server/prepaid.mjs",root),await readFile(new URL("prepaid.mjs",root)));
 await writeFile(new URL("dist/server/referrals.mjs",root),await readFile(new URL("referrals.mjs",root)));
 await writeFile(new URL("dist/server/razorpay.mjs",root),await readFile(new URL("razorpay.mjs",root)));

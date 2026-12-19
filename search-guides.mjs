@@ -1,5 +1,6 @@
 // Public, server-rendered guidance. All content is editorial and independent of account data.
 import { regionalGuides } from "./regional-guides.mjs";
+import { editions, guidesFor } from "./weekly-examples.mjs";
 const styles = `
 @font-face{font-family:Inter;src:url('/cv-assets/inter.woff2') format('woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:Instrument;src:url('/cv-assets/instrument.woff2') format('woff2');font-style:italic;font-weight:400;font-display:swap}
@@ -471,7 +472,8 @@ const englishJobs={
 const topics = articles.slice(0, 3);
 const markets = [englishJobs,...articles.slice(3)];
 const groups=[topics,practice,regionalGuides,markets];
-export const guideIndex=groups.flat().map(({path,heading,sources,modified})=>({path,heading,sources,modified}));
+const indexOfGuides=items=>items.map(({path,heading,sources,modified})=>({path,heading,sources,modified}));
+const baseIndex=indexOfGuides(groups.flat());
 const directory = {
   title: "Resume, job search and interview guides | One Platform",
   description: "Compare CV and resume examples for Europe, the UK, the US, Australia and India. Check your ATS score, tailor an application and practise interviews."
@@ -510,8 +512,7 @@ function cards(items) {
   </a>`).join("")}</div>`;
 }
 
-function guidePage(item) {
-  const others = groups.find(group=>group.includes(item));
+function guidePage(item, others = groups.find(group=>group.includes(item))) {
   return page(item, `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/guides">Guides</a><span aria-hidden="true">/</span><span aria-current="page">${item.topic}</span></nav>
     <header class="hero"><h1>${item.heading}</h1><p class="lead">${item.lead}</p>
@@ -534,8 +535,8 @@ function guidePage(item) {
   `);
 }
 
-export const guides = {
-  "/guides": page(directory, `
+function directoryPage(examples) {
+  return page(directory, `
     <header class="hero"><p class="kicker">One Platform guides</p><h1>Write a stronger <em>job application.</em></h1>
       <p class="lead">Start with a job posting and a recent example of your work. See how to check your résumé, explain your contribution and write a letter that gives a hiring manager something specific to ask about.</p>
     </header>
@@ -543,6 +544,26 @@ export const guides = {
     <section class="more"><h2>From your first résumé to the interview</h2>${cards(practice)}</section>
     <section class="more" id="regions"><h2>Applying in Europe, the UK, the US, Australia or India?</h2>${cards(regionalGuides)}</section>
     <section class="more"><h2>Local CV and résumé advice</h2>${cards(markets)}</section>
-  `),
-  ...Object.fromEntries(groups.flat().map(item => [item.path, guidePage(item)]))
-};
+    ${examples.length ? `<section class="more" id="worked-examples"><h2>Worked examples by region</h2>${cards(examples)}</section>` : ""}
+  `);
+}
+
+// Only the server clock determines publication. No preview query or visitor timezone.
+const releases=[...new Set(editions.map(item=>item.date))].sort();
+const calendar=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",hourCycle:"h23"});
+export function releaseAt(now) {
+  const local=calendar.format(now);
+  return releases.findLast(date=>local>=date+" 09") || "";
+}
+const permanent=Object.fromEntries(groups.flat().map(item=>[item.path,guidePage(item)]));
+let last;
+export function guideCatalog(now=Date.now()) {
+  const slot=releaseAt(now);
+  if (last?.slot===slot) return last;
+  const examples=slot?guidesFor(slot):[];
+  const pages={...permanent,"/guides":directoryPage(examples)};
+  for (const item of examples) pages[item.path]=guidePage(item,examples);
+  return last={slot,pages,index:baseIndex.concat(indexOfGuides(examples))};
+}
+// Static snapshots for CLI consumers. Long-lived Workers use guideCatalog per request.
+export const {pages:guides,index:guideIndex}=guideCatalog();

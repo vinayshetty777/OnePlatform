@@ -3,7 +3,7 @@ import {sourceField,sourceName,signupQuery,tagSignupLinks,recordSignup,firstChec
 import {additionalConnectors,remoteEligible,xmlJobs} from "./job-source-connectors.mjs";
 import {documentLanguage,languageName,languageAttributes} from "./document-language.mjs";
 import {detectLanguage,styleGuidance} from "./global-language.mjs";
-import {guides} from "./search-guides.mjs";
+import {guideCatalog} from "./search-guides.mjs";
 import {explainers} from "./public-explainers.mjs";
 import {reserveCall,UsageLimitError,alertOperator,alertSlowBuild,flushAlerts,pruneServiceHistory,mailEvent} from "./service-ops.mjs";
 import {completeDraft,defaultDraftModel,draftingProvider,buildModelStats,checkModelHealth} from "./ai-drafting.mjs";
@@ -4436,7 +4436,7 @@ export default {
       return Response.redirect(url.href, 301);
     }
     if (req.method === "GET" && (path === "/guides" || path.startsWith("/guides/") || path.startsWith("/tools/"))) {
-      const pages=path.startsWith("/tools/") ? explainers : guides;
+      const pages=path.startsWith("/tools/") ? explainers : guideCatalog().pages;
       if(Object.hasOwn(pages,path))return publicDocument(pages[path].html);
       return html('<!doctype html><html lang="en"><title>Page not found | One Platform</title><h1>Page not found</h1><a href="/guides">Browse guides</a></html>',404);
     }
