@@ -1,6 +1,6 @@
 import {launchCountry,pauseMessageFor,markets,offersForMarket,purchaseMarket,paymentsPaused} from "./prepaid.mjs";
 import {countryNames} from "./countries.mjs";
-import {priceCard,pricingNote} from "./pricing-card.mjs";
+import {priceCard,pricingNote,formatMarketMoney,passTerm} from "./pricing-card.mjs";
 import {cvUpload} from "./cv-upload.mjs";
 import {POSTING_LIMIT} from "./posting-context.mjs";
 import {required as referralTarget} from "./referrals.mjs";
@@ -86,11 +86,17 @@ export function pricingReferral(signedIn=false){
   </aside>`;
 }
 
-export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,scope,paidScope,euroSchedule}={}){
+function marketOffers(country,{indiaPaused,scope,paidScope,euroSchedule}){
   const policy={LAUNCH_COUNTRIES:scope,PAID_COUNTRIES:paidScope,INDIA_PAYMENTS_PAUSED:indiaPaused?"1":"0"};
   const market=country?purchaseMarket(country,policy):"INTL";
   const paused=paymentsPaused(policy,market);
   const listing=paused?[]:offersForMarket(market,euroSchedule);
+  return {market,paused,listing};
+}
+
+export function renderPricing(country,options={}){
+  const {signedIn=false,locale,design,scope}=options;
+  const {market,paused,listing}=marketOffers(country,options);
   const name=countryNames[country] || markets.INTL.name;
   const selector=signedIn
     ? `<p>Pricing for <strong>${name}</strong></p>`
@@ -113,11 +119,20 @@ export function renderPricing(country,{signedIn=false,locale,design,indiaPaused,
 export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,scope,paidScope,euroSchedule}){
   const tool=tools[path];
   const freePreview=path==="/enhance-cv" && signedIn;
+  // Use the same country, prepaid term and total as the plan cards below.
+  const entry=freePreview && country && marketOffers(country,{indiaPaused,scope,paidScope,euroSchedule})
+    .listing.sort((a,b)=>a.amount-b.amount)[0];
+  const downloadOffer=entry?`<div class="preview-pass">
+    <div><strong>Download as PDF or Word</strong>
+      <span>Pro from ${formatMarketMoney(entry.market,entry.currency,entry.amount,locale)} for ${passTerm(entry)}${entry.market==="US"?" plus applicable sales tax":""}. Pay once, no automatic renewal.</span>
+    </div>
+    <a id="preview-upgrade" href="/plans">View Pro passes →</a>
+  </div>`:'<div class="preview-pass"><span>Downloads require Pro. New purchases are unavailable for your billing country. You can still review your preview here.</span></div>';
   const preview=freePreview?`<section class="free-preview-form"><h1>Preview one tailored résumé</h1>
     <aside id="preview-limit" hidden>
       <strong>You’ve used your one free résumé preview.</strong>
       <span>You can still review it and change the template.</span>
-      <a href="/plans">Upgrade to Pro to build another résumé</a>
+      ${entry?'<a href="/plans">Upgrade to Pro to build another résumé</a>':""}
     </aside>
     <form id="preview-build" hidden>
       <fieldset><legend>1. Upload CV</legend>${cvUpload("preview-file",{required:true})}
@@ -148,7 +163,7 @@ export function renderOverview(path,{country,signedIn,locale,design,indiaPaused,
         <select id="preview-zoom" aria-label="Preview zoom"><option value="100">Fit width</option>
           <option value="125">125%</option><option value="150">150%</option>
           <option value="200">200%</option><option value="250">250%</option></select>
-        <a hidden id="preview-upgrade" href="/plans">Unlock PDF download with Pro</a>
+        ${downloadOffer}
       </div>
       <div id="preview-viewport" tabindex="0" role="region" aria-label="PDF page"></div>
     </article></section>

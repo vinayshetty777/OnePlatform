@@ -23,12 +23,13 @@ a{color:#175443}#offers article.selected{outline:2px solid #277758;outline-offse
 <p id="invoice" hidden></p>
 <p id="return-links" hidden><a href="/home">Open your workspace</a> <a id="retry-payment" href="/plans" hidden>Return to plans</a></p>
 <section id="pricing" hidden><h1>One Platform Pro</h1><p>Choose how long you want access to job search, résumé tools, cover letters and interview prep. Pay once for the full term. Access ends automatically.</p><p id="savings-copy" hidden></p>
-__PRICING_REFERRAL__
+<p id="preview-benefit" hidden><strong>Your tailored résumé is saved.</strong> Any Pro pass lets you download it without the watermark and tailor new versions for other jobs.</p>
 <p><strong id="market"></strong></p>
 <p id="promo-info" hidden><strong>Have a promo code?</strong> Choose a pass, then select <strong>Add promotion code</strong> at checkout. Enter your code and select <strong>Apply</strong> to see your new total before paying.</p>
 <p id="upi-info" hidden><strong>Pay by UPI or card.</strong> On your phone, approve the payment in PhonePe or another UPI app. On desktop, scan the QR code with your UPI app.</p>
 <p id="international-methods" hidden>Checkout shows the payment methods available for your device and country, including eligible wallets and local payment methods. To use a Wise debit card, choose card payment.</p>
 <div id="offers" class="guide-prices"></div><a href="/ats-checker">Open ATS checker</a>
+__PRICING_REFERRAL__
 <footer class="pricing-footnote"><span id="tax-copy"></span> <a href="/terms?lang=en">Prepaid terms and withdrawal rights</a> · <a href="/impressum">Impressum</a></footer>
 </section></main>
 <script type="module">
@@ -77,6 +78,11 @@ async function load(){
      link.append(title);
      document.querySelector(".next-steps").prepend(link);
    }
+   if(data.hasPreview){
+     const saved=document.querySelector('.next-steps a[href="/enhance-cv"]');
+     saved.querySelector("strong").textContent="Open my saved résumé";
+     saved.querySelector("span").textContent="Review your preview and download a watermark-free PDF.";
+   }
    document.querySelector("#welcome").hidden=false;
    document.title="Welcome to Pro · One Platform";
    document.querySelector("#welcome-title").focus();
@@ -106,6 +112,7 @@ async function load(){
  }
  if(new URLSearchParams(location.search).has("cancelled"))status.textContent="Checkout was cancelled. You can choose a plan again.";
  document.querySelector("#pricing").hidden=false;
+ document.querySelector("#preview-benefit").hidden=!data.hasPreview || data.active || !data.offers.some(plan=>plan.available);
  document.querySelector("#tax-copy").textContent=data.market==="US"?"Prices shown are plus applicable sales tax.":"Displayed prices include any applicable tax.";
  const note=document.querySelector("#savings-copy");
  note.textContent=pricingNote(data.offers);

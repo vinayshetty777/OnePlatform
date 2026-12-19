@@ -205,9 +205,8 @@ async function show(preview,existing=false){
     view.oncontextmenu=event=>event.preventDefault();
     await paint(1);
     activePdf=task;
-    status.textContent=limit.hidden?"Saved to your account. Pro unlocks the watermark-free PDF and Word files.":"";
+    status.textContent=limit.hidden?"Saved to your account. Check the preview below and switch templates for free.":"";
     result.hidden=false;
-    byId("preview-upgrade").hidden=false;
     // A saved preview, a template change or a retry must not repeat the offer.
     if(limit.hidden && !result.querySelector(".resume-referral")){
       document.querySelector(".op-header")?.accountReady?.then(account=>{

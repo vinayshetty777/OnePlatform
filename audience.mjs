@@ -107,7 +107,15 @@
       button.onclick=()=>choose(answer);
       panel.append(button);
     }
-    document.body.append(panel);
+    // Keep controls reachable even if the visitor leaves the choice undecided.
+    const anchor=path==="/ats-checker"?document.getElementById("check-form"):
+      ["/login","/register"].includes(path)?document.querySelector("main .card form"):
+      path==="/plans"?document.getElementById("pricing"):
+      path==="/enhance-cv"?document.querySelector(".free-preview-layout"):null;
+    if(anchor){
+      Object.assign(panel.style,{position:"static",width:"100%",margin:"14px 0",maxHeight:"none",boxShadow:"none"});
+      anchor.before(panel);
+    }else document.body.append(panel);
   }
   const settings=document.getElementById("op-analytics-settings");
   function status(){

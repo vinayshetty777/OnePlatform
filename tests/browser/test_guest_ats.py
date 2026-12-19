@@ -8,6 +8,17 @@ from contextlib import closing
 def layout(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
 
+def preview_action(page, selector):
+    action=page.locator(selector)
+    expect(action).to_have_count(1)
+    expect(action).to_be_in_viewport(ratio=1)
+    assert action.evaluate("""link=>{
+        const rect=link.getBoundingClientRect();
+        const score=document.querySelector('#overall').getBoundingClientRect();
+        const report=document.querySelector('#report').getBoundingClientRect();
+        return rect.top >= score.bottom && rect.bottom <= report.top && rect.height >= 44;
+    }""")
+
 def check_signup(browser, width):
     with worker(hosted_confirmation=True, capture_mail=True) as (base, db):
         ctx = browser.new_context(viewport={"width":width,"height":844},is_mobile=width<600,has_touch=width<600)
@@ -28,6 +39,7 @@ def check_signup(browser, width):
         page.locator("#run").click()
         expect(page.locator("#message")).not_to_have_text("")
         expect(page.locator("#run")).to_be_enabled()
+        expect(page.locator("#score-card")).to_be_hidden()
         page.locator("#file").set_input_files({"name":"Example.txt","mimeType":"text/plain","buffer":CV.encode()})
         page.locator("#link-mode").click()
         link="https://careers.example.org/jobs/analytics"
@@ -62,6 +74,10 @@ def check_signup(browser, width):
         score=page.locator("#overall").inner_text()
         details=page.locator("#report").inner_text()
         assert "Missing job keywords" in details and "What to review" in details
+        preview_action(page,"#guest-signup")
+        expect(page.locator("#member-next")).to_be_hidden()
+        expect(page.locator("#guest-retention")).to_contain_text("same browser within an hour")
+        expect(page.locator("#guest-note")).to_contain_text("this job")
         assert not posts, posts
         assert "Jane Doe" not in page.evaluate("JSON.stringify(localStorage)")
         layout(page)
@@ -96,6 +112,7 @@ def check_signup(browser, width):
         page.locator("#password").fill("Browser test password!")
         page.get_by_role("button",name="Register",exact=True).click()
         expect(page.get_by_role("heading",name="Check your email")).to_be_visible()
+        expect(page.locator("body")).to_contain_text("return to this browser")
         assert any(c["name"].endswith("-ats-return") and c["httpOnly"] for c in ctx.cookies())
         check=ctx.new_page()
         check.goto((db.parents[2]/"hosted-confirmation.txt").read_text(encoding="utf-8"))
@@ -109,6 +126,8 @@ def check_signup(browser, width):
         expect(check.locator("#overall")).to_have_text(score)
         assert check.locator("#report").inner_text()==details
         expect(check.locator("#jd")).to_have_value(JOB)
+        preview_action(check,"#open-preview")
+        expect(check.locator("#guest-next")).to_be_hidden()
         assert not check.evaluate("Object.keys(localStorage).some(k=>k.startsWith('ats:transfer:'))")
         assert not any(c["name"].endswith("-ats-return") for c in ctx.cookies())
         layout(check)
@@ -175,6 +194,7 @@ def check_local_code(browser):
         expect(page.locator("#results")).to_be_visible(timeout=20000)
         score=page.locator("#overall").inner_text()
         expect(page.locator("#report")).to_contain_text("Add a job description")
+        expect(page.locator("#guest-note")).to_contain_text("Add a job posting")
         page.locator("#guest-signup").click()
         page.locator("#email").fill("ats-local@example.invalid")
         page.locator("#display-name").fill("ATS Guest")
@@ -188,6 +208,8 @@ def check_local_code(browser):
         page.wait_for_url(base+"/ats-checker")
         expect(page.locator("#overall")).to_have_text(score)
         expect(page.locator("#balance")).to_have_text("Unlimited free ATS checks")
+        preview_action(page,"#open-preview")
+        expect(page.locator("#open-preview")).to_contain_text("Add job posting")
         page.locator("#open-preview").click()
         expect(page.locator("#preview-build [data-cv-name]")).to_contain_text("Example.pdf")
         expect(page.locator("#preview-job")).to_have_value("")

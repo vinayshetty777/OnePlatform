@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright, expect
 import base64, json, sqlite3
 from contextlib import closing
 
-with worker() as (base, db), sync_playwright() as pw:
+with worker(india_upi=True) as (base, db), sync_playwright() as pw:
     browser = pw.chromium.launch(channel="msedge")
     context = browser.new_context(viewport={"width":390,"height":844})
     sign_in(context,base,db,"preview-customer")
@@ -26,6 +26,10 @@ with worker() as (base, db), sync_playwright() as pw:
     }""")
     expect(page.locator("#free-result a[download],#download-pdf,#download-docx,iframe.preview-measure,object,embed")).to_have_count(0)
     expect(page.locator("#preview-upgrade")).to_have_attribute("href","/plans")
+    expect(page.locator(".preview-pass")).to_contain_text("PDF or Word")
+    expect(page.locator(".preview-pass")).to_contain_text("for 1 week")
+    expect(page.locator(".preview-pass")).to_contain_text("no automatic renewal")
+    assert page.locator("#preview-upgrade").evaluate("a=>a.getBoundingClientRect().right<=innerWidth")
     assert page.evaluate("async()=> (await fetch('/api/studio/resume-preview')).status")==402
     assert "document" not in page.evaluate("async()=> (await fetch('/api/resume-preview')).json()")
     page.screenshot(path=OUT / "free-pdf-mobile.jpg")
@@ -43,9 +47,15 @@ with worker() as (base, db), sync_playwright() as pw:
     page.set_viewport_size({"width":1366,"height":920})
     page.screenshot(path=OUT / "free-pdf-desktop.jpg")
     page.set_viewport_size({"width":390,"height":844})
+    page.locator("#preview-upgrade").click()
+    expect(page.locator("#preview-benefit")).to_be_visible()
+    expect(page.locator("#offers article").first).to_contain_text("1 week")
     order_id=subscribe(db,"preview-customer")
     assert page.evaluate("async()=> (await fetch('/api/studio/resume-preview')).json()")["document"]["personal"]["name"]=="Jane Doe"
-    page.goto(base+"/enhance-cv")
+    page.goto(base+"/plans?order="+order_id)
+    saved=page.get_by_role("link",name="Open my saved résumé")
+    expect(saved).to_have_attribute("href","/enhance-cv")
+    saved.click()
     expect(page.locator("#sheet")).to_contain_text("Jane Doe", ignore_case=True)
     assert page.locator("#sheet").evaluate("el=>el.getBoundingClientRect().width <= innerWidth")
     page.locator("#editor-tab-edit").click()

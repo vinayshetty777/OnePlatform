@@ -137,7 +137,12 @@
 .preview-pages button{width:44px;font:24px/1 Arial}
 .preview-pages button:disabled{color:#aaa;cursor:default;border-color:#eee}
 .preview-tools :is(button:enabled,select):hover,#preview-retry:hover{background:#eee}
-.preview-tools #preview-upgrade:not([hidden]){background:#151515;border-radius:24px;margin-left:auto;line-height:1.5;text-align:center;min-height:44px}
+.preview-pass{display:flex;flex-wrap:wrap;align-items:center;gap:12px;width:100%;border-top:1px solid #ddd;padding-top:12px;line-height:1.45}
+.preview-pass>div{flex:1 1 255px}
+.preview-pass strong,.preview-pass span{display:block}
+.preview-pass strong{font-size:1rem}
+.preview-pass span{color:#454545;margin-top:3px}
+.preview-tools #preview-upgrade:not([hidden]){background:#151515;border-radius:24px;margin-left:auto;line-height:1.5;text-align:center;min-height:44px;box-sizing:border-box}
 .preview-tools #preview-upgrade:hover{background:#393939}
 #preview-viewport{padding:clamp(7px,2vw,28px);overflow:auto;border-radius:0 0 16px 16px;overscroll-behavior-x:contain}
 #preview-viewport canvas{display:block;width:var(--zoom,100%);height:auto;box-shadow:0 3px 12px #0001;user-select:none;-webkit-touch-callout:none}

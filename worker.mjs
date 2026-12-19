@@ -4685,7 +4685,14 @@ export default {
         const offers=pauseMessage || (active && !(url.searchParams.has("extend") && until>Date.now()))?[]:Prepaid.offersForMarket(market,Prepaid.euroSchedule(env)).map(o=>({...o,available}));
         const indiaCheckout=Prepaid.indiaCheckout(env,market,url.origin);
         const upiAvailable=available && !id && offers.length>0 && !indiaCheckout && await Prepaid.indiaUpiAvailable(env,market);
-        return json({offers,pauseMessage,receipt,paymentStatus,market,countryName:countryNames[account.country],upiAvailable,indiaCheckout,active,until});
+        // Only a presence flag is needed to continue from preview to download.
+        // A missing preview must never block a receipt or a checkout.
+        let hasPreview=false;
+        if((!active && offers.length) || (id && receipt && active)){
+          try{hasPreview=!!await env.DB.prepare("SELECT 1 FROM resume_previews WHERE account_key=?").bind(key).first();}
+          catch{ /* Keep the ordinary plans and receipt links available. */ }
+        }
+        return json({offers,pauseMessage,receipt,paymentStatus,market,countryName:countryNames[account.country],upiAvailable,indiaCheckout,active,until,hasPreview});
       }
       if(req.method==="GET" && path==="/api/profile/invoices"){
         const history=await env.DB.prepare("SELECT id,paid,COALESCE(charged_amount,amount) AS amount,currency,invoice_url FROM prepaid_orders WHERE account_key=? AND payment_mode=? AND invoice_expected=1 AND paid IS NOT NULL ORDER BY paid DESC").bind(await accountKey(user),Prepaid.paymentMode(env)).all();

@@ -232,9 +232,11 @@ function emailPage(req, env, mode, next, message = "", status = 200, fields = ne
   return ready ? attachCookie(page,sessionCookie(FORM_COOKIE,token,1800)) : page;
 }
 
-function checkEmailPage(next) {
+function checkEmailPage(next,fields) {
   const login = "/login" + (next ? "?" + new URLSearchParams({next}) : "");
+  const resumeCheck=next==="/ats-checker" && /^[a-f0-9]{64}$/.test(fields?.get("ats_return")||"");
   return welcome(`<h2>Check your email</h2><p class="detail">Use the confirmation link within ${signupVerificationMinutes} minutes, then log in. If it doesn’t arrive or the link expires, <a href="/resend-confirmation">request a fresh confirmation email</a>.</p>
+    ${resumeCheck?"<p>After confirming your email, return to this browser and log in. Your ATS result stays here for one hour from the time of your check.</p>":""}
     <a class="primary" href="${escapeHtml(login)}">Log in</a>`);
 }
 
@@ -566,7 +568,7 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
     }
     if(!Array.isArray(identity?.identities) && await env.DB.prepare("SELECT 1 FROM account_contacts WHERE user_id LIKE 'email:%' AND email=? COLLATE NOCASE LIMIT 1").bind(email).first())return passwordRequestPage(req,email,true,next);
     if(!identity?.email_confirmed_at && identity?.email?.trim().toLowerCase()===email)await recordInvitation(identity.id);
-    const sent=await withSignupAts(checkEmailPage(next),fields,email,next);
+    const sent=await withSignupAts(checkEmailPage(next,fields),fields,email,next);
     if(signupTools.has(next))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,next,signupVerificationMinutes*60));
     if(readCookie(req,SIGNUP_TOOL))return attachCookie(sent,sessionCookie(SIGNUP_TOOL,"",0));
     return sent;

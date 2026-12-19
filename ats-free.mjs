@@ -7,15 +7,13 @@ import {saveGuest,recoverGuest,forgetGuest} from "/cv-assets/ats-guest.js";
 
 const $=id=>document.getElementById(id);
 const guest=document.body.dataset.guest==="1";
+const guestRetention=$("guest-retention").textContent;
 const account=guest?null:await document.querySelector(".op-header")?.accountReady;
 const savedKey=account?.storageKey && "ats:result:"+account.storageKey;
 let busy=false,ready=false,previewUsed=false,imported="",reading=null,scored=null;
 function update(){
   $("controls").disabled=busy || !ready;
   $("run").disabled=$("controls").disabled;
-  if(guest){
-    $("guest-next").hidden=$("again").hidden=!scored;
-  }
 }
 function node(tag,text){
   const n=document.createElement(tag);n.textContent=text;return n;
@@ -55,22 +53,35 @@ function display(result,restoring=false){
     $("file").required=false;
     showCvUpload($("file"),result.name,"Ready from your previous check");
   }
-  $("results").hidden=false;
+  const hasJob=Boolean(result.job.trim());
+  $("guest-next").hidden=!guest;
   $("member-next").hidden=guest;
-  if(previewUsed){
+  if(guest){
+    $("again").hidden=false;
+    $("guest-note").textContent=hasJob
+      ?"See how your résumé could fit this job. One free preview per account."
+      :"Add a job posting after signup for your one free preview.";
+  }else if(previewUsed){
     $("member-title").textContent="Your free résumé preview is saved";
-    $("member-info").textContent="You can keep checking jobs for free. Pro unlocks new tailored résumés and PDF or Word downloads.";
+    $("member-info").textContent="Reopen your saved résumé or change its template. ATS checks stay unlimited.";
     $("open-preview").textContent="View saved preview →";
     $("open-preview").href="/enhance-cv";
-  }else if(!guest)$("member-title").textContent=result.job?"See your résumé tailored to this job":"Add a job description for your tailored preview";
+  }else{
+    $("member-title").textContent=hasJob?"See your résumé tailored to this job":"Tailor this résumé to a job";
+    $("member-info").textContent=hasJob
+      ?"Review your résumé and posting before using your one free preview."
+      :"Add a job link or description on the next page for your one free preview.";
+    $("open-preview").textContent=hasJob?"Preview my résumé →":"Add job posting →";
+  }
+  $("score-card").hidden=false;
   $("message").textContent=restoring?"Your previous result is ready.":"Score ready.";
   if(!guest && savedKey)try{sessionStorage.setItem(savedKey,JSON.stringify(result));}catch{}
-  $("results").focus();
+  $("results").focus({preventScroll:true});
+  $("score-card").scrollIntoView({block:"start"});
 }
 function changed(){
   scored=null;
-  if(guest)$("guest-next").hidden=true;
-  $("results").hidden=$("member-next").hidden=true;
+  $("score-card").hidden=true;
   $("message").textContent="";
 }
 $("file").onchange=()=>{
@@ -139,7 +150,7 @@ $("check-form").onsubmit=e=>{
     if(guest){
       try{
         await saveGuest(result);
-        $("guest-retention").textContent="Finish signup in this browser within an hour to keep your latest result.";
+        $("guest-retention").textContent=guestRetention;
       }catch{
         $("guest-retention").textContent="Your score is ready. Browser storage is unavailable, so it won’t carry over to signup.";
       }

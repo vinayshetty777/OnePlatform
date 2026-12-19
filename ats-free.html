@@ -7,17 +7,36 @@ textarea,#url{width:100%;min-width:0;border:1px solid #aaa;border-radius:9px;pad
 #scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.tile{padding:14px;border:1px solid #ddd;border-radius:10px}.tile b{display:block}.tile progress{width:100%;height:7px;accent-color:#222}.sheet h2{margin:0;font:normal 30px Georgia,serif}.overall{font:normal 38px Georgia,serif}output{display:block}output:empty{display:none}#message{margin-top:10px}.upgrade{margin:20px 2px}
 @media(max-width:650px){main{padding:14px 12px 45px}.inputs{grid-template-columns:1fr;gap:18px}.hero:after{opacity:.27}#run{width:100%}.actions{gap:8px}#scores{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){main,section,form,label{min-width:0;max-width:100%;overflow-wrap:anywhere}input,select,textarea{min-width:0;max-width:100%;box-sizing:border-box}}
-[hidden]{display:none!important}.report-detail{border-top:1px solid #ddd;padding-top:18px;margin-top:18px}.report-detail h3{margin:0 0 8px;font-size:1.04rem}.report-detail ul{padding-left:20px;margin:6px 0}.report-detail li+li{margin-top:8px}.terms{display:flex;flex-wrap:wrap;gap:7px}.terms span{border:1px solid #ddd;border-radius:20px;padding:4px 12px;font-size:.92rem;max-width:100%;overflow-wrap:anywhere}.next-check{background:#171717;color:white;border-radius:19px;padding:clamp(20px,4vw,36px);margin-top:18px}.next-check h2{margin:0;font:600 clamp(22px,3vw,30px)/1.2 Inter,Arial,sans-serif;letter-spacing:-.03em}.next-check p{margin:10px 0 16px;color:#ddd}.next-check a{color:white}.next-check .cta{display:inline-flex;align-items:center;justify-content:center;min-height:48px;color:#151515;background:#fff;border-radius:32px;text-decoration:none;padding:10px 20px;font-weight:650;margin:0 14px 6px 0}.next-check .cta:hover{background:#ddd}.next-check small{display:block;color:#ccc;margin-top:10px}.next-check button{background:none;color:inherit;border:0;text-decoration:underline;cursor:pointer;font:inherit;padding:5px 0}.overall{font-variant-numeric:tabular-nums}#results:focus{outline:none}#guest-info{font-size:.92rem;margin:14px 0 0}
+[hidden]{display:none!important}.report-detail{border-top:1px solid #ddd;padding-top:18px;margin-top:18px}.report-detail h3{margin:0 0 8px;font-size:1.04rem}.report-detail ul{padding-left:20px;margin:6px 0}.report-detail li+li{margin-top:8px}.terms{display:flex;flex-wrap:wrap;gap:7px}.terms span{border:1px solid #ddd;border-radius:20px;padding:4px 12px;font-size:.92rem;max-width:100%;overflow-wrap:anywhere}
+#results{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+#results:focus{outline:none}
+#results h2{font:600 clamp(18px,3vw,24px)/1.2 Inter,Arial,sans-serif;letter-spacing:-.03em}
+#results p{margin:0;white-space:nowrap;color:#555}
+.overall{font-variant-numeric:tabular-nums;color:#171717}
+.next-check{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 18px;background:#f5f5f5;border-radius:14px;margin-top:12px;padding:16px}
+.next-check h3{margin:0;font-size:1.04rem;line-height:1.25}
+.next-check p{margin:4px 0 0;color:#444;font-size:.92rem}
+.preview-actions{display:flex;align-items:center;flex-wrap:wrap;gap:0 14px}
+.next-check a{display:inline-flex;align-items:center;min-height:44px;font-size:.94rem}
+.next-check .cta{justify-content:center;text-align:center;color:#fff;background:#171717;border-radius:30px;text-decoration:none;padding:10px 16px}
+.next-check .cta:hover{background:#333}
+.next-check small{grid-column:1/-1;color:#555}
+.next-check button{background:none;color:inherit;border:0;text-decoration:underline;cursor:pointer;font:inherit;padding:5px 0}
+#guest-info,#score-card .hint{font-size:.92rem;margin:14px 0 0}
+@media(max-width:720px){.next-check{grid-template-columns:1fr;padding:12px}.next-check .cta{flex:1;padding-inline:10px}.next-check small{line-height:1.4}}
 </style><script type="module" src="/cv-assets/posting-history.js"></script>
 </head><body class="ats-page">__PLATFORM_MENU__<main><header class="hero op-tool-banner"><canvas class="op-art" data-scene="scanner" aria-hidden="true"></canvas><h1>Check your <em>résumé.</em></h1><p>Get one ATS score for your résumé. Add a job posting to include title and keyword matching.</p></header>
 <form class="sheet" id="check-form"><p id="guest-info" class="hint" hidden>Your résumé and pasted job description are checked on this device. If you use a job link, we send the URL to our server to fetch the posting. <a href="/privacy?lang=en">Privacy</a></p><fieldset id="controls"><div class="inputs"><fieldset><legend>Your résumé</legend>__CV_UPLOAD_file__</fieldset>
 <fieldset><legend>Job posting <small class="hint">(optional)</small></legend><div class="mode"><button id="paste" type="button" aria-pressed="true">Paste description</button><button id="link-mode" type="button" aria-pressed="false">Use a job link</button></div><div id="link-box" hidden><label for="url">Job posting URL</label><input id="url" type="text" inputmode="url" autocomplete="off" maxlength="3000" spellcheck="false" placeholder="https://…" disabled><button type="button" class="read" id="read">Fetch description</button></div><label for="jd" id="jd-label" hidden>Review the imported description</label><textarea data-posting-history autocomplete="off" id="jd" aria-label="Job description" maxlength="__POSTING_LIMIT__" rows="4" placeholder="Paste the role and requirements here…"></textarea></fieldset></div>
 <div class="actions"><button id="run" type="submit">Check my ATS score <span aria-hidden="true">→</span></button><p id="balance">Unlimited free ATS checks</p></div></fieldset><output id="message" role="status"></output></form>
-<section class="sheet" id="results" tabindex="-1" hidden><h2>Your free ATS score</h2><p>Overall résumé score <strong class="overall" id="overall"></strong> / 100</p><p class="hint">This estimate covers formatting, readability and job fit. Employers configure their own screening criteria.</p><p class="hint" id="au-ats-note" hidden>For PageUp and JobAdder, review the profile fields after uploading your file.</p><div id="report" class="report-detail"></div></section>
+<section class="sheet" id="score-card" hidden>
+<div id="results" tabindex="-1"><h2>Your free ATS score</h2><p><strong class="overall" id="overall"></strong> / 100</p></div>
 <section class="next-check" id="guest-next" hidden>
-<h2>Preview a tailored résumé for free</h2>
-<p id="guest-note">Create a free account for one tailored résumé preview. ATS checks stay unlimited. Downloads require Pro.</p>
-<a class="cta" id="guest-signup" href="/register?next=%2Fats-checker">Create free account →</a><a href="/login?next=%2Fats-checker">Log in</a>
-<small><span id="guest-retention">Finish signup in this browser within an hour to keep your latest result.</span> <button type="button" id="forget-result">Clear this result</button></small></section>
-<section class="next-check" id="member-next" hidden><h2 id="member-title">See your résumé tailored to this job</h2><p id="member-info">One preview is included. Review your CV and job description before building. Downloads require Pro.</p><a id="open-preview" class="cta" href="/enhance-cv?from=ats">Preview my résumé →</a></section>
+<div><h3>Preview a tailored résumé for free</h3><p id="guest-note">One preview per account. Keep checking your score without signing up.</p></div>
+<div class="preview-actions"><a class="cta" id="guest-signup" href="/register?next=%2Fats-checker">Create free account →</a><a href="/login?next=%2Fats-checker">Log in</a></div>
+<small><span id="guest-retention">After verifying your email, log in here in the same browser within an hour of your check to keep this result.</span> <button type="button" id="forget-result">Clear this result</button></small></section>
+<section class="next-check" id="member-next" hidden>
+<div><h3 id="member-title">See your résumé tailored to this job</h3><p id="member-info">Review your résumé and posting before using your one free preview.</p></div>
+<a id="open-preview" class="cta" href="/enhance-cv?from=ats">Preview my résumé →</a></section>
+<p class="hint">This estimate covers formatting, readability and job fit. Employers configure their own screening criteria.</p><p class="hint" id="au-ats-note" hidden>For PageUp and JobAdder, review the profile fields after uploading your file.</p><div id="report" class="report-detail"></div></section>
 <p class="upgrade"><a href="/plans">View Pro plans</a></p></main><script type="module" src="/cv-assets/ats-free.js"></script></body></html>

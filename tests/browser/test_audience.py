@@ -108,6 +108,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", fixture], cwd=PROJEC
     assert choice.get_by_role("link", name="Datenschutzeinstellungen").get_attribute("href") == app+"/privacy?lang=de#analytics"
     assert choice.evaluate("el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth")
     assert choice.get_by_role("button", name="Alle akzeptieren").is_visible()
+    mobile.goto(app+"/ats-checker")
+    mobile.locator("#file").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":CV.encode()})
+    mobile.locator("#run").click(timeout=15000)
+    mobile.locator("#guest-signup").click(trial=True,timeout=15000)
+    assert choice.is_visible() and len(tags)==count and not mobile.frame(url=frame)
     choice.get_by_role("button", name="Nur notwendige").click()
     assert len(tags)==count and not mobile.frame(url=frame)
     german.close()
