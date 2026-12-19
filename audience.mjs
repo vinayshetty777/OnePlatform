@@ -84,23 +84,25 @@
   function promptChoice(){
     if(panel)return;
     panel=document.createElement("aside");
-    panel.setAttribute("aria-label",de?"Optionale Analyse":"Optional analytics");
+    const heading=de?"Cookie-Einstellungen":"Cookie preferences";
+    panel.setAttribute("aria-label",heading);
+    panel.lang=de?"de":"en";
     panel.style.cssText="position:fixed;inset:auto 12px 12px auto;width:min(410px,calc(100vw - 24px));max-height:60vh;overflow:auto;box-sizing:border-box;z-index:2147483646;background:white;color:#182824;padding:16px;border:1px solid #adbfba;border-radius:16px;box-shadow:0 6px 26px #162b2530;font:14px/1.45 system-ui;text-align:left";
     const title=document.createElement("strong");
-    title.textContent=de?"Optionale Analyse":"Optional analytics";
+    title.textContent=heading;
     const copy=document.createElement("p");
     copy.style.cssText="margin:6px 0 12px;color:inherit;font:inherit";
-    copy.textContent=de?"Mit Ihrer Zustimmung messen wir mit Google Analytics und Cookies Besuche, Herkunft, ATS-Prüfungen und Registrierungen. Alle Funktionen bleiben auch ohne Zustimmung verfügbar. ":"May we use Google Analytics cookies to understand visits, traffic sources, ATS checks and signups? All features work if you decline. ";
+    copy.textContent=de?"Notwendige Cookies sorgen dafür, dass die Website funktioniert. Mit Ihrer Zustimmung helfen uns optionale Cookies zu verstehen, wie Besucher zu uns finden und welche Funktionen sie nutzen. ":"We use essential cookies to keep the site working. With your permission, optional cookies help us understand how visitors find us and which features they use. ";
     const privacy=document.createElement("a");
     privacy.href="https://app.oneplatformcareers.com/privacy?lang="+(de?"de":"en")+"#analytics";
     privacy.style.cssText="color:inherit;text-decoration:underline";
-    privacy.textContent=de?"Datenschutz und Widerruf":"Privacy and settings";
+    privacy.textContent=de?"Datenschutzeinstellungen":"Privacy settings";
     copy.append(privacy);
     panel.append(title,copy);
-    for(const [answer,label] of [["no",de?"Ablehnen":"Decline"],["yes",de?"Zustimmen":"Accept"]]){
+    for(const [answer,label] of [["no",de?"Nur notwendige":"Essential only"],["yes",de?"Alle akzeptieren":"Accept all"]]){
       const button=document.createElement("button");
       button.type="button";
-      button.style.cssText="display:inline-block;min-height:44px;width:48%;margin:0 1%;padding:8px 0;border-radius:10px;border:1px solid #20544b;color:#13453b;background:#f1faf7;font:600 14px system-ui;cursor:pointer";
+      button.style.cssText="display:inline-block;box-sizing:border-box;min-height:44px;width:48%;margin:0 1%;padding:8px 0;white-space:normal;vertical-align:middle;border-radius:10px;border:1px solid #20544b;color:#13453b;background:#f1faf7;font:600 14px system-ui;cursor:pointer";
       button.textContent=label;
       button.onclick=()=>choose(answer);
       panel.append(button);
