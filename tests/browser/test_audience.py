@@ -43,7 +43,7 @@ def local(route):
 def layer():
     child = page.frame(url=frame)
     assert child, errors
-    child.wait_for_function("window.dataLayer?.length >= 4")
+    child.wait_for_function("window.dataLayer?.length >= 5")
     return child.evaluate("dataLayer.map(item=>Array.from(item))")
 
 
@@ -71,9 +71,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", fixture], cwd=PROJEC
     data = layer()
     assert tags and data[-1] == ["event", "page_view"], data
     assert "private" not in str(data) and "secret" not in str(data)
-    assert data[2][2]["page_location"] == url.split("&email")[0], data
-    assert data[2][2]["page_referrer"] == "https://instagram.com/", data
-    assert data[2][2]["send_page_view"] is False
+    assert [row[0] for row in data] == ["consent","set","js","config","event"]
+    assert data[1][1] == data[3][2]
+    assert data[1][1]["page_location"] == url.split("&email")[0], data
+    assert data[1][1]["page_referrer"] == "https://instagram.com/", data
+    assert data[1][1]["send_page_view"] is False
     context.add_cookies([{"name":"__Host-op_new_signup","value":"1","url":app+"/","secure":True}])
     page.goto(app+"/ats-checker?utm_source=private&job=secret")
     data = layer()
@@ -82,12 +84,12 @@ with subprocess.Popen(["node", "--input-type=module", "-e", fixture], cwd=PROJEC
     page.locator("#file").set_input_files({"name":"private.txt","mimeType":"text/plain","buffer":CV.encode()})
     page.locator("#run").click()
     page.locator("#results").wait_for(state="visible")
-    page.frame(url=frame).wait_for_function("dataLayer.length===6")
+    page.frame(url=frame).wait_for_function("dataLayer.length===7")
     data = layer()
     assert data[-1] == ["event", "free_ats_check"] and "Jane" not in str(data), data
     page.reload()
     page.locator("#results").wait_for(state="visible")
-    assert len(layer()) == 4, layer()
+    assert len(layer()) == 5, layer()
     context.add_cookies([{"name":"_ga","value":"fake","domain":".oneplatformcareers.com","path":"/","secure":True}])
     page.goto(app+"/privacy?lang=en")
     page.locator("#op-analytics-settings").click()

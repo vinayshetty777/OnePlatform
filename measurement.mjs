@@ -8,12 +8,16 @@ const enabled=env=>/^G-[A-Z0-9]{6,15}$/.test(env.GA4_ID||"");
 export function measurementMarkup(url,env,headers,listed){
   if(!enabled(env) || ![site,appOrigin].includes(url.origin))return "";
   const policy=headers.get("Content-Security-Policy")||"";
-  if(!policy.includes("script-src 'self'") || policy.includes("frame-src"))return "";
   const path=url.pathname;
+  // The registration and login forms permit only scripts with a per-response
+  // nonce. Reuse it for our local script, never on a token redemption page.
+  const nonce=["/register","/login"].includes(path) && policy.match(/script-src 'nonce-([a-f0-9]{64})'/)?.[1];
+  if((!nonce && !policy.includes("script-src 'self'")) || policy.includes("frame-src"))return "";
   const known=listed || /^\/(home|login|register|verify-email|confirm-email|plans|jobs|jobs\/prep|ats-checker|applications|profile|support|privacy|impressum|terms|interview-prep|resume-builder|cover-letter|enhance-cv|germany|india|[a-z]{2})$/.test(path);
   if(!known || !/^\/[a-z0-9/-]*$/.test(path))return "";
-  headers.set("Content-Security-Policy",policy+"; frame-src 'self' "+collector);
-  return '<script defer src="/cv-assets/audience.js" data-page="'+path+'"></script>';
+  headers.set("Content-Security-Policy",policy+"; frame-src "+(nonce?"":"'self' ")+collector);
+  const auth=nonce?' nonce="'+nonce+'"':"";
+  return '<script defer'+auth+' src="/cv-assets/audience.js" data-page="'+path+'"></script>';
 }
 
 export function measurementFrame(request,env){
@@ -49,10 +53,14 @@ const collectorClient=String.raw`function collectorClient(id){
       const ref=/^https:\/\/[a-z0-9.-]{1,120}\/$/.test(d.ref)?d.ref:"";
       active=true;
       gtag("consent","default",{analytics_storage:"granted",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"});
-      gtag("js",new Date());
-      gtag("config",id,{send_page_view:false,page_location:loc.href,page_title:"One Platform "+d.path,
+      // The stream's Google container configures its destination on initialization.
+      // Set defaults BEFORE js so the automatic frame view is suppressed too.
+      const settings={send_page_view:false,page_location:loc.href,page_title:"One Platform "+d.path,
         page_referrer:ref,cookie_domain:"oneplatformcareers.com",cookie_flags:"SameSite=Lax;Secure",
-        cookie_expires:15552000,cookie_update:false,allow_google_signals:false,allow_ad_personalization_signals:false});
+        cookie_expires:15552000,cookie_update:false,allow_google_signals:false,allow_ad_personalization_signals:false};
+      gtag("set",settings);
+      gtag("js",new Date());
+      gtag("config",id,settings);
       gtag("event","page_view");
       const tag=document.createElement("script");
       tag.async=true;

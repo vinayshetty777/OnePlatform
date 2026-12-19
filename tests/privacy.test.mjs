@@ -524,6 +524,13 @@ test("hosted confirmation binds one label and the first signed-in ATS completion
   async function submit(path,fields){
     const form=await worker.fetch(new Request(origin+path),env);
     const cookie=form.headers.get("set-cookie").split(";")[0];
+    const markup=await form.text();
+    if(path==="/register"){
+      const policy=form.headers.get("content-security-policy");
+      const nonce=policy.match(/script-src 'nonce-([a-f0-9]{64})'/)[1];
+      assert.ok(markup.includes('nonce="'+nonce+'" src="/cv-assets/audience.js"'));
+      assert.ok(!policy.includes("script-src 'self'"));
+    }else if(path==="/confirm-email")assert.doesNotMatch(markup,/audience\.js/);
     return worker.fetch(new Request(origin+path,{method:"POST",headers:{origin,cookie:cookie+"; __Secure-op_metrics=yes"},
       body:new URLSearchParams({...fields,auth_form:cookie.split("=")[1]})}),env);
   }
