@@ -21,6 +21,8 @@ const queries=new Map([
   ["/tools/interview-prep","AI interview practice"],
   ["/guides","job application guides"],
   ["/guides/ats-resume","is 70 a good ATS score"],
+  ["/guides/ats-score-example","ATS score example with sample resume and job description"],
+  ["/guides/resume-bullet-examples","resume bullet point examples by job title"],
   ["/guides/tailor-resume","how to match resume keywords to a job description"],
   ["/guides/cover-letter","how to write a tailored cover letter"],
   ["/guides/germany-cv","CV format for jobs in Germany"],

@@ -16,7 +16,7 @@ function explainer(path, name, headline, intro, action, next, cta, body) {
 
 export const explainers = {
   "/tools/ats-checker":explainer("/tools/ats-checker","ATS Checker",
-    "Check how your résumé <em>matches a job.</em>",
+    "Free ATS résumé checker <em>with a job description.</em>",
     "Get unlimited free ATS checks without signing up. Compare your résumé with a job link or pasted description to find missing keywords and formatting issues.",
     "Before you apply","/ats-checker","Start a free check",`
     <section><h2>How do I check my CV against a job posting?</h2>
@@ -27,9 +27,11 @@ export const explainers = {
     <section><h2>Do I need an account to see my score?</h2>
       <p>No. Guest checks run in your browser. Only a job link you choose to fetch goes to our server for import. To keep your latest result, register in the same browser within an hour. ATS checks stay free and unlimited after signup. You get one tailored résumé preview per account. PDF and Word downloads require Pro.</p></section>
     <section><h2>What does an ATS score mean?</h2>
+      <p>Try a <a href="/guides/ats-score-example#sample">sample résumé and job description</a> before using your own. See why one edit raised the score from 69 to 79 and another left it unchanged.</p>
       <p>An applicant tracking system (ATS) helps employers manage applications. Our score estimates how closely your résumé matches one posting. It considers the job title, keywords, headings, contact details, layout, length and evidence of achievements. Each employer uses its own screening process.</p>
       <p>Use the score to decide what to review. It can’t predict your chances of an interview.</p></section>
     <section><h2>Which missing keywords should you add?</h2>
+      <p>Start with a task you can explain. Compare <a href="/guides/resume-bullet-examples#analysis">sample bullets for data and research roles</a> or choose another occupation from the guide.</p>
       <p>Suppose a posting asks for SQL and data validation. Your résumé says you checked for duplicate orders with SQL before sending a daily report.</p>
       <figure><figcaption>One way to describe the same work</figcaption><p>Ran daily SQL data validation checks to flag duplicate orders before reporting.</p></figure>
       <p>The keyword describes work you actually did. If the posting also asks for a tool you’ve never used, leave it out.</p></section>

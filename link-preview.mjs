@@ -2,7 +2,7 @@ import {previewImages} from "./preview-images.mjs";
 import {tagSignupLinks} from "./signup-source.mjs";
 import {measurementFrame,measurementMarkup} from "./measurement.mjs";
 
-import {listing,discovery,publicHost,searchHead,escape,site,appOrigin,socialImage} from "./search-visibility.mjs";
+import {listing,discovery,publicHost,publicRoutePath,searchHead,escape,site,appOrigin,socialImage} from "./search-visibility.mjs";
 
 const authTitles = new Map([
   ["/register", "Join One Platform"],
@@ -56,13 +56,15 @@ export function withLinkPreviews(app) {
     const marketing = alias || url.hostname === "oneplatformcareers.com";
     if (marketing) {
       const path=url.pathname;
-      const clean=path.toLowerCase().replace(/\/+$/,"") || "/";
+      const clean=publicRoutePath(path);
       const asset=path.startsWith("/cv-assets/") || Object.hasOwn(previewImages,path);
-      const publicRoute=listing(clean) || asset || ["/robots.txt","/sitemap.xml"].includes(path);
+      const publicRoute=clean || asset;
+      const crawlerFile=clean==="/robots.txt" || clean==="/sitemap.xml";
       // Only public paths on this host may upgrade here. Private redirects and API
       // restrictions below continue to apply even when a visitor uses HTTP.
-      if (publicRoute && (alias || url.protocol === "http:") && ["GET","HEAD"].includes(request.method)) {
-        return Response.redirect(site + (listing(clean) ? clean : path) + url.search, 301);
+      if (publicRoute && ["GET","HEAD"].includes(request.method) &&
+          (alias || url.protocol==="http:" || (clean && clean!==path) || (crawlerFile && url.search))) {
+        return Response.redirect(site + (clean || path) + (crawlerFile?"":url.search),301);
       }
       if(!publicRoute || alias){
         const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer"};
@@ -83,7 +85,7 @@ export function withLinkPreviews(app) {
         request=new Request(request,{headers:safe});
       }
     }
-    const file = discovery(request,url,env);
+    const file = await discovery(request,url,env);
     if (file) return file;
     if (["GET","HEAD"].includes(request.method) && Object.hasOwn(previewImages, url.pathname))
       return imageResponse(request, previewImages[url.pathname]);
@@ -102,6 +104,7 @@ export function withLinkPreviews(app) {
     const catalog = guest && document && listed;
     const campaignOnly = [...url.searchParams.keys()].every(k=>/^(?:utm_\w+|gclid|fbclid|ref)$/i.test(k));
     const indexable = catalog && publicHost(url,env) && campaignOnly;
+    if(indexable)headers.append("Link","<"+site+url.pathname+'>; rel="canonical"');
     if (!indexable) headers.set("X-Robots-Tag","noindex, nofollow");
     if (listed) headers.append("Vary","Cookie, Accept-Language");
     const init = {headers, status:response.status, statusText:response.statusText};

@@ -1,4 +1,5 @@
 import {guideCatalog} from "./search-guides.mjs";
+import {editions} from "./weekly-examples.mjs";
 
 // Use one public origin. Never derive canonical URLs from visitor headers,
 // request parameters, account data or authenticated editor titles.
@@ -17,8 +18,8 @@ const publicPages = new Map([
     "Draft a cover letter from your resume and the job description. Choose the company, language and length, edit each paragraph and export your letter with Pro."]],
   ["/jobs", ["AI Job Search by Resume, Skills and Location | One Platform",
     "Search jobs by title or use your CV to rank matches. Filter by country, region, experience and posting date, then tailor a resume and cover letter for a role."]],
-  ["/tools/ats-checker", ["Free ATS Resume Checker and Job Match Score | One Platform",
-    "Paste a job link or description to compare your CV with a role. See missing keywords and formatting issues. Unlimited free checks with or without signup."]],
+  ["/tools/ats-checker", ["Free ATS Resume Checker Without Signup | One Platform",
+    "Check your resume against a job description or link. See your match score, missing keywords and formatting issues. Unlimited free checks with no signup."]],
   ["/tools/interview-prep", ["Interview Prep and STAR Answer Practice | One Platform",
     "Prepare for a job interview using your resume and the job description. Practise role-specific questions and build STAR answers from your own experience."]],
 ]);
@@ -33,7 +34,39 @@ export function publicHost(url,env){
   return production.has(url.origin) && !(env.STRIPE_MODE==="live" && env.PUBLIC_LAUNCH!=="open");
 }
 
-export function discovery(request,url,env){
+// Resolve only paths in the published catalogue. Never redirect a private path,
+// a protocol-relative address or the name of an unreleased guide here.
+export function publicRoutePath(path){
+  if(path.startsWith("//"))return null;
+  const clean=path.toLowerCase().replace(/\/{2,}/g,"/").replace(/\/$/,"")||"/";
+  return clean==="/robots.txt" || clean==="/sitemap.xml" || listing(clean) ? clean : null;
+}
+
+// Use editorial revisions for public pages, never the build or request time.
+// The referral offer changed the home and tool pricing pages on 18 December.
+const revisions=[
+  ["/","2026-12-18"],["/enhance-cv","2026-12-18"],["/resume-builder","2026-12-18"],
+  ["/cover-letter","2026-12-18"],["/jobs","2026-12-18"],
+  ["/tools/ats-checker","2026-12-19"],["/tools/interview-prep","2026-12-16"]
+];
+// The directory changes when a regional series gains its first card. Later
+// editions update the article only, leaving the directory's teaser unchanged.
+const firstEditions=new Map();
+for(const {market,date} of editions){
+  if(!firstEditions.has(market) || date<firstEditions.get(market))firstEditions.set(market,date);
+}
+function sitemap(catalog){
+  const revision=new Map(revisions);
+  let directory="2026-12-19";
+  for(const date of firstEditions.values())if(date<=catalog.slot && date>directory)directory=date;
+  revision.set("/guides",directory);
+  for(const {path,modified} of catalog.index)if(modified)revision.set(path,modified);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
+    pathsFor(catalog).map(path=>"  <url><loc>"+escape(site+path)+"</loc>"+
+      (revision.has(path)?"<lastmod>"+revision.get(path)+"</lastmod>":"")+"</url>").join("\n")+"\n</urlset>\n";
+}
+
+export async function discovery(request,url,env){
   if(!["/robots.txt","/sitemap.xml"].includes(url.pathname) || !["GET","HEAD"].includes(request.method))return null;
   const live=publicHost(url,env);
   const robots=url.pathname==="/robots.txt";
@@ -43,20 +76,23 @@ export function discovery(request,url,env){
   if(!robots && live && url.origin!==site)return Response.redirect(site+"/sitemap.xml",301);
   const headers={
     "Content-Type":(robots?"text/plain":"application/xml")+"; charset=utf-8",
-    "Cache-Control":live?"public, max-age=300":"no-store",
+    "Cache-Control":live?(robots?"public, max-age=300":"public, max-age=0, must-revalidate"):"no-store",
     "X-Content-Type-Options":"nosniff"
   };
   if(!live)headers["X-Robots-Tag"]="noindex";
   // Let search crawlers read noindex on sign-in and private HTML. API data
   // is separately access-controlled. Search crawlers share the same rules.
-  const catalog=guideCatalog();
-  const revision=new Map(catalog.index.filter(g=>g.modified).map(g=>[g.path,g.modified]));
   const body=robots ? (live
     ? "User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: "+site+"/sitemap.xml\n"
     : "User-agent: *\nDisallow: /\n")
-    : '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
-      pathsFor(catalog).map(path=>"  <url><loc>"+site+path+"</loc>"+
-        (revision.has(path)?"<lastmod>"+revision.get(path)+"</lastmod>":"")+"</url>").join("\n")+"\n</urlset>\n";
+    : sitemap(guideCatalog());
+  if(live){
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body));
+    const tag='"'+Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("")+'"';
+    headers.ETag="W/"+tag;
+    if((request.headers.get("If-None-Match")||"").split(",").some(s=>s.trim()==="*" || s.trim().replace(/^W\//,"")===tag))
+      return new Response(null,{status:304,headers});
+  }
   return new Response(request.method==="HEAD"?null:body,{headers});
 }
 
@@ -93,9 +129,12 @@ export function searchHead(path,env,indexable){
       itemListElement:guideIndex.map(({path,heading},i)=>({"@type":"ListItem",position:i+1,name:heading,url:site+path}))});
   }
   if(guide){
-    const {heading,modified,sources}=guideIndex.find(item=>item.path===path);
+    const {heading,modified,sources,parts}=guideIndex.find(item=>item.path===path);
     page.mainEntity={"@id":url+"#article"};
     graph.push({"@type":"Article",...page.mainEntity,headline:heading,url,description,inLanguage:"en",
+      isAccessibleForFree:true,
+      hasPart:parts.map(({id,title})=>({"@type":"WebPageElement","@id":url+"#"+id,
+        url:url+"#"+id,name:title.replace(/<[^>]*>/g,"").replaceAll("&amp;","&")})),
       dateModified:modified,citation:sources?.map(({url})=>url),
       image:[site+"/media/one-platform-guides.jpg"],mainEntityOfPage:{"@id":page["@id"]},author:{"@id":org["@id"]},publisher:{"@id":org["@id"]}});
   }

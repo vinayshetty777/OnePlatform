@@ -1,5 +1,7 @@
 // Public, server-rendered guidance. All content is editorial and independent of account data.
 import { regionalGuides } from "./regional-guides.mjs";
+import {exercise} from "./ats-example.mjs";
+import {bullets} from "./resume-bullets.mjs";
 import { editions, guidesFor } from "./weekly-examples.mjs";
 const styles = `
 @font-face{font-family:Inter;src:url('/cv-assets/inter.woff2') format('woff2');font-weight:100 900;font-display:swap}
@@ -49,6 +51,11 @@ article li{padding-left:5px}
 strong,dt{font-weight:650}
 figure{background:var(--paper);border:1px solid #e8e8e5;border-radius:18px;padding:clamp(18px,3vw,30px);margin-top:22px}
 figure p{margin-top:12px}
+.sample-text{margin-top:14px;white-space:pre-wrap;overflow-wrap:anywhere;font:1rem/1.6 ui-monospace,monospace}
+.role-examples{scroll-margin-top:6rem;margin-top:1.75rem;padding-top:1.25rem;border-top:1px solid var(--rule);break-inside:avoid}
+.role-examples:target{border-top:3px solid currentColor}
+.role-examples h3{line-height:1.45;font-size:1.13rem}
+.role-examples h3 a{text-decoration-color:#9c9b95;text-underline-offset:4px}
 dl{margin-top:18px}
 dt{font-size:.92rem}
 dd+dt{margin-top:16px;padding-top:16px;border-top:1px solid var(--rule)}
@@ -119,7 +126,7 @@ const articles = [
     path: "/guides/ats-resume",
     title: "What Is an ATS Score? Is 70 Good? | One Platform",
     description: "Learn what a 70% resume match means. Check a PDF’s reading order, review missing keywords and use a printable checklist before you apply.",
-    modified: "2026-12-18",
+    modified: "2026-12-19",
     topic: "ATS checks",
     heading: "What is an ATS score and is 70 a good result?",
     teaser: "See why a good rewrite can leave your score unchanged and how to spot a file that hides your best work.",
@@ -143,6 +150,7 @@ const articles = [
         </ul>
         <p>This quick check can reveal extraction problems. Each employer’s software may read the file differently.</p>`],
       ["score", "Read the score breakdown", `
+        <p>In our <a href="/guides/ats-score-example">four-version ATS test</a>, adding the tool and task raised one sample score from 69 to 79. Naming the three teams that used the report left the result at 79. Try it with the same fictional résumé and posting.</p>
         <p>Run <a href="/tools/ats-checker">ATS Check</a> with the complete job posting, including the requirements. Without a posting you can check the document itself, but you lose the title and keyword comparison.</p>
         <figure>
           <figcaption>One Platform’s résumé editor</figcaption>
@@ -184,7 +192,7 @@ const articles = [
   {
     path: "/guides/tailor-resume",
     title: "Tailor Your Resume to a Job Description | One Platform",
-    modified: "2026-12-18",
+    modified: "2026-12-19",
     description: "Turn a job posting into a short list of résumé edits. See a before-and-after example and decide which skills belong in Experience, Projects or Skills.",
     topic: "Résumé writing",
     heading: "How to tailor your résumé to a job description",
@@ -203,6 +211,7 @@ const articles = [
         <p>For a quick comparison, <a href="/ats-checker">check your résumé against the posting for free</a>. Use the <a href="/guides/ats-resume#worksheet">five-point checklist</a> to review the gaps before editing.</p>
         <p>For US federal jobs, see <a href="/guides/usajobs-federal-resume">how to tailor a two-page résumé for USAJOBS</a> and show when you gained the experience the agency requests.</p>`],
       ["bullet", "Rewrite one bullet in context", `
+        <p>Working in a different field? Choose your role in the <a href="/guides/resume-bullet-examples">library of 112 résumé bullet examples</a> and pick a task you can explain from experience.</p>
         <p>Suppose you updated an existing Excel dashboard each month and flagged accounts that needed a follow-up call. Keep the distinction between maintaining the dashboard and building it.</p>
         <figure>
           <figcaption>Example · Reporting analyst</figcaption>
@@ -362,6 +371,8 @@ const articles = [
 ];
 
 const practice = [
+  exercise,
+  bullets,
   {
     path: "/guides/search-jobs-by-resume",
     title: "How to find jobs that match your resume | One Platform",
@@ -472,7 +483,9 @@ const englishJobs={
 const topics = articles.slice(0, 3);
 const markets = [englishJobs,...articles.slice(3)];
 const groups=[topics,practice,regionalGuides,markets];
-const indexOfGuides=items=>items.map(({path,heading,sources,modified})=>({path,heading,sources,modified}));
+const indexOfGuides=items=>items.map(({path,heading,sources,modified,sections})=>({
+  path,heading,sources,modified,parts:sections.map(([id,title])=>({id,title}))
+}));
 const baseIndex=indexOfGuides(groups.flat());
 const directory = {
   title: "Resume, job search and interview guides | One Platform",
