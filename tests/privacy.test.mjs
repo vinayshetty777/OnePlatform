@@ -508,7 +508,8 @@ test("signup waits for confirmation, then sends one welcome and a notice for eac
 
 test("hosted confirmation binds one label and the first signed-in ATS completion to the new account",async t=>{
   const {db,env}=setup();
-  const id="55555555-5555-4444-8888-222222222222",email="source@example.invalid",origin="https://example.com";
+  const id="55555555-5555-4444-8888-222222222222",email="source@example.invalid",origin="https://app.oneplatformcareers.com";
+  env.GA4_ID="G-TEST123456";
   const user="email:"+id,key=digest(user);
   let metadata;
   env.localAuth={request:async(path,body)=>{
@@ -523,19 +524,25 @@ test("hosted confirmation binds one label and the first signed-in ATS completion
   async function submit(path,fields){
     const form=await worker.fetch(new Request(origin+path),env);
     const cookie=form.headers.get("set-cookie").split(";")[0];
-    return worker.fetch(new Request(origin+path,{method:"POST",headers:{origin,cookie},
+    return worker.fetch(new Request(origin+path,{method:"POST",headers:{origin,cookie:cookie+"; __Secure-op_metrics=yes"},
       body:new URLSearchParams({...fields,auth_form:cookie.split("=")[1]})}),env);
   }
   const register=await submit("/register",{email,password:"correct-password-12",display_name:"Sample",country:"india",signup_channel:"linkedin"});
+  assert.doesNotMatch(register.headers.get("set-cookie")||"",/op_new_signup/);
   assert.match(await register.text(),/Check your email/);
   assert.equal(metadata.signup_channel,"linkedin");
   const row=()=>db.prepare("SELECT * FROM signup_channels WHERE account_key=?").get(key);
   assert.equal(row(),undefined);
   const verify=()=>submit("/confirm-email",{token_hash:"example-proof-".repeat(3)});
-  assert.equal((await verify()).status,200);
+  const first=await verify();
+  assert.equal(first.status,200);
+  assert.match(first.headers.get("set-cookie"),/__Host-op_new_signup=1/);
+  assert.match(await first.text(),/audience\.js/);
   assert.equal(row().channel,"linkedin");
   metadata.signup_channel="reddit";
-  assert.equal((await verify()).status,200);
+  const second=await verify();
+  assert.equal(second.status,200);
+  assert.doesNotMatch(second.headers.get("set-cookie")||"",/op_new_signup/);
   assert.equal(row().channel,"linkedin");
   const token="e".repeat(64),cookie="__Host-role-desk-session="+token;
   db.prepare("INSERT INTO email_sessions VALUES(?,?,unixepoch()+3600)").run(digest(token),user);

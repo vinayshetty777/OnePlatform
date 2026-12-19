@@ -53,6 +53,14 @@ function attachCookie(response, cookie) {
   return response;
 }
 
+// Only signal a newly inserted account, never a form submission or returning login.
+function markVerifiedSignup(req,env,response,insert){
+  if(env.GA4_ID && (insert?.meta?.changes ?? insert?.changes)===1 &&
+    readCookie(req,"__Secure-op_metrics")==="yes" && new URL(req.url).origin==="https://app.oneplatformcareers.com")
+    attachCookie(response,"__Host-op_new_signup=1; Path=/; Secure; SameSite=Lax; Max-Age=120");
+  return response;
+}
+
 function emailAuthProvider(env) {
   if (env.localAuth) return env.localAuth;
   const key = env.SUPABASE_PUBLISHABLE_KEY;
@@ -118,6 +126,7 @@ async function confirmSignup(req,env,url,ctx) {
   const confirmed=welcome('<h2>Email confirmed</h2><p>Your One Platform account is ready. Sign in with the password you chose.</p><a class="primary" href="'+escapeHtml(destination)+'">Log in</a>'+
     '<p class="detail">Find your own referral code in Profile → Refer friends.</p>'+
     (!signupTools.has(tool)?'<p><a href="/login?next=%2Fats-checker">Log in to check my CV</a></p>':''));
+  markVerifiedSignup(req,env,confirmed,creation?.at(-2));
   return tool?attachCookie(confirmed,sessionCookie(SIGNUP_TOOL,"",0)):confirmed;
 }
 
@@ -427,7 +436,8 @@ async function verifyLocalRegistration(req,env,url,user,ctx){
   if(result.status===410)return expired(destination);
   if(result.status!==200)return signupCodePage(req,destination,"That code didn’t match. Check your most recent registration email.",400);
   const session=await startEmailSession(env,result.user,user,ctx);
-  return attachCookie(navigation(url,destination||"/home","",303),sessionCookie(SESSION_COOKIE,session.token,SESSION_SECONDS));
+  const response=attachCookie(navigation(url,destination||"/home","",303),sessionCookie(SESSION_COOKIE,session.token,SESSION_SECONDS));
+  return markVerifiedSignup(req,env,response,session.accountInsert);
 }
 
 async function emailAuthRequest(provider, path, body, method="POST", accessToken) {
@@ -484,7 +494,7 @@ async function startEmailSession(env,providerUser,current,ctx) {
     .catch(()=>console.error("Account email remains queued for delivery"));
   if(ctx?.waitUntil)ctx.waitUntil(delivery);
   else await delivery;
-  return {token,account:await profileFor(env,{id:userId})};
+  return {token,account:await profileFor(env,{id:userId}),accountInsert:creation?.[accountInsert]};
 }
 
 async function emailAuthForm(req,env,url,user,mode,ctx) {
@@ -567,8 +577,9 @@ async function emailAuthForm(req,env,url,user,mode,ctx) {
   const session = result.ok && await startEmailSession(env,result.data?.user,user,ctx);
   if (!session) return emailPage(req,env,mode,next,"Login failed. Check your email, password, and email confirmation.",401,fields);
   const resumeSignup=!next && await signupAtsKey(req,env,{email});
-  return attachCookie(navigation(url,next || (resumeSignup?"/ats-checker":"/home"),"",303),
+  const response=attachCookie(navigation(url,next || (resumeSignup?"/ats-checker":"/home"),"",303),
     sessionCookie(SESSION_COOKIE,session.token,SESSION_SECONDS));
+  return markVerifiedSignup(req,env,response,session.accountInsert);
 }
 
 async function signOutEmailSession(req,env,url,user) {

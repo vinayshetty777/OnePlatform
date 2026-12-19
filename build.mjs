@@ -116,6 +116,7 @@ const cvAssets = Object.fromEntries(await Promise.all(Object.entries({
   "ats-handoff.js":"ats-handoff.mjs",
   "ats-upload.js":"ats-upload.mjs",
   "ats-free.js":"ats-free.mjs",
+  "audience.js":"audience.mjs",
   "ats-guest.js":"ats-guest.mjs",
   "ats-checker.js": "ats-checker.mjs",
   "ats-rules.js": "ats-rules.mjs",
@@ -175,6 +176,7 @@ for (const [path, file, type] of [
 }
 await writeFile(new URL("dist/server/preview-images.mjs",root),"export const previewImages = " + JSON.stringify(previewImages) + ";\n");
 await writeFile(new URL("dist/server/link-preview.mjs",root),await readFile(new URL("link-preview.mjs",root)));
+await writeFile(new URL("dist/server/measurement.mjs",root),await readFile(new URL("measurement.mjs",root)));
 await writeFile(new URL("dist/server/signup-source.mjs",root),await readFile(new URL("signup-source.mjs",root)));
 await writeFile(new URL("dist/server/countries.mjs",root),cvAssets["countries.mjs"]);
 await writeFile(new URL("dist/server/posting-context.mjs",root),cvAssets["posting-context.mjs"]);

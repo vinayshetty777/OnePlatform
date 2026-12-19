@@ -1,5 +1,6 @@
 import {previewImages} from "./preview-images.mjs";
 import {tagSignupLinks} from "./signup-source.mjs";
+import {measurementFrame,measurementMarkup} from "./measurement.mjs";
 
 import {listing,discovery,publicHost,searchHead,escape,site,appOrigin,socialImage} from "./search-visibility.mjs";
 
@@ -51,6 +52,7 @@ export function withLinkPreviews(app) {
     // Only the public catalog lives on the apex. Authentication, account data,
     // free builds and billing always stay on the original production app host.
     const alias = url.hostname === "www.oneplatformcareers.com";
+    if(alias && url.pathname==="/audience/frame")return measurementFrame(request,env);
     const marketing = alias || url.hostname === "oneplatformcareers.com";
     if (marketing) {
       const path=url.pathname;
@@ -104,7 +106,9 @@ export function withLinkPreviews(app) {
     if (listed) headers.append("Vary","Cookie, Accept-Language");
     const init = {headers, status:response.status, statusText:response.statusText};
     if (!html) return new Response(response.body, init);
-    const markup = iconLink + (catalog ? touchIcon : "") + (catalog || (guest && auth) ? shareHead(url) : "");
+    const tracking=response.status===200 && (request.method==="GET" || url.pathname==="/confirm-email")
+      ? measurementMarkup(url,env,headers,listed) : "";
+    const markup = tracking + iconLink + (catalog ? touchIcon : "") + (catalog || (guest && auth) ? shareHead(url) : "");
     headers.delete("Content-Length");
     const policy = headers.get("Content-Security-Policy") || "";
     if (/(?:^|;)\s*default-src 'none'\s*(?:;|$)/i.test(policy) && !/(?:^|;)\s*img-src\s/i.test(policy)) {

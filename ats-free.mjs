@@ -147,6 +147,7 @@ $("check-form").onsubmit=e=>{
       result.portrait=portrait;
     }
     display(result);
+    window.dispatchEvent(new Event("op:free-ats-complete"));
     if(!guest)reportAtsCheck(account?.storageKey);
   });
 };
